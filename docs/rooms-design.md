@@ -245,12 +245,17 @@ about one round trip.
 **The delay.** The relay samples each member's round trip: the time from a
 NOP to the KEYS that acknowledges it. As with today's host ping, this
 includes the machine's own polling. It sends 4 NOPs, one at a time, when a
-member joins (after its HELLO). Lines are not sampled: a window of up to
-four 32-byte lines takes far longer on a slow link (a modem, the WiC64)
-than a match's input lines, and made the first delay 5 to 8 where 0.3.x
-measured 1 to 3 (step 5's harnesses).
-Take `r1` and `r2` as the two largest per-member figures, each the largest of the member's
-last 4 samples. The match delay is then `ceil((r1 + r2) / 2 / 60 ms)`,
+member joins (after its HELLO), and 4 more each time the member is back in
+the lobby after a match. A KEYS that acknowledges a NOP gives a sample from
+the newest NOP it acknowledges, also when a line went after that NOP (a
+row can change while a NOP is on its way). Lines are not sampled: a window
+of up to four 32-byte lines takes far longer on a slow link (a modem, the
+WiC64) than a match's input lines, and made the first delay 5 to 8 where
+0.3.x measured 1 to 3 (step 5's harnesses).
+Each member's figure is the largest of its newest 4 samples; a member with
+no sample yet counts as 180 ms, the round trip of the default delay 3,
+rather than being left out. Take `r1` and `r2` as the two largest figures
+of the match's machines. The match delay is then `ceil((r1 + r2) / 2 / 60 ms)`,
 clamped to 1..8. That is today's `ceil(rtt / 2)` for the worst pair of
 machines. A match of one machine (two local players on it) has only `r1`:
 its delay is `ceil(r1 / 60 ms)`, clamped the same way, since its own lines
