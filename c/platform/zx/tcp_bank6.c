@@ -167,7 +167,7 @@ uint8_t tcp_open(const char *host, uint16_t port) TCP_ARGS {
   return (uint8_t)bank_call(BANK6_TCP_OPEN, (uint16_t)b6_stage, port);
 }
 
-static uint16_t k;                               /* static: smaller code with sccz80 */
+static uint16_t k;                               /* static: smaller code on the Z80 (sccz80 above all) */
 static uint8_t r;
 uint8_t tcp_send(const uint8_t *buf, uint16_t n) TCP_ARGS {
   if (!ready()) return 0xfd;

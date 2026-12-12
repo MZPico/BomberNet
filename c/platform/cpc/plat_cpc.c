@@ -1,5 +1,5 @@
 /*
- * Amstrad CPC platform layer (z88dk sccz80, +cpc target), Mode 1.
+ * Amstrad CPC platform layer (z88dk, +cpc target), Mode 1.
  *
  * The game takes the machine over in plat_init: interrupts go to a counter
  * of its own (at 38h, both ROMs paged out), the firmware is not called again.

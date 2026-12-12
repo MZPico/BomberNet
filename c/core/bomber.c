@@ -89,7 +89,7 @@ static void draw_hud_icons(void) {
 /* after the flush: each player's lives icon and count in the player's colour,
  * like the player's number (the idea: Milan Stava's ESP-01 Spectrum port) */
 void hud_colours(void) {
-  static uint8_t i, x, step, blank;                  /* static: smaller code with sccz80 */
+  static uint8_t i, x, step, blank;                  /* static: smaller code on the Z80 (sccz80 above all) */
   if (title_mode || player_count < 2) return;
   x = 10; step = 13; blank = 3;                      /* the lives icon and count, see draw_hud_multi */
   if (player_count > 2) { x = 7; step = 10; blank = 2; }           /* the score on the left */

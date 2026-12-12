@@ -180,7 +180,7 @@ void net_lockstep_poll(void) {
   for (i = 0; i < ADAPT_BYTE; i++) local[i] = i < menu_local ? input_read(menu_inputs[i]) : 0;
   local[ADAPT_BYTE] = report;
   while (ahead < net_delay) {                     /* one frame, two going up, none going down */
-    ahead++;                                      /* (not net_frame + ++ahead: sccz80 reads that as net_frame++ + ahead) */
+    ahead++;                                      /* (not net_frame + ++ahead: the sccz80 build reads that as net_frame++ + ahead) */
     if (net_send(net_frame + ahead, local) != 0) { net_fail(); break; }
   }
   while (!net_abort) {

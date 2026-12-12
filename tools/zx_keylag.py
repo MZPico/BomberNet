@@ -47,7 +47,16 @@ SHADOW = S('_shadow_vram')
 MAXF = int(os.environ.get('FRAMES', 3000))
 GROUP_RET = ret_after_call('fz_group')
 CROW, G3 = S('fz_crow'), S('fz_g3')
-LOGIC_RET = ret_after_call('_frame_logic_')
+def logic_rets():
+    """where frame_logic_ is done: after its call in frame(), or, when frame() ends in
+    'jp _frame_logic_' (zsdcc), after every call of frame()"""
+    t = S('_frame_logic_')
+    if binary.find(bytes([0xcd, t & 0xff, t >> 8])) >= 0: return {ret_after_call('_frame_logic_')}
+    f = S('_frame'); pat = bytes([0xcd, f & 0xff, f >> 8]); out = set(); i = binary.find(pat)
+    while i >= 0: out.add(ORG + i + 3); i = binary.find(pat, i + 1)
+    if not out: sys.exit('frame_logic_ found neither called nor at the end of frame(): the code changed')
+    return out
+LOGIC_RET = logic_rets()
 KEYS_A = S('_plat_keys_a')
 DIRS = [(0x02, 0, 1), (0x08, -1, 0), (0x04, 1, 0), (0x01, 0, -1)]      # down, left, right, up (KEY_* bits)
 
@@ -93,7 +102,7 @@ else:
         if pc == F and read(TM, 1)[0] == 0: break
     z.release('SPACE')
 if os.environ.get('QUIET'): write(S('_plat_tone'), b'\xc9')
-for a in (IP, GROUP_RET, LOGIC_RET): setbp(a)
+for a in (IP, GROUP_RET, *LOGIC_RET): setbp(a)
 rng = random.Random(1)
 k = 0; state = 'rest'; n_rest = 3; dirs = []; trials = []; reads = []; blocked = 0
 key = 0; pos0 = None; want = None; t_press_read = None; frames_held = 0; groups = []
@@ -102,7 +111,7 @@ while k < MAXF and len(trials) < int(os.environ.get('TRIALS', 150)):
     pc, t = run()
     if pc == IP: reads.append(t); continue
     if pc == GROUP_RET: groups.append((t, read(CROW, 1)[0], read(G3, 1)[0] // 3)); continue
-    if pc == LOGIC_RET: continue
+    if pc in LOGIC_RET: continue
     # a flush: the previous frame's logic is done, its picture goes out now
     if read(TM, 1)[0]: break
     p = read(PL, 7); alive = p[0] and p[5] < 6

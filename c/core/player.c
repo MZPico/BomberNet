@@ -81,7 +81,7 @@ static uint8_t player_flash, draw_bit;    /* bit per player: its drop pose is in
  * (frame A) for one frame, and the player in the bomb's colour for it
  * (players_colours): the original's blink, which its table gave player 1. */
 static void draw_player(player_t *p) {
-  static uint8_t code;                    /* static: smaller code with sccz80 */
+  static uint8_t code;                    /* static: smaller code on the Z80 (sccz80 above all) */
   static uint8_t *c;
   if (p->state >= P_DYING) {
     code = 0x4e - (p->state - P_DYING) * 2;
@@ -107,7 +107,7 @@ static void draw_player(player_t *p) {
  * on; and a player whose drop pose has just been flushed gets the bomb's
  * colour (PLAYER_FLASH with its number) for that one frame. */
 void players_colours(void) {
-  static uint8_t i, c, bit, x, y;         /* static: smaller code with sccz80 */
+  static uint8_t i, c, bit, x, y;         /* static: smaller code on the Z80 (sccz80 above all) */
   static player_t *p;
   for (i = 0, bit = 1; i < MAX_PLAYERS; i++, bit <<= 1) {
     p = &players[i];
@@ -133,7 +133,7 @@ void draw_players(void) {
 /* Cursor keys move by one char when none of the four chars ahead is a wall,
  * pillar or fresh brick (in the draw buffer). Players pass through each other. */
 static void move_player(player_t *p) {
-  static uint8_t k, d, x, y;              /* static: smaller code with sccz80 */
+  static uint8_t k, d, x, y;              /* static: smaller code on the Z80 (sccz80 above all) */
   static const uint8_t *c;
   k = p->keys;
   if (k & KEY_DOWN) d = 0;
