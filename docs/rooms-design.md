@@ -816,10 +816,10 @@ them for the tests. The defaults:
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 
-`relay.py` has two more: `RELAY_TICK_S` (1), how often its timers are
-checked, and `RELAY_TRUST_PROXY`, which takes the address from the last
-entry of `X-Forwarded-For`, the one the trusted proxy appended (behind a
-proxy, and for the tests). With an
+`relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
+checked. Behind a proxy, uvicorn's `--forwarded-allow-ips` (default
+127.0.0.1) names the proxies whose `X-Forwarded-For` it believes; the
+failed-join limit counts the address uvicorn derives. With an
 `RELAY_IDLE_S` under 120 s, the idle warning comes at half the time.
 
 ### The production relay (`workers/site/net.js`)
