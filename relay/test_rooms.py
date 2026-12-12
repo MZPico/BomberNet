@@ -10,6 +10,12 @@ Usage:
                                       below on a free port, tests it, stops it
   test_rooms.py ws://HOST:PORT/net    a relay already running with SETTINGS
                                       (uvicorn believes X-Forwarded-For from 127.0.0.1)
+                                      or the production relay under `wrangler dev`
+                                      (mz-catalog's net.js) with SETTINGS as its vars
+A connection opens with its first message, and its URL names the room as the
+production relay needs (create=1 or code=, see test_relay.py); relay.py ignores
+the query. Messages go as compact JSON, as the devices write them, so IDLE is
+the exact line the production relay answers without waking.
 Exit status: the number of failures.
 """
 import asyncio, json, os, random, socket, subprocess, sys, time
@@ -71,15 +77,23 @@ class Client:
         self.changed = asyncio.Event()
 
     async def open(self, query="", ip=None, bin=False, game=GAME):
-        url = URL + "?game=%d" % game + query + ("&bin=1" if bin else "")
-        headers = {"X-Forwarded-For": ip} if ip else None
-        self.ws = await websockets.connect(url, additional_headers=headers)
-        self.reader = asyncio.create_task(self._read())
-        self.beat = asyncio.create_task(self._beat())
+        """the connection's settings; it opens with the first message"""
+        self.url = URL + "?game=%d" % game + query + ("&bin=1" if bin else "")
+        self.headers = {"X-Forwarded-For": ip} if ip else None
+        self.ws = self.reader = self.beat = None
         return self
 
+    async def connect(self, first):
+        """the room in the URL, for the production relay: create=1, or the code joined"""
+        url = self.url + ("&code=" + first["code"] if first.get("op") == "join" else "&create=1")
+        self.ws = await websockets.connect(url, additional_headers=self.headers)
+        self.reader = asyncio.create_task(self._read())
+        self.beat = asyncio.create_task(self._beat())
+
     async def send(self, obj):
-        await self.ws.send(json.dumps(obj))
+        if self.ws is None:
+            await self.connect(obj)
+        await self.ws.send(json.dumps(obj, separators=(",", ":")))
 
     async def up(self, b: bytes):
         await self.send({"op": "msg", "to": 127, "data": b.hex()})
@@ -177,7 +191,11 @@ class Client:
         return r
 
     async def join(self, code, build=BUILD, local=1, lasting=True):
-        await self.send({"op": "join", "game": GAME, "build": build, "code": code})
+        try:
+            await self.send({"op": "join", "game": GAME, "build": build, "code": code})
+        except websockets.exceptions.ConnectionClosed:
+            pass                                 # the production relay refuses an unknown code at connect
+
         r = await self.wait(lambda: (self.ops("room") or self.ops("error")) and (self.ops("room") + self.ops("error"))[0])
         if r and r["op"] == "room" and lasting:
             await self.up(hello(local))
@@ -188,6 +206,8 @@ class Client:
 
     async def close(self):
         self.heartbeat = False
+        if self.ws is None:
+            return
         self.beat.cancel()
         try:
             await self.ws.close()
@@ -276,7 +296,7 @@ async def t_kinds():
     e = await t.wait_op("error")
     check(e and e["code"] == 10, "a msg between members of a lasting room: error 10")
     await t.up(b"\x80")
-    check(await t.wait_op("pong") is not None and t.ops("pong")[0] == {"op": "pong", "_raw": '{"op": "pong"}'},
+    check(await t.wait_op("pong") is not None and t.ops("pong")[0]["_raw"].replace(" ", "") == '{"op":"pong"}',
           "IDLE gets {\"op\":\"pong\"}")
     await close_all([a, old, t])
 
@@ -514,7 +534,8 @@ async def t_gone_close():
     check([x[1] for x in ma] == list(range(10)) and all(x[2] == MARK for x in ma[6:]) and all(x[2] != MARK for x in ma[:6]),
           "real keys below F = 6, the marker from F on")
     raw = [e["_raw"] for e in a.events if isinstance(e, dict) and e.get("op") == "input" and e["slot"] == 2 and e["frame"] == 6]
-    check(raw == ['{"op": "input", "frame": 6, "slot": 2, "data": "ffffffff"}'], "the marker's JSON, in the usual field order")
+    check([x.replace(" ", "") for x in raw] == ['{"op":"input","frame":6,"slot":2,"data":"ffffffff"}'],
+          "the marker's JSON, in the usual field order")
     await b.wait(lambda: (2, 9, MARK) in b.inputs)
     bins = [e[1] for e in b.events if isinstance(e, tuple) and e[1][0] == 2]
     check(bytes([2, 6, 0, 0xFF, 0xFF, 0xFF, 0xFF]) in bins, "binary: [slot, F lo, F hi, ff ff ff ff]")
@@ -547,7 +568,8 @@ async def t_forfeit():
     r = await b.wait(lambda: len(b.ops("room")) == 2 and b.ops("room")[-1])
     check(r and set(r) - {"_raw"} == {"op", "code", "slot", "slots", "bytes", "settings"}, "FORFEIT: a room at once, every field")
     await play([a, c], range(4, 8))
-    check(await a.wait(lambda: (1, 7, MARK) in a.inputs) and (1, 4, MARK) in c.inputs, "markers from F = 4")
+    check(await a.wait(lambda: (1, 7, MARK) in a.inputs) and await c.wait(lambda: (1, 4, MARK) in c.inputs),
+          "markers from F = 4")
     n = len(b.inputs)
     await play([a, c], range(8, 10))
     await asyncio.sleep(SILENT_S + 1)
@@ -610,7 +632,8 @@ async def t_stall_rule():
           "nobody is marked")
     check(not a.ops("room")[1:], "a stall of everyone marks nobody")
     await asyncio.sleep(STALL_S - 2 * GONE_S)
-    check(await a.wait(lambda: len(a.ops("room")) == 2 and "NO INPUT - MATCH VOID" in a.rows[5], 3),
+    # (4 s: the production relay's alarm can come a little late, where relay.py ticks every 0.1 s)
+    check(await a.wait(lambda: len(a.ops("room")) == 2 and "NO INPUT - MATCH VOID" in a.rows[5], 4),
           "no input for RELAY_STALL_S: back to the lobby")
     await close_all([a, b, c])
 
@@ -671,7 +694,8 @@ async def t_idle():
     await a.create()
     await a.wait(lambda: a.rows[0].strip())
     a.heartbeat = a.auto_ack = False
-    d = await a.wait(lambda: a.ops("dropped"), SILENT_S + 2)
+    # the production relay checks silence when it wakes (here: the idle warning), relay.py every tick
+    d = await a.wait(lambda: a.ops("dropped"), max(SILENT_S, IDLE_S - min(60, IDLE_S / 2)) + 2)
     check(d and d[0]["slot"] == 0, "a silent lobby member is removed")
     await a.close()
 
@@ -720,6 +744,7 @@ async def t_list():
     await asyncio.sleep(1.5)
     check(len(v.lines) == n, "a refresh that changes nothing shown sends nothing")
     await hosts[2].tap(LEFT)                     # room 3's mode changes
+    await other.tap(LEFT)                        # (another build's room: a key, else it closes idle before V3 looks)
     await v.wait(lambda: len(v.lines) > n, 3)
     await asyncio.sleep(0.5)
     check([r for r, _ in v.lines[n:]] == [3], "a refresh sends only the changed row")
@@ -834,6 +859,7 @@ async def t_frame_limits():
     a, b, c = await lasting_room(3)
     await start_match([a, b, c])
     await play([a, b], range(41))
+    await b.wait(lambda: (0, 40, "01000000") in b.inputs)   # the relay has had every input (a slower relay too)
     await c.close()                              # C sent nothing: F = 0, 41 frames to catch up
     await b.wait(lambda: (2, 15, MARK) in b.inputs)
     await asyncio.sleep(0.3)
