@@ -5,7 +5,7 @@ Wi-Fi module on its serial port. This is Milan Stava's port of BomberNet,
 brought into the common code; it was written for the eLeMeNt and the MB03+
 interface, and only the eLeMeNt has been tried.
 
-**File:** `bombernet-0.3.0-zx-spectrum-128k-esp01.tap`.
+**File:** `bombernet-0.3.1-zx-spectrum-128k-esp01.tap`.
 
 ## Loading
 
