@@ -2,7 +2,7 @@
 
 **Runs on:** an Atari 800XL, 65XE, 130XE or any XL/XE with 64 KB, PAL or NTSC.
 
-**File:** `bombernet-0.3.0-atari-xl.xex`.
+**File:** `bombernet-0.3.1-atari-xl.xex`.
 
 ## Loading
 

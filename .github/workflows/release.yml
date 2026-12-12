@@ -92,9 +92,10 @@ jobs:
 
           | Machine | File |
           |---|---|
-          | Sharp MZ-800, the MZ-700 locally (an MZPico with the NET extension; a Unicard with the NET firmware on a home network, with a relay of your own) | bombernet-$v-mz800.mzf |
-          | ZX Spectrum 48K and up (Spectranet) | bombernet-$v-zx-spectrum-48k.tap |
+          | Sharp MZ-800, the MZ-700 locally (an MZPico with a Pico W and Wi-Fi enabled; a Unicard with the NET firmware on a home network, with a relay of your own) | bombernet-$v-mz800.mzf |
+          | ZX Spectrum 48K and up (Spectranet or Spectranext) | bombernet-$v-zx-spectrum-48k.tap |
           | ZX Spectrum 128K, eLeMeNt / MB03+ with an ESP-01 | bombernet-$v-zx-spectrum-128k-esp01.tap |
+          | ZX Spectrum Next, its own Wi-Fi (the same tape, in 128K mode) | bombernet-$v-zx-spectrum-128k-esp01.tap |
           | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
           | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
           | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
