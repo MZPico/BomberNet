@@ -314,7 +314,9 @@ Found on the way:
 
 Building FuseX on Linux (SDL interface):
 
-    git clone --recurse-submodules https://github.com/speccytools/fusex && cd fusex/3rdparty
+    git clone --recurse-submodules https://github.com/speccytools/fusex && cd fusex
+    git checkout cb198d3 && git submodule update && git apply <BomberNet>/tools/fusex-bombernet.patch
+    cd 3rdparty
     D=$PWD/dist; mkdir -p $D/lib $D/include/mbedtls
     (cd mbedtls/src && make CFLAGS="-O2 -fPIC" lib &&
      cp -rp include/mbedtls/* $D/include/mbedtls/ && cp library/libmbed*.a $D/lib/)
@@ -329,7 +331,7 @@ built by hand (position independent, for libssh2) and the libssh2 target no
 longer depends on it. libspectrum is built by hand as well: the Makefile
 builds it with `--with-fake-glib`, and FuseX needs the real GLib. The `fuse` binary
 finds libspectrum in `3rdparty/dist/lib` (`tools/fusex.py` sets the library
-path). Two faults in its GDB server matter for scripted tests:
+path). Four faults in its GDB server matter for scripted tests:
 
 - The network thread waits on a condition variable for the emulation to
   start and can miss the wake-up; the server then never accepts. Patched
@@ -342,10 +344,14 @@ path). Two faults in its GDB server matter for scripted tests:
 - Nagle and delayed ACKs made a round trip about 60 ms; TCP_NODELAY on the
   GDB socket brings it to 0.3 ms.
 
-`tools/fusex-bombernet.patch` has all of these, a monitor command
+`tools/fusex-bombernet.patch` fixes the first, third and fourth (the
+second stays with the driver), and makes the trap wait only when no action
+is scheduled. It also has a monitor command
 `tstates` (frames since reset, T-states in the frame) for timing, and the
-emulated W5100's own TCP_NODELAY (a real one sends at once) with
-`FUSEX_W5100_TRACE=1` to trace its data:
+emulated W5100's own TCP_NODELAY (a real one sends at once;
+`FUSEX_TCP_NODELAY=0` turns it off) with `FUSEX_W5100_TRACE=1` to trace its
+data. It is made against FuseX cb198d3 (later upstream commits conflict):
+check that commit out after cloning, then
 `git apply` it in the FuseX tree before building.
 
 `tools/fusex_match.py` needs a virtual display (`Xvfb :97 &`) and, for the
@@ -364,7 +370,7 @@ emulates contended memory too and gives the same figures frame by frame.
   recording and timestamps each frame's parts in T-states (flush, colours,
   wait, sim_frame_begin, input, logic); `tools/zx_frametime_report.py` sums
   the CSVs up. `QUIET=1` silences the tones, `NOHASH=1` drops the state hash
-  (as local play), `MACHINE=pentagon` runs without contention, `SUB=fn,...`
+  (as local play), `MACHINE=pentagon` (FuseX only) runs without contention, `SUB=fn,...`
   splits functions by their callees.
 - `tools/zx_keylag.py fusex|zxemu REC [BUILD]` times a key going down to the
   player's new cell written to the screen.
