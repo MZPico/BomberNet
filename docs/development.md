@@ -186,4 +186,5 @@ changed on purpose and how fast it runs: `original.md`.
 | `portability.md` | the rules that keep one C game for Z80, 6502 and 68000 machines |
 | `port-zx128-esp01.md` | the 128K Spectrum with an ESP-01 (Milan Stava's port, brought in step by step): plan and progress |
 | `port-zx-next.md` | the ZX Spectrum Next: the 128K build and its ESP driver on the Next's UART; plan and progress |
+| `roadmap.md` | what comes after 0.3.0, in order: the steps, their tasks, their state |
 | `../PLAN.md` | the multiplayer plan the C port followed |
