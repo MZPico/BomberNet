@@ -399,28 +399,27 @@ coop4 254 / 139 / 97, so about three quarters of the tones' cost is gone.
 `zx_keylag.py` on dm2: mean 98 ms before, 85 after, 80 silent; read to
 written, median 61 / 28 / 24 ms.
 
-zsdcc (0.4.0, `zx_frametime.py` in zxemu, work median / 90th / 99th
-percentile in ms, late frames): the program ends at E0A0h instead of FE20h
-on the 48K (7680 bytes under FEA0h instead of 128) and at E14Bh instead of
-FE99h on the 128K (7509 instead of 7). The flush is the same assembly; the
-C is faster, most in the busy frames:
+zsdcc (0.4.0, `zx_frametime.py` in zxemu with the tones of #63, work
+median / 90th / 99th percentile in ms, late frames): the program ends at
+E0EDh instead of FE16h on the 48K (7603 bytes under FEA0h instead of 138)
+and at E18Ah instead of FE8Ch on the 128K (7446 instead of 20). The flush
+is the same assembly; the C is faster, most in the busy frames:
 
 | | sccz80 | zsdcc |
 |---|---|---|
-| 48K dm4, local | 36.3 / 71.9 / 114.7, 16.3 % late | 31.7 / 66.5 / 99.7, 13.5 % |
-| 48K dm4, hashed (as a network match) | 38.6 / 74.7 / 118.3, 18.3 % | 34.5 / 69.0 / 105.6, 15.9 % |
-| 48K coop4, local | 39.4 / 80.0 / 136.1, 28.6 % | 34.7 / 73.1 / 128.6, 19.5 % |
-| 48K coop4, hashed | 42.5 / 82.7 / 140.0, 32.0 % | 37.5 / 76.0 / 131.4, 21.9 % |
-| 128K dm4, local | 35.2 / 48.2 / 77.0, 4.2 % | 31.4 / 42.4 / 61.8, 2.0 % |
-| 128K dm4, hashed | 38.0 / 51.2 / 81.1, 7.0 % | 34.0 / 45.3 / 65.2, 3.2 % |
-| 128K coop4, local | 39.0 / 58.6 / 76.3, 9.7 % | 34.4 / 48.8 / 66.6, 3.0 % |
-| 128K coop4, hashed | 42.3 / 62.5 / 79.2, 13.9 % | 37.2 / 53.1 / 69.5, 4.2 % |
+| 48K dm4, local | 36.1 / 56.1 / 81.9, 7.4 % late | 31.7 / 48.0 / 66.0, 3.4 % |
+| 48K dm4, hashed (as a network match) | 38.7 / 58.0 / 85.1, 9.1 % | 34.5 / 50.4 / 69.1, 4.6 % |
+| 48K coop4, local | 39.6 / 64.2 / 81.1, 14.9 % | 34.7 / 55.5 / 69.5, 5.6 % |
+| 48K coop4, hashed | 42.8 / 68.0 / 86.5, 20.3 % | 37.6 / 58.6 / 72.7, 10.3 % |
+| 128K dm4, local | 35.2 / 48.8 / 77.6, 5.2 % | 31.3 / 42.2 / 62.7, 2.8 % |
+| 128K dm4, hashed | 38.0 / 51.3 / 81.2, 8.0 % | 34.1 / 45.4 / 65.2, 3.0 % |
+| 128K coop4, local | 39.4 / 59.1 / 76.4, 10.1 % | 34.4 / 48.9 / 66.7, 2.4 % |
+| 128K coop4, hashed | 42.3 / 62.5 / 79.5, 14.3 % | 37.1 / 53.2 / 69.6, 4.4 % |
 
-Without `--opt-code-size` the 48K keeps 7112 bytes and its frames are
-about 1 ms faster (dm4 local 30.5 / 65.4 / 98.3, 12.7 %); the late frames
-left are the beeper's. `-DZ80_CFLAGS=--max-allocs-per-node200000` keeps
-8688 bytes at the same speed (dm4 local 30.6 / 65.3 / 98.3, 12.7 %) but
-takes ten times as long to compile.
+Before #63's shorter tones, without `--opt-code-size`, the 48K kept 568
+bytes less and its frames were about 1 ms faster; with
+`-DZ80_CFLAGS=--max-allocs-per-node200000` it kept about 1 KB more at the
+same speed, for ten times the compile time.
 
 ## 6. Risks
 
