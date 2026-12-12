@@ -2,7 +2,7 @@
 """Summarise the CSVs of tools/zx_frametime.py.
 
   tools/zx_frametime_report.py build/ft/fusex_dm4_zx.csv [build/ft/zxemu_dm4_zx.csv ...]
-Times in ms (48K: 3.5 MHz, 128K: 3.5469 MHz; a 128K file has 'zx128' in its name).
+Times in ms, at the clock the CSV records (mhz, tv_tstates).
   work    sync return .. next sync entry (everything the frame does)
   period  sync return .. next sync return (60 ms when on time)
   late    the game's own test: 3 or more TV frames gone at the sync's entry
@@ -13,9 +13,10 @@ def pct(v, q):
     v = sorted(v); return v[min(len(v) - 1, int(len(v) * q))]
 
 def load(path):
-    rows = [{k: (int(v) if v != '' else None) for k, v in r.items()} for r in csv.DictReader(open(path))]
-    mhz = 3500.0 if 'pent' in path else 3546.9 if 'zx128' in path else 3500.0
-    tv = (71680 if 'pent' in path else 70908 if 'zx128' in path else 69888) / mhz
+    rows = [{k: (float(v) if k == 'mhz' else int(v)) if v not in ('', None) else None for k, v in r.items()}
+            for r in csv.DictReader(open(path))]
+    if not rows or rows[0].get('mhz') is None: sys.exit(f'{path}: no mhz column (written by an older zx_frametime.py)')
+    mhz = rows[0]['mhz']; tv = rows[0]['tv_tstates'] / mhz
     fr = []
     for a, b in zip(rows, rows[1:]):
         if a['sync'] is None or a['sync_ret'] is None or b['sync'] is None: continue

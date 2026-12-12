@@ -12,11 +12,15 @@ the first group of four cells that holds the player's new position (a
 breakpoint after flush_screen's group writer); the TV picture shows it up to
 20 ms later still, when the beam passes (not counted).
 
-  tools/zx_keylag.py fusex|zxemu REC [BUILD]     (QUIET=1: no tones; P1=1: only player 1 plays)
+  tools/zx_keylag.py fusex|zxemu REC [BUILD]
+  QUIET=1 no tones; P1=1 only player 1 plays; TRIALS=n moves to time (150);
+  FRAMES=n at most this many frames (3000).
+Needs the flush's group writer labels fz_group, fz_crow, fz_g3
+(c/platform/zx/plat_zx.c).
 """
 import os, sys, time, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from zxemu import sym_from_map
+from zxemu import sym_from_map, ORG
 
 backend, rec_path = sys.argv[1], sys.argv[2]
 BUILD = sys.argv[3] if len(sys.argv) > 3 else 'build/zx'
@@ -26,21 +30,24 @@ MHZ = 3546.9 if is128 else 3500.0
 MAP = os.path.join(BUILD, 'bomber.map')
 S = lambda n: sym_from_map(MAP, n)
 data = open(rec_path, 'rb').read()
+assert data[:4] == b'BNR1', f'{rec_path}: not a BomberNet recording'
 seed = data[4] | (data[5] << 8); mode = data[6]; nplayers = data[7]
 inputs = data[8:12]; hash_period = data[12]
 records = [data[16 + i * 6:22 + i * 6] for i in range((len(data) - 16) // 6)]
 binary = open(os.path.join(BUILD, 'bomber'), 'rb').read()
-def calls_to(target):
-    pat = bytes([0xcd, target & 0xff, target >> 8]); out = []; i = binary.find(pat)
-    while i >= 0: out.append(24000 + i + 3); i = binary.find(pat, i + 1)
-    return out
+def ret_after_call(name):
+    """The return address of the one call to name."""
+    target = S(name); pat = bytes([0xcd, target & 0xff, target >> 8]); out = []; i = binary.find(pat)
+    while i >= 0: out.append(ORG + i + 3); i = binary.find(pat, i + 1)
+    if len(out) != 1: sys.exit(f'{len(out)} calls to {name} found, not one: the code changed')
+    return out[0]
 
 F, TM, RK, PL, IP = S('_flush_screen'), S('_title_mode'), S('_replay_keys'), S('_players'), S('_input_poll')
 SHADOW = S('_shadow_vram')
 MAXF = int(os.environ.get('FRAMES', 3000))
-(GROUP_RET,) = calls_to(S('fz_group'))
+GROUP_RET = ret_after_call('fz_group')
 CROW, G3 = S('fz_crow'), S('fz_g3')
-(LOGIC_RET,) = calls_to(S('_frame_logic_'))
+LOGIC_RET = ret_after_call('_frame_logic_')
 KEYS_A = S('_plat_keys_a')
 DIRS = [(0x02, 0, 1), (0x08, -1, 0), (0x04, 1, 0), (0x01, 0, -1)]      # down, left, right, up (KEY_* bits)
 
@@ -142,6 +149,7 @@ trials = [x for x in trials if x[3] <= 1]          # a later move: held up by a 
 # both kinds weigh half, however many trials each had
 for h in (0, 1):
     grp = [x for x in trials if x[3] == h]
+    if not grp: continue                            # (no trial of this kind: the other weighs alone)
     for i in range(20000):
         tp, tr, tc, fh = grp[i % len(grp)]
         samp.append((tc - rng.uniform(tp, tr)) / MHZ)
@@ -156,5 +164,6 @@ print(f'  read -> written: min {rd[0]:.0f} median {rd[len(rd) // 2]:.0f} max {rd
       f'frames held before the move: ' + str({h: sum(1 for x in trials if x[3] == h) for h in sorted({x[3] for x in trials})}))
 for h in (0, 1):
     g = sorted((tc - (tp + tr) / 2) / MHZ for tp, tr, tc, fh in trials if fh == h)
+    if not g: continue
     print(f'  pressed {"in a step frame" if h == 0 else "one frame before a step frame"}: {len(g)} trials, mean lag (press in the middle of the read interval) {sum(g) / len(g):.0f} ms, '
           f'read -> written median {sorted((tc - tr) / MHZ for tp, tr, tc, fh in trials if fh == h)[len(g) // 2]:.0f} ms')

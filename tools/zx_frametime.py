@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Time the game's frames on a contended Spectrum (FuseX) or on tools/zxemu.py
-(no contention) while a .bnr recording replays, and split each frame into
+"""Time the game's frames on FuseX or on tools/zxemu.py (both emulate
+contended memory, and agree frame by frame) while a .bnr recording replays, and split each frame into
 its parts by T-state timestamps at breakpoints:
 
   flush    flush_screen entry .. its return            (picture to the screen)
@@ -13,19 +13,24 @@ its parts by T-state timestamps at breakpoints:
 
   tools/zx_frametime.py fusex|zxemu REC [BUILD] [OUT.csv]
   BUILD defaults to build/zx; a build with a bank6 file is a 128K.
-  FUSEX=path: a FuseX whose GDB server has the 'tstates' monitor command
-  (patched: frames_since_reset and tstates). FUSEX_VIDEO=dummy|xvfb.
+  FUSEX=path: a FuseX with tools/fusex-bombernet.patch (its GDB server's
+  'tstates' monitor command). FUSEX_VIDEO=dummy|xvfb.
+  QUIET=1 no tones; NOHASH=1 no state hash (as local play); MACHINE=pentagon
+  (FuseX only) no contention; SUB=fn,... time each function's callees.
+  The CSV carries the clock (mhz) and the TV frame's length (tv_tstates).
 """
 import os, sys, csv, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from zxemu import sym_from_map
+from zxemu import sym_from_map, ORG
 
 backend, rec_path = sys.argv[1], sys.argv[2]
 BUILD = sys.argv[3] if len(sys.argv) > 3 else 'build/zx'
 OUT = sys.argv[4] if len(sys.argv) > 4 else None
 is128 = os.path.exists(os.path.join(BUILD, 'bank6'))
 MACHINE = os.environ.get('MACHINE')                 # FuseX machine instead (e.g. pentagon: no contention)
+if MACHINE and backend != 'fusex': sys.exit('MACHINE= needs fusex (zxemu has only the 48K and the 128K)')
 FL = 71680 if MACHINE == 'pentagon' else 70908 if is128 else 69888
+MHZ = 3500.0 if MACHINE == 'pentagon' else 3546.9 if is128 else 3500.0
 MAP = os.path.join(BUILD, 'bomber.map')
 S = lambda n: sym_from_map(MAP, n)
 data = open(rec_path, 'rb').read()
@@ -35,23 +40,30 @@ inputs = data[8:12]; hash_period = data[12]
 records = [data[16 + i * 6:22 + i * 6] for i in range((len(data) - 16) // 6)]
 
 binary = open(os.path.join(BUILD, 'bomber'), 'rb').read()
-def ret_after_call(target, caller=None):
-    """Return addresses of the calls to target (inside caller's first 64 bytes if given)."""
-    pat = bytes([0xcd, target & 0xff, target >> 8]); out = []; i = binary.find(pat)
+def ret_after_call(name, caller=None):
+    """The return address of the one call to name (inside caller's first 64 bytes if given)."""
+    target = S(name); pat = bytes([0xcd, target & 0xff, target >> 8]); out = []; i = binary.find(pat)
     while i >= 0:
-        a = 24000 + i + 3
+        a = ORG + i + 3
         if caller is None or caller <= a < caller + 64: out.append(a)
         i = binary.find(pat, i + 1)
-    return out
+    if len(out) != 1: sys.exit(f'{len(out)} calls to {name} found{" in " + hex(caller) if caller else ""}, not one: the code changed')
+    return out[0]
+def call_before(ret, name):
+    """ret's call is preceded by a call to name: that call's return address"""
+    t = S(name); i = ret - ORG - 6
+    if binary[i:i + 3] != bytes([0xcd, t & 0xff, t >> 8]):
+        sys.exit(f'no call to {name} right before {hex(ret - 3)}: frame() changed (core/bomber.c)')
+    return ret - 3
 
 F, SYNC = S('_flush_screen'), S('_plat_frame_sync')
 PF = S('_present_frame')
-(FLUSH_RET,) = ret_after_call(F, PF)
-(SYNC_RET,) = ret_after_call(SYNC, PF)
+FLUSH_RET = ret_after_call('_flush_screen', PF)
+SYNC_RET = ret_after_call('_plat_frame_sync', PF)
 # frame(): present_frame, sim_frame_begin, input_poll, frame_logic_ in a row
-(LOGIC_RET,) = ret_after_call(S('_frame_logic_'))
-INPUT_RET = LOGIC_RET - 3
-BEGIN_RET = INPUT_RET - 3
+LOGIC_RET = ret_after_call('_frame_logic_')
+INPUT_RET = call_before(LOGIC_RET, '_input_poll')
+BEGIN_RET = call_before(INPUT_RET, '_sim_frame_begin')
 POINTS = {F: 'flush', FLUSH_RET: 'flush_ret', SYNC: 'sync', SYNC_RET: 'sync_ret',
           BEGIN_RET: 'begin_ret', INPUT_RET: 'input_ret', LOGIC_RET: 'logic_ret'}
 TM, SH, RK = S('_title_mode'), S('_state_hash'), S('_replay_keys')
@@ -142,10 +154,10 @@ name_at = {a: n for a, n in code_syms}
 SUBRET = {}
 for fn in filter(None, os.environ.get('SUB', '').split(',')):
     a0 = S(fn); a1 = min(a for a, _ in code_syms if a > a0)
-    for i in range(a0 - 24000, a1 - 24000 - 2):
+    for i in range(a0 - ORG, a1 - ORG - 2):
         if binary[i] == 0xcd:
             tgt = binary[i + 1] | binary[i + 2] << 8
-            if tgt in name_at: SUBRET[24000 + i + 3] = name_at[tgt]
+            if tgt in name_at: SUBRET[ORG + i + 3] = name_at[tgt]
 for a in SUBRET: m.setbp(a)
 sub_t, sub_n, sub_max = {}, {}, {}
 last_t = None
@@ -181,13 +193,14 @@ while k < len(records):
 frames.append(cur)
 print(f'{backend} {rec_path} {BUILD}: {k} records, {mism} mismatches, {time.time() - t0:.0f} s', flush=True)
 if SUBRET:
-    nf = len(frames); mhz = 3546.9 if is128 else 3500.0
+    nf = len(frames); mhz = MHZ
     print('time after the previous breakpoint, per callee (ms per frame over all frames, calls per frame, max ms):')
     for n, v in sorted(sub_t.items(), key=lambda x: -x[1]):
         print(f'   {n:24} {v / nf / mhz:6.2f}  {sub_n[n] / nf:5.2f}  {sub_max[n] / mhz:6.1f}')
 if OUT:
-    cols = ['k', 'flush', 'flush_ret', 'sync', 'f_in', 'sync_ret', 'f_out', 'begin_ret', 'input_ret', 'logic_ret']
+    cols = ['k', 'flush', 'flush_ret', 'sync', 'f_in', 'sync_ret', 'f_out', 'begin_ret', 'input_ret', 'logic_ret',
+            'mhz', 'tv_tstates']
     with open(OUT, 'w', newline='') as f:
         w = csv.DictWriter(f, cols); w.writeheader()
-        for fr in frames: w.writerow({c: fr.get(c, '') for c in cols})
+        for fr in frames: w.writerow({**{c: fr.get(c, '') for c in cols}, 'mhz': MHZ, 'tv_tstates': FL})
 sys.exit(1 if mism else 0)

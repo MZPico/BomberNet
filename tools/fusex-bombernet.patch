@@ -1,4 +1,5 @@
-FuseX patches for BomberNet's scripted tests, against github.com/speccytools/fusex:
+FuseX patches for BomberNet's scripted tests, against github.com/speccytools/fusex
+commit cb198d3 (later upstream commits conflict):
 the GDB server (accepting, the stop reply, TCP_NODELAY, a "tstates" command)
 and the emulated W5100 (TCP_NODELAY, FUSEX_W5100_TRACE). In the FuseX tree:
 git apply tools/fusex-bombernet.patch (docs/port-zx-spectrum.md).

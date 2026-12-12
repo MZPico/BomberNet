@@ -735,7 +735,7 @@ fz_chg0:                    ; HL = shadow, DE = draw buffer, at the start of the
     ld   b,a
     add  a,a
     add  a,b
-    ld   (fz_g3),a          ; 3 * group: byte and attribute column in the row
+    ld   (fz_g3),a          ; 3 * group: byte and attribute column in the row (fz_g3, fz_crow, fz_group: tools/zx_keylag.py)
     ld   a,24
     sub  c                  ; row
     ld   (fz_crow),a
