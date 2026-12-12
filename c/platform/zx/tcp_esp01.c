@@ -76,7 +76,7 @@ uint8_t tcp_open(const char *host,uint16_t port) TCP_ARGS {
     if(r) command_close();
     return r;
 }
-uint8_t tcp_send(const uint8_t *buf,uint16_t n) __naked {
+uint8_t tcp_send(const uint8_t *buf,uint16_t n) TCP_ARGS __naked {
  __asm
     pop bc
     pop de
@@ -137,7 +137,7 @@ stream_send_ok:
     ret
  __endasm;
 }
-int16_t tcp_recv(uint8_t *buf,uint16_t max) __naked {
+int16_t tcp_recv(uint8_t *buf,uint16_t max) TCP_ARGS __naked {
  __asm
     pop bc
     pop de

@@ -433,7 +433,7 @@ bp_wait:
  * tone on top of 45-50 ms of work; whole tones (a step 13 ms, a bomb 11, a
  * death 30, a bonus 45) caused about 70 % of the late frames of local play
  * and added 13 ms to each step's key lag (issue #63). */
-void plat_tone(uint16_t ratio, uint8_t len) {
+void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS {
   uint16_t half;
   if (!title_mode) {
     if (tone_played) return;

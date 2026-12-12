@@ -49,14 +49,14 @@ uint8_t is_2x2_clear(const uint8_t *p) {
 }
 
 #ifndef PLAT_ASM_TEXT
-void print_string(uint8_t *p, const char *s) {
+void print_string(uint8_t *p, const char *s) ASM_ARGS {
   while (*s) *p++ = (uint8_t)*s++;
 }
 #endif
 
 #ifndef PLAT_ASM_TEXT                 /* cpu/z80/loops.c on the Z80 machines */
 /* digits are logical codes 0..9; no division (sccz80 calls a slow helper) */
-void print_num2(uint8_t *p, uint8_t v) {
+void print_num2(uint8_t *p, uint8_t v) ASM_ARGS {
   uint8_t q = 0;
   while (v >= 10) { v -= 10; q++; }
   p[0] = q;
@@ -65,7 +65,7 @@ void print_num2(uint8_t *p, uint8_t v) {
 
 static const uint16_t pow10[4] = {10000, 1000, 100, 10};
 
-void print_num5(uint8_t *p, uint16_t v) {
+void print_num5(uint8_t *p, uint16_t v) ASM_ARGS {
   uint8_t i;
   for (i = 0; i < 4; i++) {
     uint16_t d = pow10[i];
@@ -77,7 +77,7 @@ void print_num5(uint8_t *p, uint16_t v) {
   *p = 0;                       /* the original always shows a trailing 0 */
 }
 
-void print_num4(uint8_t *p, uint16_t v) {
+void print_num4(uint8_t *p, uint16_t v) ASM_ARGS {
   uint8_t i;
   if (v > 9999) v = 9999;
   for (i = 1; i < 4; i++) {
@@ -98,7 +98,7 @@ const uint8_t hud_letters[26] = {          /* public: cpu/z80/loops.c reads it *
 };
 
 #ifndef PLAT_ASM_TEXT
-void hud_text(uint8_t *p, const char *s) {
+void hud_text(uint8_t *p, const char *s) ASM_ARGS {
   while (*s) {
     uint8_t c = (uint8_t)*s++;
     if (c >= 'A' && c <= 'Z') c = hud_letters[c - 'A'];
@@ -112,7 +112,7 @@ void hud_text(uint8_t *p, const char *s) {
 /* title mode: letters and space are direct, digits are codes 0..9, '-' is
  * 40h; anything else would hit the logo graphics, so it becomes a space */
 #ifndef PLAT_ASM_TEXT
-void title_text(uint8_t *p, const char *s) {
+void title_text(uint8_t *p, const char *s) ASM_ARGS {
   while (*s) {
     uint8_t c = (uint8_t)*s++;
     if (c >= '0' && c <= '9') c -= '0';
@@ -126,7 +126,7 @@ void title_text(uint8_t *p, const char *s) {
 /* yellow text in title mode: letters 60h-79h, digits 7Ah-7Fh / 25h-28h, dash 29h */
 /* greyed-out menu text (blue): letters only */
 #ifndef PLAT_ASM_TEXT
-void title_text_dim(uint8_t *p, const char *s) {
+void title_text_dim(uint8_t *p, const char *s) ASM_ARGS {
   while (*s) {
     uint8_t c = (uint8_t)*s++;
     *p++ = (c >= 'A' && c <= 'Z') ? (uint8_t)(0xe0 + (c - 'A')) : C_SPACE;
@@ -135,7 +135,7 @@ void title_text_dim(uint8_t *p, const char *s) {
 #endif
 
 #ifndef PLAT_ASM_TEXT
-void title_text_hl(uint8_t *p, const char *s) {
+void title_text_hl(uint8_t *p, const char *s) ASM_ARGS {
   while (*s) {
     uint8_t c = (uint8_t)*s++;
     if (c >= 'A' && c <= 'Z') c = 0x60 + (c - 'A');
