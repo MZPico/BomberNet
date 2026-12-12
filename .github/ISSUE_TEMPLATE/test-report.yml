@@ -1,6 +1,6 @@
 name: Test report
 description: You tried BomberNet on a machine (real or emulated). Tell us how it went, good or bad.
-title: "Test report: <machine>, <network device>"
+title: "Test report: "
 labels: ["testing"]
 body:
   - type: markdown
@@ -34,7 +34,7 @@ body:
     id: model
     attributes:
       label: Model and memory
-      description: For example "Spectrum +2A", "Amiga 500 with 1 MB", "CPC 6128", "Next KS2".
+      description: For example "Spectrum +2A", "Amiga 500 with 1 MB", "CPC 6128", "Next KS2"; for the browser, its name and system (for example "Chrome 131 on Windows").
     validations:
       required: true
 
@@ -45,6 +45,7 @@ body:
       options:
         - Real machine
         - Emulator (say which below)
+        - The browser version (mzpico.com)
     validations:
       required: true
 
@@ -52,7 +53,7 @@ body:
     id: device
     attributes:
       label: Network device and its firmware
-      description: For example "MZPico (Pico W)", "Spectranet", "ESP-01 with AT 1.7", "M4 board", "FujiNet", "WiC64", "Ultimate 64", "WiFi modem". "None" if you played locally only.
+      description: For example "MZPico (Pico W)", "Unicard", "Spectranet", "Spectranext", "ESP-01 with AT 1.7", "M4 board", "FujiNet", "WiC64", "Ultimate 64", "Roadshow" (Amiga), "WiFi modem", "NE2000 with its packet driver" (PC). "None" if you played locally only.
     validations:
       required: true
 
@@ -60,7 +61,7 @@ body:
     id: version
     attributes:
       label: BomberNet version
-      description: As shown on the title screen, and the file you loaded (for example "0.3.1, bombernet-0.3.1-zx128.tap").
+      description: As shown at the bottom right of the title screen (for example "V0.3.0"), and the file you loaded (for example "bombernet-0.3.0-zx-spectrum-48k.tap").
     validations:
       required: true
 
@@ -69,7 +70,7 @@ body:
     attributes:
       label: The NETWORK row on the title screen
       options:
-        - OFF, and I could change it (a network device was found)
+        - OFF, and I could change it to HOST or JOIN
         - Dimmed, reading NONE (no network device found)
         - I played locally only, I didn't look
     validations:
@@ -80,6 +81,7 @@ body:
     attributes:
       label: How far did it get?
       options:
+        - The game loaded (title screen), but no room
         - The game loaded and played locally
         - A room was created or joined
         - A network match started
@@ -102,6 +104,7 @@ body:
         - NETWORK ERROR nn (give the number below)
         - DESYNC
         - CONNECTION LOST
+        - Stuck in the lobby (WAITING FOR ...)
         - The game froze or crashed
         - Something else (say below)
     validations:
@@ -117,8 +120,9 @@ body:
     id: relay
     attributes:
       label: Relay
+      description: A Unicard on the MZ-800 always plays through a relay of your own.
       options:
-        - The public relay (mzpico.com)
+        - The public relay (api.mzpico.com)
         - My own relay (relay/relay.py)
         - I don't know
 
