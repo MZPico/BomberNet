@@ -389,10 +389,10 @@ class ZX(zx.Spectrum):
         that ends past a TV frame's end (at the frame's end, or at a breakpoint
         reached in the instruction that crossed it) has counted the frame
         already, but its ticks run on until the next quantum takes the
-        interrupt: those count in the old frame."""
+        interrupt: those count in the old frame. (Inside a quantum, in the
+        port callbacks, the frame is not counted yet: no correction there.)"""
         fl = 70908 if self.bank6 else 69888
-        t = self.ticks_since_int
-        return (self.frame_count - (t >= fl)) * fl + t
+        return (self.frame_count - getattr(self, '_counted_ahead', False)) * fl + self.ticks_since_int
 
     def load(self, binary, org=ORG):
         data = open(binary, 'rb').read()
@@ -444,7 +444,10 @@ class ZX(zx.Spectrum):
         record a frame early, 224 hash mismatches.)"""
         again, self._again = getattr(self, '_again', None), None
         self.hit = False
+        self._counted_ahead = False
+        fc = self.frame_count
         self._Spectrum__run_quantum(fast_forward=True)
+        self._counted_ahead = self.frame_count != fc and self.ticks_since_int >= (70908 if self.bank6 else 69888)
         if self.hit and self.spectranet and self.pc == self.IXCALL:
             self._sn_call()
             return None
