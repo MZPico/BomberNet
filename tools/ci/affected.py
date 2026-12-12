@@ -18,11 +18,16 @@ workflows live here, so that an entry nobody needs does not even start.
 import json, os, re, sys
 
 PLATFORMS = ['mz', 'zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web',
-             'host']   # host: the host simulator, the portable replays, the software network device's test
+             'host',    # the host simulator, the portable replays, the software network device's test
+             'cross']   # tools/crossplay.py and the emulator modules it loads for every match
 ALL = set(PLATFORMS) | {'all'}
 
 DOCS = re.compile(r'^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE)|\.md$')
 SOURCE = [   # (path pattern, platforms); the first that matches
+    # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
+    # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
+    (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', {'amiga', 'st', 'pc', 'web'}),
+    (r'^c/platform/mz/(tables\.c|[^/]*\.h)$', {'mz', 'host'}),
     (r'^c/platform/(mz|zx|cpc|atari|c64|amiga|pc|web)/', None),   # the folder's own platform
     (r'^c/platform/atarist/', {'st'}),
     (r'^c/platform/(host|sim6502)/', {'host'}),
@@ -30,11 +35,16 @@ SOURCE = [   # (path pattern, platforms); the first that matches
     (r'^c/cpu/6502/', {'atari', 'c64'}),
 ]
 TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool not listed touches everything
-    (r'^(crossplay\.py)$', {'mz', 'zx', 'cpc', 'web', 'pc'}),
-    (r'^(zxemu|lockstep_zx|replay_zx|next_|zx128_|make_zx|fusex)|^ci/zesarux', {'zx'}),
+    (r'^crossplay\.py$', {'cross'}),
+    (r'^zxemu\.py$', {'zx', 'cross'}),             # crossplay.py loads these four for every match
+    (r'^cpcemu\.py$', {'cpc', 'cross'}),
+    (r'^emu\.py$', {'mz', 'cross'}),
+    (r'^vice\.py$', {'c64', 'cross'}),
+    (r'^make_st_disk\.py$', {'st', 'pc'}),         # the PC's disk image too (build_pc.py --img)
+    (r'^(lockstep_zx|replay_zx|next_|zx128_|make_zx|fusex)|^ci/zesarux', {'zx'}),
     (r'^(cpcemu|lockstep_cpc|replay_cpc|make_cpc)', {'cpc'}),
-    (r'^(replay\.py|lockstep_test\.py|emu\.py)$|^ci/emucfg_net/', {'mz'}),
-    (r'^(c64|vice\.py|make_c64|build_c64)', {'c64'}),
+    (r'^(replay\.py|lockstep_test\.py)$|^ci/emucfg_net/', {'mz'}),
+    (r'^(c64|make_c64|build_c64)', {'c64'}),
     (r'^(atari|make_atari|build_atari)', {'atari'}),
     (r'^(amiga|make_amiga|build_amiga)', {'amiga'}),
     (r'^(st_|make_st|build_st)', {'st'}),
@@ -60,7 +70,7 @@ def touches(path):
 # A job of no platform ('all' only) runs when everything does.
 JOBS = {
     'build': {
-        'lint': {'all'},
+        'lint': {'mz', 'zx', 'cpc'},           # tools/lint_core.py: the shared code and the Z80 platforms' (sccz80)
         'host': {'host'},
         'z80': [({'mz'}, {'name': 'MZ-800', 'platform': 'mz', 'dir': 'c', 'files': 'bomber.mzf'}),
                 ({'zx'}, {'name': 'ZX Spectrum 48K', 'platform': 'zx', 'dir': 'zx', 'files': 'bomber.tap'}),
@@ -75,10 +85,10 @@ JOBS = {
     },
     'emulators': {
         'pc': {'pc'}, 'web': {'web'}, 'st': {'st'}, 'amiga': {'amiga'}, 'c64': {'c64'}, 'atari': {'atari'},
-        'cross': [({'web', 'pc'}, {'pair': 'web pc'}), ({'web', 'pc'}, {'pair': 'pc web'})],   # each one hosting
-        'mz': [({'mz'}, {'test': 'replays and a match'}), ({'mz', 'zx'}, {'test': 'mz zx'}),
-               ({'mz', 'zx'}, {'test': 'zx mz'}), ({'mz', 'cpc'}, {'test': 'mz cpc'}),
-               ({'cpc', 'zx'}, {'test': 'cpc zx'})],
+        'cross': [({'web', 'pc', 'cross'}, {'pair': 'web pc'}), ({'web', 'pc', 'cross'}, {'pair': 'pc web'})],   # each one hosting
+        'mz': [({'mz'}, {'test': 'replays and a match'}), ({'mz', 'zx', 'cross'}, {'test': 'mz zx'}),
+               ({'mz', 'zx', 'cross'}, {'test': 'zx mz'}), ({'mz', 'cpc', 'cross'}, {'test': 'mz cpc'}),
+               ({'cpc', 'zx', 'cross'}, {'test': 'cpc zx'})],
     },
 }
 

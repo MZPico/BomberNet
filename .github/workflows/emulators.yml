@@ -4,8 +4,9 @@
 # of ours). An emulator in real time on a shared machine can stumble, so each
 # test gets a second chance (tools/ci/retry.sh) and the run's summary lists
 # what passed. A pull request runs the jobs of the platforms it touches
-# (tools/ci/affected.py); the gate at the end, "emulators result", is the
-# required check.
+# (tools/ci/affected.py). The gate at the end, "emulators result", is the
+# required check, so the real-time jobs are required too (#32): a flaky one
+# blocks a merge until it is re-run.
 name: emulators
 
 on:
@@ -32,6 +33,9 @@ jobs:
   changes:
     name: what changed
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       run: ${{ steps.c.outputs.run }}
     steps:
@@ -45,8 +49,9 @@ jobs:
             n=${{ github.event.pull_request.number }}
             labels=$(gh api "repos/${{ github.repository }}/issues/$n/labels" --jq '.[].name')
             grep -qx full-ci <<< "$labels" || all=
-            gh api "repos/${{ github.repository }}/pulls/$n/files" --paginate --jq '.[].filename' > /tmp/files
-            cat /tmp/files
+            gh api "repos/${{ github.repository }}/pulls/$n/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/files
+            cat /tmp/files                      # (a renamed file by both its names; the API lists at most 3000 files)
+            [ "$(wc -l < /tmp/files)" -lt 3000 ] || all=--all
           fi
           python3 tools/ci/test_affected.py
           python3 tools/ci/affected.py emulators $all < /tmp/files

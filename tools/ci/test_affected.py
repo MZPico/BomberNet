@@ -24,6 +24,8 @@ def runs(files):
 
 
 every = runs(['c/core/game.c'])
+cross_all = {'emulators.cross:web pc', 'emulators.cross:pc web', 'emulators.mz:mz zx', 'emulators.mz:zx mz',
+             'emulators.mz:mz cpc', 'emulators.mz:cpc zx'}
 check('docs touch nothing', touched_by(['docs/roadmap.md', 'README.md', '.github/ISSUE_TEMPLATE/x.yml', 'LICENSE']), set())
 check('docs run nothing', runs(['docs/setup/README.md']), set())
 for shared in ['c/core/game.c', 'c/common/ws.c', 'c/CMakeLists.txt', 'relay/relay.py', 'tests/recordings/dm4.bnr',
@@ -32,21 +34,33 @@ for shared in ['c/core/game.c', 'c/common/ws.c', 'c/CMakeLists.txt', 'relay/rela
     check(f'{shared} touches all', touches(shared), ALL)
 check('everything is every job', len(every), sum(len(v) if isinstance(v, list) else 1 for wf in JOBS.values() for v in wf.values()))
 check('Spectrum', runs(['c/platform/zx/plat_zx.c']), {
-    'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'test.z80',
+    'build.lint', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'test.z80',
     'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:cpc zx'})
 check('Amiga', runs(['c/platform/amiga/plat_amiga.c', 'tools/amiga_match.py']), {'build.amiga', 'emulators.amiga'})
 check('ST', runs(['c/platform/atarist/plat_st.c']), {'build.st', 'emulators.st'})
 check('Z80 shared code', runs(['c/cpu/z80/loops.c']), {
-    'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'test.z80',
+    'build.lint', 'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'test.z80',
     'emulators.mz:replays and a match', 'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:mz cpc', 'emulators.mz:cpc zx'})
 check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'emulators.atari', 'emulators.c64'})
 check('browser', runs(['c/platform/web/plat_web.c']), {
     'build.web', 'test.web', 'emulators.web', 'emulators.cross:web pc', 'emulators.cross:pc web'})
-check('a Spectrum tool', touches('tools/zxemu.py'), {'zx'})
+check('a Spectrum tool', touches('tools/lockstep_zx.py'), {'zx'})
 check('the Next bench patch', touches('tools/ci/zesarux-uartbridge.patch'), {'zx'})
-check('cross-play', touches('tools/crossplay.py'), {'mz', 'zx', 'cpc', 'web', 'pc'})
+check('cross-play', runs(['tools/crossplay.py']), cross_all)
 check('host', runs(['c/platform/host/sim.c']), {'build.host', 'test.portable', 'test.relay'})
 check('docs beside code', runs(['docs/port-amiga.md', 'c/platform/amiga/plat_amiga.c']), {'build.amiga', 'emulators.amiga'})
+# what other platforms' builds use (found by the review of #58)
+check('the Amiga tables: ST, PC, browser too', touches('c/platform/amiga/tables.c'), {'amiga', 'st', 'pc', 'web'})
+check('an Amiga header: ST, PC, browser too', touches('c/platform/amiga/tables.h'), {'amiga', 'st', 'pc', 'web'})
+check('the Amiga code alone', touches('c/platform/amiga/plat_amiga.c'), {'amiga'})
+check('the MZ tables: the host too', runs(['c/platform/mz/tables.c']) >= {'build.host', 'test.portable', 'build.z80:MZ-800'}, True)
+check('lint on Z80 platform code', 'build.lint' in runs(['c/platform/zx/plat_zx.c']), True)
+check('lint on the CPU code', 'build.lint' in runs(['c/cpu/z80/loops.c']), True)
+check('no lint for the Amiga', 'build.lint' in runs(['c/platform/amiga/plat_amiga.c']), False)
+check('the disk image maker: ST and PC', touches('tools/make_st_disk.py'), {'st', 'pc'})
+for m in ('tools/crossplay.py', 'tools/emu.py', 'tools/zxemu.py', 'tools/cpcemu.py', 'tools/vice.py'):
+    check(f'{m}: every cross-play match', runs([m]) >= cross_all, True)
+check('vice.py: the C64 too', 'emulators.c64' in runs(['tools/vice.py']), True)
 print('affected: ok' if ok else 'affected: FAILED')
 sys.exit(0 if ok else 1)

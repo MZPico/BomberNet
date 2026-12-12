@@ -15,8 +15,9 @@ takes part in; a docs-only change runs nothing; anything shared (`c/core/`,
 `c/common/`, the relay, the recordings, the workflows) runs everything.
 The rules are in `tools/ci/affected.py`, and
 `tools/ci/affected.py --explain < files` shows what a change would run.
-The label `full-ci` runs everything on a pull request; pushes to main, the
-nightly run and the release always do. Each workflow ends with one gate
+The label `full-ci` runs everything on a pull request, from its next run
+(re-run the workflow, or push); pushes to main, the nightly run and the
+release always do. A renamed file counts by both its names. Each workflow ends with one gate
 (`build result`, `test result`, `emulators result`): every job passed or
 was skipped. These three are the required checks.
 
