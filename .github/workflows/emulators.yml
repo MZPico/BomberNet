@@ -3,9 +3,9 @@
 # night (a new runner image, browser or package breaks things with no commit
 # of ours). An emulator in real time on a shared machine can stumble, so each
 # test gets a second chance (tools/ci/retry.sh) and the run's summary lists
-# what passed. The deterministic ones (the MZ-800's replays and its matches
-# with the Python emulators) are required checks; the real-time ones become
-# required once they have shown they do not fail on their own.
+# what passed. The gate at the end, "emulators result", is the required
+# check, so the real-time jobs are required too (#32): a flaky one blocks a
+# merge until it is re-run.
 name: emulators
 
 on:
@@ -32,6 +32,8 @@ jobs:
   changes:
     name: what changed
     runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
     outputs:
       code: ${{ steps.c.outputs.code }}
     steps:
@@ -40,9 +42,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[].filename')
+          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')   # a renamed file: both names
           echo "$files"
-          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE)|\.md$' <<< "$files"; then code=true; else code=false; fi
+          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' <<< "$files"; then code=true; else code=false; fi
           echo "code: $code"; echo "code=$code" >> "$GITHUB_OUTPUT"
 
   pc:
