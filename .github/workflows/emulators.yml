@@ -3,9 +3,10 @@
 # night (a new runner image, browser or package breaks things with no commit
 # of ours). An emulator in real time on a shared machine can stumble, so each
 # test gets a second chance (tools/ci/retry.sh) and the run's summary lists
-# what passed. The gate at the end, "emulators result", is the required
-# check, so the real-time jobs are required too (#32): a flaky one blocks a
-# merge until it is re-run.
+# what passed. A pull request runs the jobs of the platforms it touches
+# (tools/ci/affected.py). The gate at the end, "emulators result", is the
+# required check, so the real-time jobs are required too (#32): a flaky one
+# blocks a merge until it is re-run.
 name: emulators
 
 on:
@@ -33,23 +34,31 @@ jobs:
     name: what changed
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pull-requests: read
     outputs:
-      code: ${{ steps.c.outputs.code }}
+      run: ${{ steps.c.outputs.run }}
     steps:
-      - id: c                                   # a pull request that changes only docs skips the jobs below;
-        env:                                    # a push, the nightly run, a manual one and the release run them all
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+      - id: c                                   # the jobs this change needs (tools/ci/affected.py): a pull request runs those of
+        env:                                    # the platforms it touches; a push, the nightly run, a manual one, the release,
+          GH_TOKEN: ${{ github.token }}         # and a pull request labelled full-ci run them all
         run: |
-          if [ "${{ github.event_name }}" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')   # a renamed file: both names
-          echo "$files"
-          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' <<< "$files"; then code=true; else code=false; fi
-          echo "code: $code"; echo "code=$code" >> "$GITHUB_OUTPUT"
+          all=--all; : > /tmp/files
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            n=${{ github.event.pull_request.number }}
+            labels=$(gh api "repos/${{ github.repository }}/issues/$n/labels" --jq '.[].name')
+            grep -qx full-ci <<< "$labels" || all=
+            gh api "repos/${{ github.repository }}/pulls/$n/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/files
+            cat /tmp/files                      # (a renamed file by both its names; the API lists at most 3000 files)
+            [ "$(wc -l < /tmp/files)" -lt 3000 ] || all=--all
+          fi
+          python3 tools/ci/test_affected.py
+          python3 tools/ci/affected.py emulators $all < /tmp/files
 
   pc:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).pc
     name: PC in DOSBox-X
     runs-on: ubuntu-24.04
     steps:
@@ -114,7 +123,7 @@ jobs:
 
   web:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).web
     name: browser in Chrome
     runs-on: ubuntu-24.04
     steps:
@@ -150,7 +159,7 @@ jobs:
 
   st:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).st
     name: Atari ST in Hatari
     runs-on: ubuntu-24.04
     steps:
@@ -194,7 +203,7 @@ jobs:
 
   amiga:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).amiga
     name: Amiga in FS-UAE
     runs-on: ubuntu-24.04
     env:
@@ -224,7 +233,7 @@ jobs:
 
   c64:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).c64
     name: C64 in VICE
     runs-on: ubuntu-24.04
     steps:
@@ -286,7 +295,7 @@ jobs:
 
   atari:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).atari
     name: Atari XL/XE in atari800
     runs-on: ubuntu-24.04
     steps:
@@ -323,13 +332,12 @@ jobs:
 
   cross:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).cross
     name: cross-play, ${{ matrix.pair }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      matrix:
-        pair: [web pc, pc web]          # the browser (Chrome) and the PC (DOSBox-X), each one hosting
+      matrix: ${{ fromJSON(needs.changes.outputs.run).cross }}   # the entries: tools/ci/affected.py
     env:
       CHROMIUM: google-chrome
       CHROMIUM_FLAGS: --no-sandbox
@@ -374,13 +382,12 @@ jobs:
 
   mz:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: fromJSON(needs.changes.outputs.run).mz
     name: MZ-800 in mz800emu, ${{ matrix.test }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      matrix:                           # the cross-play matches side by side (one after another: 12 minutes)
-        test: [replays and a match, mz zx, zx mz, mz cpc, cpc zx]
+      matrix: ${{ fromJSON(needs.changes.outputs.run).mz }}   # the entries: tools/ci/affected.py
     env:
       MZ800EMU: /home/runner/mz800emu/bin/mz800emu
       MZ800EMU_CFG: build/emucfg_net
