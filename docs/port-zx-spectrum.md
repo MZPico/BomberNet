@@ -408,7 +408,7 @@ is the same assembly; the C is faster, most in the busy frames:
 | | sccz80 | zsdcc |
 |---|---|---|
 | 48K dm4, local | 36.1 / 56.1 / 81.9, 7.4 % late | 31.7 / 48.0 / 66.0, 3.4 % |
-| 48K dm4, hashed (as a network match) | 38.7 / 58.0 / 85.1, 9.1 % | 34.5 / 50.4 / 69.1, 4.6 % |
+| 48K dm4, hashed (as a network match) | 38.5 / 58.3 / 85.1, 9.3 % | 34.5 / 50.4 / 69.1, 4.6 % |
 | 48K coop4, local | 39.6 / 64.2 / 81.1, 14.9 % | 34.7 / 55.5 / 69.5, 5.6 % |
 | 48K coop4, hashed | 42.8 / 68.0 / 86.5, 20.3 % | 37.6 / 58.6 / 72.7, 10.3 % |
 | 128K dm4, local | 35.2 / 48.8 / 77.6, 5.2 % | 31.3 / 42.2 / 62.7, 2.8 % |
