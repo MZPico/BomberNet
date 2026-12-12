@@ -1,0 +1,854 @@
+#!/usr/bin/env python3
+"""Lasting rooms through the relay (docs/rooms-design.md, "Test plan"): room
+kinds, the lobby lines and their window, the countdown and sitting out, AWAY,
+the slot dealing, SETUP and start, the gone marker and its stall rule,
+forfeits, ENDING and the scores, rematches, the host leaving, the idle close,
+the list room, aliases and the failed-join limit.
+
+Usage:
+  test_rooms.py                       starts relay.py with the short settings
+                                      below on a free port, tests it, stops it
+  test_rooms.py ws://HOST:PORT/net    a relay already running with SETTINGS
+                                      (and RELAY_TRUST_PROXY=1)
+Exit status: the number of failures.
+"""
+import asyncio, json, os, random, socket, subprocess, sys, time
+import websockets
+
+GAME, BUILD = 0x424E, 0x0101
+# the relay's settings for this test: short, but in the design's proportions
+# (the 2 s co-op skew stays under RELAY_GONE_S)
+SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
+            "RELAY_IDLE_S": "8", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
+            "RELAY_JOIN_WINDOW_S": "4", "RELAY_TICK_S": "0.1", "RELAY_TRUST_PROXY": "1"}
+GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S = (float(SETTINGS[k]) for k in (
+    "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S"))
+URL = sys.argv[1] if len(sys.argv) > 1 else None
+TCP = None                      # (host, port) of the relay's JSON-lines port, when we started it
+
+UP, DOWN, RIGHT, LEFT, SPACE, BREAK = 0x01, 0x02, 0x04, 0x08, 0x10, 0x80
+MARK = "ffffffff"
+
+fails = 0
+
+
+def check(cond, what):
+    global fails
+    print(("ok   " if cond else "FAIL ") + what, flush=True)
+    if not cond:
+        fails += 1
+
+
+def hello(local=1, mode=1, code=b"\0\0\0\0"):
+    return bytes([0x81, 1, local, mode]) + code
+
+
+def end_msg(frame=100, h=0x1234, mode=1, stage=1, players=((3, 0), (1, 0), (0, 0), (0, 0))):
+    b = bytes([0x83, frame & 0xFF, frame >> 8, h & 0xFF, h >> 8, mode, stage])
+    for wins, score in players:
+        b += bytes([wins, score & 0xFF, score >> 8])
+    return b
+
+
+class Client:
+    """A machine: speaks the protocol, keeps the lobby rows the relay sends,
+    acknowledges relay messages with KEYS (unless told not to), says IDLE
+    every second in the lobby."""
+    def __init__(self, name):
+        self.name = name
+        self.events = []             # every message, in order: dicts, and ("bin", bytes)
+        self.rows = [""] * 8
+        self.hl = [False] * 8
+        self.relay = []              # relay messages (bytes), in order
+        self.lines = []              # (row, text) of every LINE
+        self.recv = 0                # relay messages received
+        self.keys = 0
+        self.auto_ack = True
+        self.heartbeat = True
+        self.in_match = False
+        self.violations = []         # relay messages that came during a match
+        self.inputs = []             # (slot, frame, data hex) of input lines
+        self.changed = asyncio.Event()
+
+    async def open(self, query="", ip=None, bin=False):
+        url = URL + "?game=%d" % GAME + query + ("&bin=1" if bin else "")
+        headers = {"X-Forwarded-For": ip} if ip else None
+        self.ws = await websockets.connect(url, additional_headers=headers)
+        self.reader = asyncio.create_task(self._read())
+        self.beat = asyncio.create_task(self._beat())
+        return self
+
+    async def send(self, obj):
+        await self.ws.send(json.dumps(obj))
+
+    async def up(self, b: bytes):
+        await self.send({"op": "msg", "to": 127, "data": b.hex()})
+
+    async def press(self, keys):
+        self.keys = keys
+        await self.up(bytes([0x82, keys, self.recv & 0xFF]))
+
+    async def tap(self, keys):
+        await self.press(keys)
+        await asyncio.sleep(0.05)
+        await self.press(0)
+
+    async def _read(self):
+        try:
+            async for m in self.ws:
+                if isinstance(m, bytes):
+                    self.events.append(("bin", m))
+                    self.inputs.append((m[0], m[1] | m[2] << 8, m[3:].hex()))
+                else:
+                    d = json.loads(m)
+                    d["_raw"] = m
+                    self.events.append(d)
+                    op = d.get("op")
+                    if op == "msg" and d.get("from") == 127:
+                        b = bytes.fromhex(d["data"])
+                        self.recv += 1
+                        self.relay.append(b)
+                        if self.in_match:
+                            self.violations.append(b)
+                        if b[0] == 1:
+                            self.rows[b[1] & 7] = b[2:].decode()
+                            self.hl[b[1] & 7] = bool(b[1] & 0x80)
+                            self.lines.append((b[1] & 7, b[2:].decode()))
+                        if self.auto_ack and not self.in_match:
+                            await self.up(bytes([0x82, self.keys, self.recv & 0xFF]))
+                    elif op == "start":
+                        self.in_match = True
+                    elif op == "room":
+                        self.in_match = False
+                    elif op == "input":
+                        self.inputs.append((d["slot"], d["frame"], d["data"]))
+                self.changed.set()
+        except websockets.exceptions.ConnectionClosed:
+            pass
+        self.events.append({"op": "_closed"})
+        self.changed.set()
+
+    async def _beat(self):
+        while True:
+            await asyncio.sleep(1)
+            if self.heartbeat and not self.in_match:
+                try:
+                    await self.up(b"\x80")
+                except websockets.exceptions.ConnectionClosed:
+                    return
+
+    async def wait(self, pred, timeout=5.0):
+        """until pred() holds; returns its value, or None after the timeout"""
+        end = time.monotonic() + timeout
+        while True:
+            v = pred()
+            if v:
+                return v
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            self.changed.clear()
+            try:
+                await asyncio.wait_for(self.changed.wait(), left)
+            except asyncio.TimeoutError:
+                pass
+
+    def ops(self, op):
+        return [e for e in self.events if isinstance(e, dict) and e.get("op") == op]
+
+    async def wait_op(self, op, n=1, timeout=5.0):
+        r = await self.wait(lambda: len(self.ops(op)) >= n and self.ops(op)[n - 1], timeout)
+        return r
+
+    def kinds(self, k):
+        return [b for b in self.relay if b[0] == k]
+
+    def closed(self):
+        return any(isinstance(e, dict) and e.get("op") == "_closed" for e in self.events)
+
+    async def create(self, local=1, mode=1, code=b"\0\0\0\0", build=BUILD, lasting=True):
+        await self.send({"op": "create", "game": GAME, "build": build, "slots": 4, "bytes": 4, "settings": ""})
+        r = await self.wait_op("room")
+        self.code = r["code"]
+        if lasting:
+            await self.up(hello(local, mode, code))
+        return r
+
+    async def join(self, code, build=BUILD, local=1, lasting=True):
+        await self.send({"op": "join", "game": GAME, "build": build, "code": code})
+        r = await self.wait(lambda: (self.ops("room") or self.ops("error")) and (self.ops("room") + self.ops("error"))[0])
+        if r and r["op"] == "room" and lasting:
+            await self.up(hello(local))
+        return r
+
+    async def input(self, frame, data="01000000"):
+        await self.send({"op": "input", "frame": frame, "data": data})
+
+    async def close(self):
+        self.heartbeat = False
+        self.beat.cancel()
+        try:
+            await self.ws.close()
+        except Exception:
+            pass
+        self.reader.cancel()
+
+
+async def open_clients(n, **kw):
+    return [await Client(chr(65 + i)).open(**kw) for i in range(n)]
+
+
+async def lasting_room(n, locals_=None, mode=1):
+    """n machines in a fresh lasting room, the first the host; their lobbies drawn"""
+    cs = await open_clients(n)
+    locals_ = locals_ or [1] * n
+    await cs[0].create(local=locals_[0], mode=mode)
+    for c, l in zip(cs[1:], locals_[1:]):
+        await c.join(cs[0].code, local=l)
+    for c in cs:
+        await c.wait(lambda c=c: c.rows[0].startswith("ROOM") and c.rows[n].strip())
+    return cs
+
+
+async def close_all(cs):
+    for c in cs:
+        await c.close()
+
+
+async def start_match(cs, host=None):
+    """the host starts; returns each player's start (None for those not playing)"""
+    host = host or cs[0]
+    n0 = {c: len(c.ops("start")) for c in cs}
+    await host.tap(SPACE)
+    await host.wait(lambda: len(host.ops("start")) > n0[host], COUNTDOWN_S + 4)
+    await asyncio.sleep(0.3)
+    return [c.ops("start")[-1] if len(c.ops("start")) > n0[c] else None for c in cs]
+
+
+async def play(cs, frames, data=None):
+    """every client sends these frames (data per client or the default)"""
+    for f in frames:
+        for i, c in enumerate(cs):
+            await c.input(f, data[i] if data else "01000000")
+
+
+async def finish(cs, end=None):
+    n0 = {c: len(c.ops("room")) for c in cs}
+    for c in cs:
+        await c.up(end or end_msg())
+    for c in cs:
+        await c.wait(lambda c=c: len(c.ops("room")) > n0[c])
+
+
+# ---------------------------------------------------------------------------
+
+async def t_kinds():
+    print("-- room kinds, old clients")
+    a, b = await open_clients(2)
+    await a.create(lasting=False)
+    r = await b.join(a.code, lasting=False)
+    check(r["op"] == "room" and r["slot"] == 1, "no HELLO: a classic room, join as today")
+    await a.send({"op": "ready", "ready": 1}); await b.send({"op": "ready", "ready": 1})
+    check(await b.wait_op("start") is not None, "classic: ready -> start as today")
+    await close_all([a, b])
+
+    a, b = await open_clients(2)
+    await a.create(lasting=False)
+    await b.join(a.code, lasting=False)
+    await b.up(hello())                          # a new client joining a classic room
+    await asyncio.sleep(1)
+    check(not b.relay and not a.relay, "HELLO from a joiner of a classic room: ignored, no lines (RELAY TOO OLD)")
+    await close_all([a, b])
+
+    a, old = await open_clients(2)
+    await a.create()
+    check(await a.wait(lambda: a.rows[0].startswith("ROOM " + a.code)), "HELLO makes the room lasting: lines")
+    r = await old.join(a.code, build=0x0100, lasting=False)
+    check(r["op"] == "error" and r["code"] == 6, "an old client meets a lasting room: error 6 (BUILD MISMATCH)")
+    t = await Client("T").open()
+    await t.send({"op": "join", "game": GAME, "build": 0x0101, "code": a.code})
+    await t.send({"op": "ready", "ready": 1})
+    await asyncio.sleep(0.5)
+    check(not t.ops("start") and not t.ops("error"), "ready in a lasting room: ignored")
+    await t.send({"op": "msg", "to": 0, "data": "0401"})
+    e = await t.wait_op("error")
+    check(e and e["code"] == 10, "a msg between members of a lasting room: error 10")
+    await t.up(b"\x80")
+    check(await t.wait_op("pong") is not None and t.ops("pong")[0] == {"op": "pong", "_raw": '{"op": "pong"}'},
+          "IDLE gets {\"op\":\"pong\"}")
+    await close_all([a, old, t])
+
+
+async def t_window():
+    print("-- the window")
+    a, b = await open_clients(2)
+    await a.create()
+    b.auto_ack = False
+    await b.join(a.code)
+    await b.wait(lambda: b.recv >= 4)
+    await asyncio.sleep(0.8)
+    check(b.recv == 4, f"never more than 4 unacknowledged ({b.recv})")
+    await b.press(0)                             # KEYS with count 4
+    await b.wait(lambda: b.recv >= 8)
+    await asyncio.sleep(0.5)
+    check(b.recv == 8, f"KEYS acknowledges: 4 more ({b.recv})")
+    await b.up(bytes([0x82, 0, 200]))            # above what was sent
+    await asyncio.sleep(0.5)
+    check(b.recv == 8, "an acknowledgement above what was sent is ignored")
+    b.auto_ack = True
+    await b.press(0)
+    check(await b.wait(lambda: b.rows[7].strip() and "MACHINE 1 STARTS" in b.rows[7]), "acknowledged: the screen completes")
+    check(await b.wait(lambda: len(b.kinds(0)) == 4, 3), "4 NOPs sample the round trip")
+    check(b.rows[2].startswith("2 ") and b.hl[2] and not b.hl[1], "the member's own row is highlighted")
+    await close_all([a, b])
+
+
+async def t_tcp():
+    if not TCP:
+        return
+    print("-- the TCP JSON-lines port")
+    a = await Client("A").open()
+    await a.create()
+    r, w = await asyncio.open_connection(*TCP)
+    w.write((json.dumps({"op": "join", "game": GAME, "build": BUILD, "code": a.code}) + "\n").encode())
+    room = json.loads(await asyncio.wait_for(r.readline(), 3))
+    check(room == {"op": "room", "code": a.code, "slot": 1, "slots": 4, "bytes": 4, "settings": ""},
+          "a TCP member joins a lasting room (room with every field)")
+    w.write((json.dumps({"op": "msg", "to": 127, "data": hello().hex()}) + "\n").encode())
+    got = []
+    while len(got) < 4:
+        m = json.loads(await asyncio.wait_for(r.readline(), 3))
+        if m["op"] == "msg":
+            got.append(m)
+    check(all(m["from"] == 127 for m in got), "it gets the lines from 127")
+    w.close()
+    await a.close()
+
+
+async def t_start():
+    print("-- starting")
+    a, b = await open_clients(2)
+    await a.create(local=1)
+    await a.wait(lambda: "WAITING FOR PLAYERS" in a.rows[5])
+    await a.tap(SPACE)
+    await asyncio.sleep(0.6)
+    check(not a.kinds(4), "one player: SPACE does not start")
+    await a.close()
+
+    a.__init__("A"); await a.open()
+    await a.create(local=2, mode=0)
+    check(await a.wait(lambda: "SPACE START" in a.rows[7]), "two local players on one machine: SPACE START")
+    s = (await start_match([a]))[0]
+    setup = a.kinds(2)[-1]
+    check(s is not None and s["mask"] == 1 and s["frame"] == 0, "a one-machine match starts, mask 1")
+    check(setup[:7] == bytes([2, 0, 2, 0, 1, 0xFF, 0xFF]) and 1 <= setup[7] <= 8,
+          f"SETUP: co-op, 2 players, table 0 1, delay {setup[7]}")
+    await play([a], range(5))
+    await finish([a], end_msg(frame=5, mode=0, stage=3, players=((0, 1200), (0, 300), (0, 0), (0, 0))))
+    check(await a.wait(lambda: "GAME OVER - STAGE 3" in a.rows[5]) and a.rows[1].endswith("1200 300"),
+          f"co-op: best scores per local player ({a.rows[1].strip()})")
+    await close_all([a, b])
+
+
+async def t_countdown():
+    print("-- countdown, sitting out, slots, SETUP, start, rematch")
+    a, b, c = await lasting_room(3)
+    await a.wait(lambda: "SPACE START" in a.rows[7])
+    await a.tap(SPACE)
+    check(await a.wait(lambda: a.kinds(4) and a.kinds(4)[-1] == bytes([4, 1])), "FLAGS on to the host")
+    check(await b.wait(lambda: b.kinds(4)) and await c.wait(lambda: c.kinds(4)), "FLAGS on to every member")
+    check(await a.wait(lambda: "BREAK CANCELS" in a.rows[6]) and await b.wait(lambda: "PRESS BREAK TO SIT OUT" in b.rows[6]),
+          "the host reads BREAK CANCELS, the others PRESS BREAK TO SIT OUT")
+    d = await Client("D").open()
+    await d.join(a.code)
+    await b.tap(BREAK)                           # B sits out
+    await c.tap(BREAK); await c.tap(BREAK)       # C undoes it
+    check(await b.wait(lambda: "YOU SIT OUT THIS MATCH" in b.rows[5]), "BREAK: YOU SIT OUT THIS MATCH")
+    await a.wait(lambda: len(a.ops("start")) == 1, COUNTDOWN_S + 4)
+    await asyncio.sleep(0.3)
+    counts = [t for r, t in a.lines if r == 5 and "MATCH STARTS IN" in t]
+    check(any("IN 2" in t for t in counts) and any("IN 1" in t for t in counts), f"the countdown rows count down ({len(counts)} updates)")
+    check(not d.kinds(4), "a joiner during the countdown gets no FLAGS")
+    sa, sc = a.ops("start")[0], c.ops("start")
+    check(sc and sa["seed"] == sc[0]["seed"] and sa["mask"] == 0b11, f"start to A and C, mask {sa['mask']:#x}")
+    check(not b.ops("start") and not d.ops("start"), "no start to the member sitting out or the late joiner")
+    croom = [e for e in c.events if isinstance(e, dict) and e.get("op") == "room"]
+    check(len(croom) == 2 and croom[-1]["slot"] == 1 and set(croom[-1]) - {"_raw"} == {"op", "code", "slot", "slots", "bytes", "settings"},
+          "C is dealt slot 1 (B keeps lobby slot 1): a room with every field")
+    order = [e.get("op") if isinstance(e, dict) and e.get("op") != "msg" else ("setup" if bytes.fromhex(e["data"])[0] == 2 else "msg")
+             for e in c.events if isinstance(e, dict)]
+    i_room = len(order) - 1 - order[::-1].index("room")
+    check(i_room < order.index("setup") < order.index("start"), "C: room, then SETUP, then start")
+    check(a.kinds(4)[-1] == bytes([4, 0]) and b.kinds(4)[-1] == bytes([4, 0]), "FLAGS off at the end of the countdown")
+    check(a.kinds(2)[-1][1:7] == bytes([1, 2, 0, 4, 0xFF, 0xFF]), "SETUP: deathmatch, 2 players, table 0 4")
+    await play([a, c], range(10))
+    await asyncio.sleep(0.3)
+    check([x for x in a.inputs if x[0] == 1][:10] == [(1, f, "01000000") for f in range(10)], "A gets C's inputs as slot 1")
+    check(not b.inputs and not d.inputs, "the member sitting out and the joiner get no inputs")
+    check(await b.wait(lambda: "YOU SIT OUT THIS MATCH" in b.rows[5]) and await d.wait(lambda: "YOU PLAY NEXT" in d.rows[5]),
+          "lines during the match: sitting out, YOU PLAY NEXT")
+    check(not a.violations and not c.violations, "no LINE or FLAGS reaches a member in a match")
+    await finish([a, c], end_msg(frame=10, players=((3, 0), (1, 0), (0, 0), (0, 0))))
+    check(await a.wait(lambda: "PLAYER 1 WINS THE MATCH" in a.rows[5]), "ENDs agree: the score")
+    check(await b.wait(lambda: b.rows[1].endswith(" 1") and b.rows[2].endswith(" 0")), "everyone's lobby shows A 1")
+    # the rematch: all four play, frames from 0, a new seed
+    s2 = await start_match([a, b, c, d])
+    check(all(s2) and s2[0]["mask"] == 0b1111 and s2[0]["seed"] != sa["seed"], "rematch: all four, a new seed")
+    n = len(b.inputs)
+    await a.input(0)
+    await b.wait(lambda: len(b.inputs) > n)
+    check(b.inputs[-1] == (0, 0, "01000000"), "the second match's frames start from 0")
+    await close_all([a, b, c, d])
+
+
+async def t_cancel():
+    print("-- cancelling")
+    a, b = await lasting_room(2)
+    await a.press(BREAK | SPACE)                 # 0x80 wins over SPACE: no start
+    await asyncio.sleep(0.5)
+    check(not a.kinds(4), "BREAK+SPACE in the lobby does not start")
+    await a.press(0)
+    await a.tap(SPACE)
+    await a.wait(lambda: a.kinds(4))
+    await a.press(BREAK | SPACE)                 # the host's BREAK (CAPS SHIFT + SPACE) cancels
+    check(await a.wait(lambda: a.kinds(4)[-1] == bytes([4, 0])) and "START CANCELLED" in a.rows[5], "the host's BREAK cancels")
+    await a.press(SPACE)                         # BREAK released, SPACE still held: no edge
+    await asyncio.sleep(COUNTDOWN_S + 0.5)
+    check(len(a.kinds(4)) == 2 and not a.ops("start"), "a BREAK held across the cancel does not restart the countdown")
+    await a.press(0)
+    await a.tap(SPACE)
+    check(await a.wait(lambda: len(a.kinds(4)) == 3), "a fresh SPACE starts again")
+    await b.tap(BREAK)                           # B sits out: too few players
+    check(await a.wait(lambda: "NOT ENOUGH PLAYERS" in a.rows[5], COUNTDOWN_S + 4) and not a.ops("start"),
+          "too few players after sitting out: NOT ENOUGH PLAYERS")
+    c = await Client("C").open()
+    await c.join(a.code)
+    await c.wait(lambda: c.rows[3].strip())
+    await a.tap(SPACE)
+    await b.wait(lambda: len(b.kinds(4)) >= 3)
+    await a.close()
+    check(await b.wait(lambda: b.kinds(4)[-1] == bytes([4, 0]) and "HOST LEFT" in b.rows[5]), "the host leaving cancels")
+    check(await b.wait(lambda: "SPACE START" in b.rows[7] and b.rows[1].startswith("1 ")), "the next in join order becomes host")
+    s = await start_match([b, c])
+    check(s[0] and s[1] and s[0]["mask"] == 0b11, "the new host starts")
+    await close_all([b, c])
+
+
+async def t_away():
+    print("-- AWAY")
+    a, b, c = await lasting_room(3, locals_=[2, 2, 1])
+    await start_match([a, b, c])
+    check(a.kinds(2)[-1][3:7] == bytes([0, 1, 4, 5]), "C has no seat (a watcher)")
+    await play([a, b, c], range(5), data=["01000000", "00000085", "00000000"])
+    await finish([a, b, c])
+    check(await a.wait(lambda: a.rows[2].endswith("AWAY")), "all-zero player bytes through a match: AWAY")
+    check(await b.wait(lambda: "AWAY - PRESS ANY KEY" in b.rows[5]), "its own screen: AWAY - PRESS ANY KEY")
+    check(not a.rows[3].endswith("AWAY"), "a seatless watcher is never AWAY")
+    s = await start_match([a, b, c])
+    check(s[0]["mask"] == 0b11 and s[1] is None and s[2], "AWAY sits the next match out")
+    await play([a, c], range(5), data=["01000000", "10000000"])
+    await finish([a, c])
+    await a.wait(lambda: a.rows[5].strip() and "WINS" in a.rows[5])
+    await a.tap(SPACE)
+    await b.wait(lambda: b.kinds(4) and b.kinds(4)[-1] == bytes([4, 1]))
+    await b.tap(UP)                              # a key during the countdown clears AWAY
+    await a.wait(lambda: len(a.ops("start")) == 3, COUNTDOWN_S + 4)
+    await asyncio.sleep(0.3)
+    check(len(b.ops("start")) == 2 and a.ops("start")[-1]["mask"] == 0b111, "a key in the countdown: back in the roster")
+    await close_all([a, b, c])
+
+
+
+async def t_away_players():
+    print("-- AWAY players do not count")
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await play([a, b], range(3), data=["01000000", "00000000"])
+    await finish([a, b])
+    check(await a.wait(lambda: a.rows[2].endswith("AWAY") and "LEFT RIGHT MODE" in a.rows[7]),
+          "AWAY members' players do not count for the start: no SPACE START")
+    await a.tap(SPACE)
+    await asyncio.sleep(0.5)
+    check(len(a.kinds(4)) == 2, "so SPACE does not start")
+    await b.tap(LEFT)
+    check(await a.wait(lambda: "SPACE START" in a.rows[7]), "any key clears AWAY")
+    await close_all([a, b])
+
+
+async def t_membership():
+    print("-- membership")
+    cs = await lasting_room(4)
+    e = await Client("E").open()
+    r = await e.join(cs[0].code)
+    check(r["op"] == "error" and r["code"] == 7, "a fifth member: error 7")
+    await cs[1].close()
+    check(await cs[0].wait(lambda: cs[0].ops("members")[-1]["count"] == 3), "a leave: members 3")
+    e2 = await Client("E2").open()
+    r = await e2.join(cs[0].code)
+    check(r["op"] == "room" and r["slot"] == 1, "the freed slot is taken again")
+    await cs[0].close()
+    check(await cs[2].wait(lambda: "SPACE START" in cs[2].rows[7]), "the host leaving in the lobby passes it on")
+    await close_all(cs[2:] + [e, e2])
+
+
+async def t_gone_close():
+    print("-- gone: socket close, a rejoiner, JSON and binary")
+    a = await Client("A").open()
+    b = await Client("B").open(bin=True)
+    c = await Client("C").open()
+    await a.create()
+    await b.join(a.code); await c.join(a.code)
+    for x in (a, b, c):
+        await x.wait(lambda x=x: x.rows[3].strip())
+    await start_match([a, b, c])
+    await play([a, b, c], range(6))
+    await play([a, b], range(6, 10))
+    await asyncio.sleep(0.2)
+    await c.close()
+    check(await a.wait(lambda: (2, 9, MARK) in a.inputs), "C's socket closes: markers at once up to the highest frame")
+    if (2, 9, MARK) not in a.inputs:
+        print("     A's inputs:", a.inputs, "C's events:", [e for e in c.events if not (isinstance(e, dict) and e.get("op") == "msg")])
+    ma = [x for x in a.inputs if x[0] == 2]
+    check([x[1] for x in ma] == list(range(10)) and all(x[2] == MARK for x in ma[6:]) and all(x[2] != MARK for x in ma[:6]),
+          "real keys below F = 6, the marker from F on")
+    raw = [e["_raw"] for e in a.events if isinstance(e, dict) and e.get("op") == "input" and e["slot"] == 2 and e["frame"] == 6]
+    check(raw == ['{"op": "input", "frame": 6, "slot": 2, "data": "ffffffff"}'], "the marker's JSON, in the usual field order")
+    await b.wait(lambda: (2, 9, MARK) in b.inputs)
+    bins = [e[1] for e in b.events if isinstance(e, tuple) and e[1][0] == 2]
+    check(bytes([2, 6, 0, 0xFF, 0xFF, 0xFF, 0xFF]) in bins, "binary: [slot, F lo, F hi, ff ff ff ff]")
+    check([x for x in a.inputs if x[0] == 2] == [x for x in b.inputs if x[0] == 2], "JSON and binary members see the same frames and data")
+    d = await Client("D").open()
+    r = await d.join(a.code)
+    check(r["slot"] == 2, "a rejoiner is given the gone slot")
+    await a.input(10)
+    check(await b.wait(lambda: (2, 10, MARK) in b.inputs), "a new frame: its marker as soon as any other member sends it")
+    await asyncio.sleep(0.3)
+    check(not d.inputs and [x for x in b.inputs if x[0] == 2 and x[2] != MARK and x[1] >= 6] == [],
+          "no clash: the rejoiner gets nothing, its slot carries only markers")
+    await close_all([a, b, d])
+
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await play([b], range(4))
+    await a.close()
+    check(await b.wait(lambda: (0, 3, MARK) in b.inputs) and [x[1] for x in b.inputs if x[0] == 0] == [0, 1, 2, 3],
+          "a member that sent nothing: F = 0")
+    await b.close()
+
+
+async def t_forfeit():
+    print("-- forfeit")
+    a, b, c = await lasting_room(3)
+    await start_match([a, b, c])
+    await play([a, b, c], range(4))
+    await b.up(b"\x84")
+    r = await b.wait(lambda: len(b.ops("room")) == 2 and b.ops("room")[-1])
+    check(r and set(r) - {"_raw"} == {"op", "code", "slot", "slots", "bytes", "settings"}, "FORFEIT: a room at once, every field")
+    await play([a, c], range(4, 8))
+    check(await a.wait(lambda: (1, 7, MARK) in a.inputs) and (1, 4, MARK) in c.inputs, "markers from F = 4")
+    n = len(b.inputs)
+    await play([a, c], range(8, 10))
+    await asyncio.sleep(SILENT_S + 1)
+    check(len(b.inputs) == n, "the forfeiter gets no more input lines")
+    check(not b.closed() and not b.ops("dropped"), "its KEYS and IDLE keep it in the room beyond the silence limit")
+    check(await b.wait(lambda: "YOU PLAY NEXT" in b.rows[5]), "it is in the lobby, its lines say so")
+    await play([a, c], range(10, 12), data=["00000000", "00000000"])
+    await finish([a, c])
+    check(await b.wait(lambda: b.rows[5].strip() and "YOU PLAY NEXT" not in b.rows[5]) and not b.rows[2].endswith("AWAY"),
+          "a forfeiter is never AWAY")
+    await close_all([a, b, c])
+
+
+async def t_stall_rule():
+    print("-- gone: the stall rule")
+    a, b, c = await lasting_room(3)
+    await start_match([a, b, c])
+    await play([a], range(5))                    # A stops at 4 (its socket stays open)
+    await play([b], range(10))                   # B at 9
+    await play([c], range(9))                    # C at 8: one frame behind a healthy one
+    t0 = time.monotonic()
+    a.auto_ack = False
+    d = await a.wait(lambda: a.ops("dropped"), GONE_S + 3)
+    t = time.monotonic() - t0
+    check(d and d[0]["slot"] == 0 and GONE_S - 0.2 <= t <= GONE_S + 1, f"A, the lowest, is lost after {t:.1f} s and closed")
+    check(await b.wait(lambda: (0, 9, MARK) in b.inputs) and await c.wait(lambda: (0, 9, MARK) in c.inputs)
+          and [x for x in c.inputs if x[0] == 0][4:6] == [(0, 4, "01000000"), (0, 5, MARK)],
+          "B and C get A's markers from F = 5")
+    check(not c.ops("dropped"), "C, one frame behind B, is not marked")
+    await b.input(10)
+    await asyncio.sleep(1.5)                     # C waits a moment after A's markers
+    await c.input(9); await c.input(10)
+    await asyncio.sleep(GONE_S + 1)
+    check(not c.ops("dropped") and not b.ops("dropped"), "C is not marked after A")
+    await close_all([a, b, c])
+
+    print("-- gone: a co-op bonus count with a 2 s skew")
+    a, b, c = await lasting_room(3)
+    await start_match([a, b, c])
+    await play([a, b, c], range(21))
+    await asyncio.sleep(GONE_S + 0.5)            # every machine silent through the bonus count
+    await play([b], range(21, 24))               # the fastest goes on, D frames ahead
+    await asyncio.sleep(1)
+    await play([c], range(21, 24))
+    await asyncio.sleep(1)                       # the slowest is 2 s late
+    await play([a], range(21, 24))
+    await play([a, b, c], range(24, 27))
+    await asyncio.sleep(GONE_S + 0.5)
+    check(not any(x[2] == MARK for cl in (a, b, c) for x in cl.inputs) and not any(cl.ops("dropped") for cl in (a, b, c)),
+          "nobody is marked")
+    check(not a.ops("room")[1:], "a stall of everyone marks nobody")
+    await asyncio.sleep(STALL_S - 2 * GONE_S)
+    check(await a.wait(lambda: len(a.ops("room")) == 2 and "NO INPUT - MATCH VOID" in a.rows[5], 3),
+          "no input for RELAY_STALL_S: back to the lobby")
+    await close_all([a, b, c])
+
+
+async def t_ending():
+    print("-- ending")
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await play([a, b], range(5))
+    await a.up(end_msg(frame=5))
+    await b.input(5)
+    check(await a.wait(lambda: (1, 5, "01000000") in a.inputs), "inputs keep flowing in ENDING")
+    await b.up(end_msg(frame=5, h=0x9999))
+    check(await a.wait(lambda: "RESULTS DIFFER - NO SCORE" in a.rows[5]) and a.rows[1].endswith(" 0"), "ENDs that disagree: no score")
+    await start_match([a, b])
+    await play([a, b], range(3))
+    await a.up(end_msg(frame=3))
+    b.auto_ack = False
+    t0 = time.monotonic()
+    check(await b.wait(lambda: b.ops("dropped"), END_S + 2) and time.monotonic() - t0 >= END_S - 0.2, "a missing END: closed after the wait")
+    check(await a.wait(lambda: len(a.ops("room")) == 3 and "PLAYER 1 WINS" in a.rows[5]), "the others go back to the lobby, scored")
+    await close_all([a, b])
+
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await a.send({"op": "hash", "frame": 4, "hash": 1}); await b.send({"op": "hash", "frame": 4, "hash": 2})
+    check(await a.wait_op("desync") and await a.wait(lambda: len(a.ops("room")) == 2 and "DESYNC - MATCH VOID" in a.rows[5]),
+          "desync: back to the lobby")
+    await start_match([a, b])
+    await a.up(b"\x84"); await b.up(b"\x84")
+    check(await a.wait(lambda: "NOBODY LEFT" in a.rows[5]), "nobody left in the match: back to the lobby")
+    await close_all([a, b])
+
+
+async def t_idle():
+    print("-- idle")
+    a = await Client("A").open()
+    await a.create()
+    check(await a.wait(lambda: "ROOM CLOSES IN 1 MIN" in a.rows[5], IDLE_S), "the idle warning")
+    d = await a.wait(lambda: a.ops("dropped"), IDLE_S)
+    check(d and d[0]["slot"] == -1 and await a.wait(a.closed), "the idle close: dropped -1, closed")
+    b = await Client("B").open()
+    r = await b.join(a.code)
+    check(r["op"] == "error" and r["code"] == 7, "the room is gone")
+    await close_all([a, b])
+
+    a = await Client("A").open()
+    await a.create()
+    await a.wait(lambda: a.rows[0].strip())
+    a.heartbeat = a.auto_ack = False
+    d = await a.wait(lambda: a.ops("dropped"), SILENT_S + 2)
+    check(d and d[0]["slot"] == 0, "a silent lobby member is removed")
+    await a.close()
+
+
+async def t_list():
+    print("-- the list room")
+    build = random.randint(0x2000, 0x7000)
+    hosts = []
+    for i in range(7):
+        h = await Client("H%d" % i).open(query="&pf=zx-spectrum-48k")
+        await h.create(build=build, mode=i & 1)
+        hosts.append(h)
+    hidden = await Client("X").open()
+    await hidden.create(build=build)
+    await hidden.wait(lambda: "LISTED YES" in hidden.rows[6])
+    await hidden.tap(UP)
+    await hidden.wait(lambda: "LISTED NO" in hidden.rows[6])
+    classic = await Client("K").open()
+    await classic.create(build=build, lasting=False)
+    other = await Client("O").open()
+    await other.create(build=build + 1)
+    v = await Client("V").open()
+    r = await v.join("LIST", build=build)
+    check(r["op"] == "room" and r["code"] == "LIST" and r["slot"] == 0 and r["slots"] == 4, "LIST: room, slot 0")
+    check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.rows[6].strip()), "7 rooms: page 1 of 2")
+    codes = [h.code for h in hosts]
+    shown = [v.rows[i][:4] for i in range(1, 7)]
+    check(shown == codes[:6] and v.hl[1], "rooms in order, the first highlighted")
+    check(v.rows[1].split() == [codes[0], "CO", "1P", "WAIT", "ZX48"], f"a room's row: {v.rows[1]!r}")
+    check(hidden.code not in str(v.rows) and classic.code not in str(v.rows) and other.code not in str(v.rows),
+          "hidden, classic and other builds' rooms are not listed")
+    for _ in range(6):
+        await v.tap(DOWN)
+    check(await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0] and v.rows[1].startswith(codes[6]) and v.hl[1]),
+          "DOWN past the bottom goes on to the next page")
+    await v.tap(LEFT)
+    check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.hl[1]), "LEFT turns the page back")
+    await v.tap(RIGHT)
+    await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0])
+    await v.tap(LEFT)
+    await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0])
+    await asyncio.sleep(1.5)
+    n = len(v.lines)
+    more = await Client("H7").open()
+    await more.create(build=build)
+    await asyncio.sleep(1.5)
+    check(len(v.lines) == n, "a refresh that changes nothing shown sends nothing")
+    await hosts[2].tap(LEFT)                     # room 3's mode changes
+    await v.wait(lambda: len(v.lines) > n, 3)
+    await asyncio.sleep(0.5)
+    check([r for r, _ in v.lines[n:]] == [3], "a refresh sends only the changed row")
+    # a room that fills up meanwhile
+    full = hosts[0]
+    joiners = [await Client("J%d" % i).open() for i in range(3)]
+    for j in joiners[:2]:
+        await j.join(full.code, build=build)
+    await asyncio.sleep(1.5)
+    check(v.rows[1].startswith(full.code) and "3P" in v.rows[1], "a room with 3 machines is still listed")
+    await joiners[2].join(full.code, build=build)
+    v.auto_ack = False                           # the viewer does not see the refresh
+    await v.tap(SPACE)
+    v.auto_ack = True
+    await v.press(0)
+    g = await v.wait(lambda: v.kinds(3))
+    check(g and g[0] == b"\x03" + full.code.encode(), "SPACE sends GO with the room's real code")
+    n = v.recv
+    await hosts[1].tap(LEFT)
+    await asyncio.sleep(1.5)
+    check(v.recv == n, "nothing reaches a viewer after GO")
+    await v.close()
+    v2 = await Client("V2").open()
+    r = await v2.join(full.code, build=build)
+    check(r["op"] == "error" and r["code"] == 7, "the room filled up meanwhile: error 7")
+    await v2.close()
+    v3 = await Client("V3").open()
+    await v3.join("LIST", build=build + 1)
+    check(await v3.wait(lambda: v3.rows[1].startswith(other.code) and "PAGE 1 OF 1" in v3.rows[0]), "LIST accepts any build and filters by it")
+    await v3.close()
+    v4 = await Client("V4").open()
+    await v4.join("LIST", build=0x0FFF)
+    check(await v4.wait(lambda: "NO OPEN ROOMS - HOST ONE" in v4.rows[1]), "no rooms: NO OPEN ROOMS - HOST ONE")
+    v4.auto_ack = False
+    await v4.wait(lambda: len(v4.kinds(0)) == 4, 3)
+    await v4.close()
+    await close_all(hosts + [hidden, classic, other, more] + joiners)
+
+
+async def t_alias():
+    print("-- aliases")
+    word = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
+    a, b, c = await open_clients(3)
+    await a.create(code=word.encode())
+    check(await a.wait(lambda: a.rows[0].startswith("ROOM " + word)), f"a chosen code is granted: ROOM {word}")
+    r = await b.join(word)
+    check(r["op"] == "room" and r["code"] == a.code and r["slot"] == 1, "a join by the alias reaches the room, with the real code")
+    await c.create(code=word.encode())
+    check(await c.wait(lambda: c.rows[0].strip() == f"{word} TAKEN - ROOM {c.code}"), "an alias held by a live alias: TAKEN")
+    d = await Client("D").open()
+    await d.create(code=c.code.encode())
+    check(await d.wait(lambda: f"{c.code} TAKEN" in d.rows[0]), "the code of a live room: TAKEN")
+    k = await Client("K").open()
+    await k.create(lasting=False)
+    e = await Client("E").open()
+    await e.create(code=k.code.encode())
+    check(await e.wait(lambda: f"{k.code} TAKEN" in e.rows[0]), "the code of a live classic room: TAKEN")
+    f, g = await open_clients(2)
+    await f.create(code=b"LIST")
+    await g.create(code=b"ABIO")
+    check(await f.wait(lambda: "LIST TAKEN" in f.rows[0]) and await g.wait(lambda: "ABIO TAKEN" in g.rows[0]),
+          "an alias outside the alphabet (LIST, ABIO) is refused")
+    await close_all([a, b])
+    await asyncio.sleep(0.3)
+    h = await Client("H").open()
+    await h.create(code=word.encode())
+    check(await h.wait(lambda: h.rows[0].startswith("ROOM " + word)), "the alias is released when its room closes")
+    await close_all([c, d, e, f, g, h, k])
+
+
+async def t_join_limit():
+    print("-- the failed-join limit")
+    host = await Client("H").open()
+    word = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
+    await host.create(code=word.encode())
+    await host.wait(lambda: host.rows[0].startswith("ROOM " + word))
+
+    async def try_join(ip, code):
+        c = await Client("G").open(ip=ip)
+        r = await c.join(code)
+        await c.close()
+        return r
+
+    ip = "203.0.113.%d" % random.randint(1, 250)
+    r = await try_join(ip, "ABIO")
+    check(r["code"] == 7 and r["text"] == "reserved code", "a reserved code: error 7")
+    for _ in range(5):
+        r = await try_join(ip, "ZZZZ" if not ("ZZZZ" in (host.code, word)) else "YYYY")
+    check(r["code"] == 7 and r["text"] == "room unknown", "5 unknown codes (the reserved one did not count)")
+    r = await try_join(ip, "ZZZY")
+    check(r["code"] == 7 and r["text"] == "too many unknown codes", "the 6th: refused")
+    r = await try_join(ip, host.code)
+    check(r["op"] == "room", "a correct code still joins")
+    r = await try_join(ip, word)
+    check(r["op"] == "room", "a live alias still joins")
+    r = await try_join("203.0.113.251" if ip != "203.0.113.251" else "203.0.113.252", "ZZZY")
+    check(r["text"] == "room unknown", "another address is not limited")
+    for i in range(5):
+        await try_join("2001:db8:1:2::%x" % (i + 1), "ZZZY")
+    r = await try_join("2001:db8:1:2::ffff", "ZZZY")
+    check(r["text"] == "too many unknown codes", "IPv6 addresses in one /64 count together")
+    r = await try_join("2001:db8:1:3::1", "ZZZY")
+    check(r["text"] == "room unknown", "another /64 does not")
+    await asyncio.sleep(float(SETTINGS["RELAY_JOIN_WINDOW_S"]) + 0.2)
+    r = await try_join(ip, "ZZZY")
+    check(r["text"] == "room unknown", "the window ends")
+    await host.close()
+
+
+async def main():
+    tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
+             t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit]
+    only = os.environ.get("ONLY")
+    for t in tests:
+        if only and t.__name__ not in only.split(","):
+            continue
+        try:
+            await asyncio.wait_for(t(), 90)
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            check(False, f"{t.__name__} raised {e!r}")
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+if __name__ == "__main__":
+    proc = None
+    if URL is None:
+        port, tcp = free_port(), free_port()
+        env = dict(os.environ, **SETTINGS, RELAY_TCP_PORT=str(tcp))
+        here = os.path.dirname(os.path.abspath(__file__))
+        log = open(os.environ.get("RELAY_LOG", os.devnull), "w")
+        proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "relay:app", "--host", "127.0.0.1", "--port", str(port)],
+                                cwd=here, env=env, stdout=log, stderr=subprocess.STDOUT)
+        URL, TCP = f"ws://127.0.0.1:{port}/net", ("127.0.0.1", tcp)
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                socket.create_connection(TCP, 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+    try:
+        asyncio.run(main())
+    finally:
+        if proc:
+            proc.terminate()
+            proc.wait()
+    print("FAILURES:", fails)
+    sys.exit(min(fails, 125))

@@ -3,7 +3,8 @@
 # big-endian, the browser build in Node.js, the Spectrum and the CPC in the
 # Python emulators); network matches through the local relay (the Spectrum, 2
 # and 4 players, its stack watermark; the CPC; against BomberNet 0.2.0 both
-# ways); the relay's protocol test and the software network device.
+# ways); the relay's protocol tests (classic and lasting rooms) and the
+# software network device.
 name: test
 
 on:
@@ -100,6 +101,8 @@ jobs:
           for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
       - name: the relay's protocol
         run: build/venv/bin/python relay/test_relay.py ws://127.0.0.1:8765/net
+      - name: the relay's lasting rooms (a relay of its own, with short time limits)
+        run: RELAY_LOG=build/rooms-relay.log build/venv/bin/python relay/test_rooms.py
       - name: software network device, JSON input lines
         run: |
           (cd c && mkdir -p build && cc -O1 -DHOST -Icore -Icommon -Iplatform/host platform/host/softnet_test.c \
@@ -111,7 +114,7 @@ jobs:
              common/netdev_soft.c common/ws.c platform/host/tcp_posix.c -o build/softnet_test)
           sh tools/softnet_test.sh 60
       - if: failure()
-        run: tail -100 build/relay.log
+        run: tail -100 build/relay.log; tail -100 build/rooms-relay.log || true
 
   z80:
     needs: changes
