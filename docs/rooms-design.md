@@ -89,7 +89,10 @@ Non-goals:
    while a match runs. His lobby says `MATCH RUNNING - YOU PLAY NEXT`. At
    the next start Bob is making tea, and Cid presses BREAK during the
    countdown. The match is Ann against Bob's idle player. Cid's lobby says
-   `YOU SIT OUT THIS MATCH`, and he plays in the next one.
+   `YOU SIT OUT THIS MATCH`, and he plays in the next one. Bob's machine
+   sent no keys through that match, so the lobby shows it as `AWAY` and it
+   sits out the next match by itself. When Bob comes back he presses any
+   key, and AWAY is gone.
 6. **Someone is lost.** Bob's Wi-Fi drops in the middle of a match. Ann's
    and Cid's screens stand still, showing the waiting sign, for about 5 s.
    Then Bob's player dies on both screens in the same frame, and they play
@@ -270,8 +273,8 @@ readies up. When the host starts:
    late. It is in the next start again unless it sits out once more.
 3. **Cancelling.** Any of these cancels the countdown:
    - the host's BREAK;
-   - a countdown that ends with fewer than 2 players among the members not
-     sitting out (`NOT ENOUGH PLAYERS`);
+   - a countdown that ends with fewer than 2 players among the members
+     neither AWAY nor sitting out (`NOT ENOUGH PLAYERS`);
    - the host leaving during the countdown. The next member in join order
      becomes host, and may start again.
 
@@ -280,8 +283,26 @@ readies up. When the host starts:
 4. **The start.** FLAGS goes off, and the start goes on as in the state
    machine.
 
-A member whose people are away cannot press BREAK, so its machine plays
-with idle players. See "Still open".
+**AWAY.** A member whose people have left the machine cannot press
+BREAK. The BomberNet module therefore watches each seated roster member's
+player bytes (bytes 0-2 of its slot, never the marker) during a match:
+
+- **Marking.** If they were all zero through the whole match, the member is
+  marked **AWAY** when the room returns to the lobby. Its row on every
+  screen shows `AWAY`, and its own screen says `AWAY - PRESS ANY KEY`.
+- **Not playing.** An AWAY member sits out the next match automatically,
+  as if it had pressed BREAK, and its players do not count towards the 2
+  needed to start.
+- **Clearing.** Any key from that machine clears AWAY: a KEYS message with
+  any bit set, at any time, the countdown included.
+- **Who is never marked.** Members that forfeited, members gone in the
+  match, and seatless watchers.
+- **Surviving hibernation.** The "nonzero seen" flag is written into the
+  member's socket attachment the first time it becomes true, so there is
+  one write per member per match.
+
+"No key in the lobby for some minutes" would be the wrong signal: it would
+also catch a present player who is just waiting.
 
 ### The gone marker (#45)
 
@@ -647,7 +668,7 @@ lasting rooms and LIST; classic rooms may keep the old structure.
 
 - **members:** socket, lobby slot, join order, machine (from `platformOf`),
   local players, last keys, sent and acknowledged counts, round-trip
-  samples, last seen, sitting out, and scores per local player (deathmatch
+  samples, last seen, sitting out, AWAY, and scores per local player (deathmatch
   matches won, co-op best score);
 - **room:** state, host (the present member who joined first), mode,
   alias, listed (on by default), idle deadline, countdown;
@@ -697,7 +718,9 @@ again from F; duplicate markers are harmless.
   This is checked whenever the relay wakes (any event, the idle alarm, a
   start).
 - **The host's UP or DOWN** switches LISTED. The registry is told.
-- **The host's SPACE** with 2 or more players goes to COUNTDOWN.
+- **The host's SPACE** with 2 or more players (AWAY members' players not
+  counted) goes to COUNTDOWN.
+- **Any key from an AWAY member** clears AWAY.
 - **Idle.** No join, leave, key or match for 9 minutes sends the warning
   line. At 10 minutes everyone gets `dropped` -1, the sockets close, and
   the room is deleted.
@@ -706,7 +729,8 @@ again from F; duplicate markers are harmless.
 during it wait for the next match. At its end:
 
 1. **Deal the slots.** The host gets slot 0, the slot that decides the
-   delay in a match, and the members not sitting out get 1 and up in join
+   delay in a match, and the members neither sitting out nor AWAY get 1
+   and up in join
    order. A member whose slot changes gets a `room`.
 2. **Seat the players** in slot order, each member's local players in turn,
    up to 4. This is today's `lobby_build_table`, moved to the relay. A
@@ -1018,6 +1042,13 @@ relay settings:
   - The host's BREAK cancels. Too few players left after sitting out
     cancels too, and so does the host leaving (a new host follows).
   - A second BREAK in the countdown undoes sitting out.
+  - AWAY:
+    - a seated member whose player bytes were all zero through a match is
+      AWAY in the lobby;
+    - it is not in the next roster, and its players do not count for
+      the start;
+    - any KEYS bit, even during the countdown, clears it;
+    - a forfeiter, a gone member and a seatless watcher are never AWAY.
   - A BREAK held across the cancel does not restart the countdown
     (edges only, and 0x80 wins over SPACE).
   - Joiners during the countdown get no FLAGS.
@@ -1091,6 +1122,8 @@ table to the setup; the `vars` are shortened there.
 - A cut at frame 0 checks that F = 0.
 - `BREAK_AT` now means forfeit, with BREAK held for a second: the machine
   must stay in the room.
+- `AWAY=1`: machine B sends no keys through one match. It must be AWAY and
+  out of the next match, and in again after one key.
 - `SITOUT=1` presses BREAK in the countdown and holds it past the
   countdown's end; the machine must stay.
 - `CANCEL=1`: the host presses BREAK in the countdown and holds it; the
@@ -1217,25 +1250,20 @@ The owner's answers to the earlier open questions:
     `netdev_card.c` section).
 12. **The relay is a generic layer plus a BomberNet module** for game id
     0x424E. This is accepted.
+13. **AWAY.** A member whose player bytes were all zero through the whole
+    previous match sits out the next match automatically and is shown as
+    AWAY; any key from that machine clears it. A match of no input is the
+    one sure sign that nobody is at the machine, and BREAK needs someone
+    there.
 
 New since the first version: choosing a room on the machine (the list
-room), host-chosen codes, private rooms, and the failed-join limit. The
+room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The
 registry moved before the game's lobby in the step order.
 
 ## Still open
 
-1. **Sitting out a member who is away, automatically.** A member whose
-   people are away cannot press BREAK, so its machine plays the match with
-   idle players. "No key in the lobby for some minutes" is the wrong signal:
-   it would also catch a present player who is just waiting.
+Only checks for the implementation remain; there are no open decisions.
 
-   A better signal: the BomberNet module saw the member's player bytes all
-   zero through the whole previous match. It sits that member out of the
-   next match automatically, shown as `AWAY`, and any key from the member
-   clears it. The cost is a rule in the module, with no client change.
-   Should it be done?
-2. **To verify when implementing** (not decisions):
-   - whether auto-answered IDLE messages count as requests;
-   - whether socket attachments count as rows written;
-   - that the MZ-800 build has room for `NET_UNICARD_CLASSIC`, if it is
-     needed.
+- Whether auto-answered IDLE messages count as requests.
+- Whether socket attachments count as rows written.
+- That the MZ-800 build has room for `NET_UNICARD_CLASSIC`, if it is needed.
