@@ -8,7 +8,7 @@
 uint8_t menu_net = NET_OFF;
 uint8_t net_active, net_slot, net_slots, net_waiting, net_abort;
 uint8_t net_delay = NET_DELAY_START;
-char net_code[5] = "AAAA";
+char net_code[5] = "----";
 static uint16_t net_frame;
 uint8_t net_table[MAX_PLAYERS] = {0, 4, 8, 12};   /* default: one player per device */
 uint8_t net_total = 2;
@@ -128,25 +128,26 @@ static uint8_t w_tick, w_quarters;
 #endif
 static void wait_check(void) {
   static net_status_t st;
-  if (net_status(&st) == 0 &&
-      (st.state == NETST_DESYNC || st.state == NETST_DROPPED || st.state == NETST_NOLINK))
-    net_abort = st.state ? st.state : 9;
+  if (net_status(&st) == 0 &&             /* (in the room again: the relay ended the match) */
+      (st.state == NETST_DESYNC || st.state == NETST_DROPPED || st.state == NETST_NOLINK || st.state == NETST_INROOM))
+    net_abort = st.state ? st.state : NET_ABORT_LOST;
   else if (plat_key_char() == 0x1b) net_abort = NET_ABORT_BREAK;   /* BREAK: give up waiting */
 #if defined(PLAT_CLOCK16)
-  else if ((uint16_t)((uint16_t)(PLAT_CLOCK16) - w_tick) >= PLAT_CLOCK16_10S) net_abort = 9;   /* CONNECTION LOST */
+  else if ((uint16_t)((uint16_t)(PLAT_CLOCK16) - w_tick) >= PLAT_CLOCK16_10S) net_abort = NET_ABORT_LOST;   /* CONNECTION LOST */
 #elif defined(PLAT_CLOCK)
   else {
     while ((uint8_t)((uint8_t)(PLAT_CLOCK) - w_tick) >= PLAT_CLOCK_QUARTER) { w_tick += PLAT_CLOCK_QUARTER; w_quarters++; }
-    if (w_quarters >= NET_SILENT) net_abort = 9;                 /* CONNECTION LOST */
+    if (w_quarters >= NET_SILENT) net_abort = NET_ABORT_LOST;    /* CONNECTION LOST */
   }
 #endif
 }
 
-/* a failed NET command: ask the device why (desync / dropped) */
+/* a failed NET command: ask the device why (desync / dropped; in the room
+ * again: the relay ended the match, which is not a lost link) */
 static void net_fail(void) {
   net_status_t st;
-  net_abort = 9;
-  if (net_status(&st) == 0 && (st.state == NETST_DESYNC || st.state == NETST_DROPPED)) net_abort = st.state;
+  net_abort = NET_ABORT_LOST;
+  if (net_status(&st) == 0 && (st.state == NETST_DESYNC || st.state == NETST_DROPPED || st.state == NETST_INROOM)) net_abort = st.state;
 }
 
 void net_match_start(void) {
@@ -349,9 +350,3 @@ uint8_t net_runahead_step(void) {
   return 1;
 }
 #endif
-
-void net_match_end(void) {
-  if (!net_active) return;
-  net_active = 0;
-  net_leave();
-}

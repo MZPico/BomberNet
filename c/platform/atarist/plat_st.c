@@ -190,11 +190,15 @@ uint8_t plat_keys_a(void) {
   return title_mode && (frames & 1) ? KEY_SPACE : 0;
 #endif
 #if defined(ST_NETTEST) && ST_NETTEST == 2
-  {                                       /* joining: the room code from C:\CODE.TXT, once the test wrote it */
-    static uint8_t poll, got;
-    if (title_mode && !got && !(++poll & 15)) {
+  {                                       /* joining: the room code from C:\CODE.TXT, in the code entry */
+    static uint8_t poll;                  /* (again for every code entry, which starts blank) */
+    if (title_mode && net_code[0] == '-' && !(++poll & 15)) {
       FILE *f = fopen("C:\\CODE.TXT", "r");
-      if (f) { if (fread(net_code, 1, 4, f) == 4) { net_code[4] = 0; got = 1; } fclose(f); }
+      if (f) {
+        char c[4];
+        if (fread(c, 1, 4, f) == 4 && c[0] >= 'A' && c[0] <= 'Z') memcpy(net_code, c, 4);
+        fclose(f);
+      }
     }
   }
 #endif

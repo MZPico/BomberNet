@@ -250,19 +250,23 @@ extern uint16_t hash_n;
  * device, then copied into players[].keys like a replay. */
 #define GAME_VERSION "0.3.1"    /* shown on the title; git tag v0.3.1 */
 #define FRAME_MS 60             /* one game frame on every platform: three 50 Hz TV frames */
-#define BUILD_ID  0x0604          /* bump on any change of the simulation or protocol */
+#ifndef BUILD_ID                 /* (the tests may build another, an old one's) */
+#define BUILD_ID  0x0700          /* bump on any change of the simulation or protocol (0x0700: the lasting rooms' lobby) */
+#endif
 #define NET_OFF   0
 #define NET_HOST  1
 #define NET_JOIN  2
-#define NET_DELAY_MIN 1      /* input delay in frames: measured per match in the lobby (see net_delay) */
+#define NET_DELAY_MIN 1      /* input delay in frames: measured by the relay in the lobby, sent in SETUP */
 #define NET_DELAY_START 3    /* until the first round trip is measured */
 #define NET_DELAY_MAX 8
-extern uint8_t net_delay;         /* frames between a key press and its step; host sets it from the lobby round trip */
+extern uint8_t net_delay;         /* frames between a key press and its step; the relay sets it from the lobby round trips */
 extern uint8_t menu_net;          /* NET_OFF / NET_HOST / NET_JOIN (title) */
 extern uint8_t net_active;        /* a lockstep match is running */
-extern uint8_t net_slot, net_slots, net_waiting;
-extern uint8_t net_abort;         /* 0 none, else NETST_DESYNC / NETST_DROPPED / 9 link lost / NET_ABORT_BREAK */
-#define NET_ABORT_BREAK 7          /* BREAK pressed while waiting for the others */
+extern uint8_t net_slot, net_slots, net_waiting;   /* net_slots: the room's (the card reads that many slots' input) */
+extern uint8_t net_abort;         /* 0 none, else NETST_INROOM (the relay ended the match) / NETST_DESYNC /
+                                     NETST_DROPPED / NET_ABORT_LOST / NET_ABORT_BREAK */
+#define NET_ABORT_BREAK 7          /* BREAK pressed: a forfeit */
+#define NET_ABORT_LOST  9          /* no frame for 10 s, or the device lost its link: CONNECTION LOST */
 extern char net_code[5];
 uint8_t input_read(uint8_t source);
 uint8_t input_now(uint8_t source) ASM_ARGS;  /* the source's keys down now (input_read: and those held); called by cpu/z80 input_hold */
@@ -270,13 +274,12 @@ extern uint8_t input_held[INPUT_NET + 1];    /* per source: the keys newly down 
 extern uint8_t input_last[INPUT_NET + 1];    /* per source: the keys down at its last input_read */
 void net_match_start(void);                  /* prime the first net_delay steps */
 /* Seats: player p is played on device slot net_table[p] >> 2, local player
- * (net_table[p] & 3) there; 0xff = no seat. The host builds the table in the
- * lobby from every device's local player count and announces it. */
+ * (net_table[p] & 3) there; 0xff = no seat. The relay deals the slots and
+ * seats the players for each match, and sends the table in SETUP. */
 extern uint8_t net_table[MAX_PLAYERS];
-extern uint8_t net_total;                    /* players in the match (the host's PLAYERS row) */
+extern uint8_t net_total;                    /* players in the match (SETUP) */
 extern uint8_t menu_local;                   /* local players on this device in a network game (1..3) */
 void net_lockstep_poll(void);                /* one step: fills players[].keys */
-void net_match_end(void);
 
 /* ---- util ---- */
 uint8_t rnd(void);

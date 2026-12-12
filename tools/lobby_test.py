@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+"""The lasting rooms' lobby (docs/rooms-design.md), played by several
+networked machines on the PC (c/platform/host/netsim.c: the whole game with
+the software network device, its keys given by this driver) through a
+reference relay of its own, with short time limits.
+
+  tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
+
+Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
+forfeit, members, host, four, full, mismatch, idle, old_relay. Every match's
+state hashes are compared between the machines that played it.
+
+  RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
+  NETSIM_MS=20             the machines' frame (60 ms on the real ones)
+  OLD_NETSIM=c/build/netsim_old   for mismatch: a build with an older BUILD_ID
+                                  (tools/build_netsim.sh -DBUILD_ID=0x0604 -o build/netsim_old)
+  OLD_RELAY=/path/relay.py        for old_relay: a relay without lasting rooms (v0.3.1's)
+"""
+import os, subprocess, sys, threading, time, socket, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, '..')
+PORT = int(os.environ.get('RELAY_PORT', 18765))
+NETSIM = os.path.join(ROOT, 'c', 'build', 'netsim')
+MS = os.environ.get('NETSIM_MS', '20')
+SPACE, UP, DOWN, RIGHT, LEFT = 0x10, 0x01, 0x02, 0x04, 0x08
+PY = os.path.join(ROOT, 'build', 'venv', 'bin', 'python')
+if not os.path.exists(PY): PY = sys.executable
+
+
+class Relay:
+    def __init__(self, port, script=None, **settings):
+        self.port = port
+        env = dict(os.environ, RELAY_TCP_PORT=str(port + 1), RELAY_TRACE='1', **{k: str(v) for k, v in settings.items()})
+        rdir = os.path.dirname(script) if script else os.path.join(ROOT, 'relay')
+        mod = os.path.splitext(os.path.basename(script))[0] if script else 'relay'
+        self.log = open(os.path.join(ROOT, 'build', f'lobby_relay_{port}.log'), 'w')
+        self.p = subprocess.Popen([PY, '-m', 'uvicorn', '--app-dir', rdir, f'{mod}:app', '--host', '127.0.0.1',
+                                   '--port', str(port)], env=env, stdout=self.log, stderr=subprocess.STDOUT)
+        for _ in range(100):
+            try:
+                socket.create_connection(('127.0.0.1', port), 0.2).close(); return
+            except OSError: time.sleep(0.1)
+        sys.exit('the relay did not start')
+
+    def close(self):
+        self.p.terminate(); self.p.wait()
+
+
+LIVE = []                                     # the machines of the running scenario: shown when it fails
+
+
+class Machine:
+    def __init__(self, name, port, binary=NETSIM):
+        self.name = name
+        LIVE.append(self)
+        self.p = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
+                                  env=dict(os.environ, NET_RELAY=f'127.0.0.1:{port}', NETSIM_MS=MS,
+                                           ASAN_OPTIONS='detect_leaks=0'))
+        self.st, self.rows, self.hl = {}, [''] * 8, [0] * 8
+        self.hashes = {}                      # (the match's seed, frame) -> hash
+        self.match = 0                        # matches this machine entered
+        self.log = []
+        self.lock = threading.Lock()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for l in self.p.stdout:
+            l = l.rstrip('\n')
+            with self.lock:
+                if l.startswith('S '):
+                    p = l.split()[1:]
+                    st = dict(zip(p[0::2], p[1::2]))
+                    if self.st.get('title') == '1' and st.get('title') == '0': self.match += 1
+                    self.st = st
+                    if st['title'] == '0' and st['active'] == '1': self.hashes[(st['seed'], int(st['frame']))] = st['hash']
+                elif l.startswith('L '):
+                    _, r, hl, *t = l.split(' ', 3) + ['']
+                    self.rows[int(r)], self.hl[int(r)] = (t[0] if t else ''), int(hl)
+                    self.log.append(f'{self.name} row {r}{"*" if hl == "1" else " "}: {self.rows[int(r)]}')
+                else:
+                    self.log.append(f'{self.name}: {l}')
+
+    def cmd(self, s):
+        self.p.stdin.write(s + '\n'); self.p.stdin.flush()
+
+    def keys(self, k): self.cmd(f'keys {k:x}')
+    def tap(self, k, t=0.15):
+        self.keys(k); time.sleep(t); self.keys(0); time.sleep(t)
+    def brk(self, down): self.cmd(f'brk {1 if down else 0}')
+    def setv(self, var, v): self.cmd(f'set {var} {v}')
+    def get(self, k): return self.st.get(k)
+    def title(self): return self.st.get('title') == '1'        # the title or the lobby: not in a match
+    def menu(self): return self.st.get('menu') == '1'          # the title's menu: not in a room
+    def text(self): return '\n'.join(self.rows)
+    def has(self, s): return not self.menu() and any(s in r for r in self.rows)
+    def close(self):
+        try: self.cmd('quit')
+        except (BrokenPipeError, OSError): pass
+        try: self.p.wait(3)
+        except subprocess.TimeoutExpired: self.p.kill()
+
+
+def wait(cond, secs, what):
+    t = time.time()
+    while time.time() - t < secs:
+        if cond(): return
+        time.sleep(0.05)
+    raise AssertionError(f'timed out ({secs} s): {what}')
+
+
+def host(m, mode=1, local=1, code=None):
+    """m creates a room: HOST, the code entry, SPACE (a random code) or the letters first"""
+    wait(m.menu, 10, f'{m.name}: on the title')
+    m.setv('menu_net', 1); m.setv('menu_mode', mode); m.setv('menu_local', local)
+    time.sleep(0.2)
+    m.tap(SPACE)
+    wait(lambda: m.has('CHOOSE A ROOM CODE'), 5, f'{m.name}: the code entry')
+    if code:
+        m.cmd(f'type {code}')
+        wait(lambda: m.has('SPACE HOST'), 5, f'{m.name}: the code typed')
+    m.tap(SPACE)
+    wait(lambda: m.has('LEFT RIGHT MODE') or m.has('SPACE START'), 10, f'{m.name}: the lobby as the host')
+    return m.get('code')
+
+
+def join(m, code=None, local=1, expect='MACHINE 1 STARTS'):
+    """m joins: JOIN, the code typed (none: the list of rooms)"""
+    wait(m.menu, 10, f'{m.name}: on the title')
+    m.setv('menu_net', 2); m.setv('menu_local', local)
+    time.sleep(0.2)
+    m.tap(SPACE)
+    wait(lambda: m.has('TYPE THE ROOM CODE'), 5, f'{m.name}: the code entry')
+    if code:
+        m.cmd(f'type {code}')
+        wait(lambda: m.has('SPACE JOIN'), 5, f'{m.name}: the code typed')
+    m.tap(SPACE)
+    if expect: wait(lambda: m.has(expect), 10, f'{m.name}: "{expect}" in its lobby')
+
+
+def start(hostm, players, secs=15):
+    wait(lambda: hostm.has('SPACE START'), 10, f'{hostm.name}: SPACE START')   # (a key before the room is back is not seen)
+    hostm.tap(SPACE)
+    wait(lambda: all(not m.title() for m in players), secs, 'the match started on ' + ' '.join(m.name for m in players))
+
+
+WALL = (LEFT, RIGHT, UP, DOWN)               # per player: into the wall of its deathmatch corner (no step)
+
+
+def seats(m):
+    """the players seated on m in this match: (player index, local index)"""
+    t, slot = bytes.fromhex(m.get('table')), int(m.get('slot'))
+    return [(i, b & 3) for i, b in enumerate(t[:int(m.get('total'))]) if b != 0xFF and b >> 2 == slot]
+
+
+def end_match(players, secs=120, idle=None):
+    """a deathmatch to its end: every player but the winner drops bombs where it stands (its fire also leaves
+    the round's box), the winner (the last seated) pushes into its corner's wall now and then; or the winner
+    is the idle machine's player, and it presses nothing (AWAY). Until every machine is back in the lobby."""
+    t, n = time.time(), 0
+    wait(lambda: all(m.get('total') for m in players), 5, 'the seats')
+    winner = seats(idle)[0][0] if idle else int(players[0].get('total')) - 1
+    while time.time() - t < secs:
+        if all(m.title() for m in players):
+            for m in players: m.keys(0); m.cmd('keysb 0')
+            return
+        n += 1
+        for m in players:
+            if m.title() or m is idle: continue
+            k = [0, 0]
+            for i, local in seats(m):
+                if local < 2: k[local] = (WALL[i] if n % 40 < 2 else 0) if i == winner else (SPACE if n % 6 < 2 else 0)
+            m.keys(k[0]); m.cmd(f'keysb {k[1]:x}')
+        time.sleep(0.05)
+    raise AssertionError('the match did not end')
+
+
+def compare(ms, label):
+    """the state hashes of every frame two machines both reported in a match"""
+    total, bad = 0, 0
+    for i, a in enumerate(ms):
+        for b in ms[i + 1:]:
+            for k in set(a.hashes) & set(b.hashes):
+                total += 1
+                if a.hashes[k] != b.hashes[k]: bad += 1
+    print(f'  {label}: {total} frames compared, {bad} mismatches', flush=True)
+    assert total and not bad, 'hash mismatch' if bad else 'no frames compared'
+
+
+def clear(*ms):
+    for m in ms: m.hashes.clear()
+
+
+# ---------------- the scenarios ----------------
+
+def basic(port):
+    """random code, join by code, 3 matches in a row with the scores, the delay from the relay"""
+    a, b = Machine('A', port), Machine('B', port)
+    try:
+        code = host(a)
+        assert a.has(f'ROOM {code}') and a.has('DEATHMATCH'), a.text()
+        join(b, code)
+        wait(lambda: a.has('SPACE START') and a.has('2 PC'), 5, 'A sees B')
+        for k in range(3):
+            clear(a, b)
+            start(a, (a, b))
+            print(f'  match {k + 1}: seats {a.get("table")} {b.get("table")}, delay {a.get("delay")} {b.get("delay")}, slots {a.get("slot")} {b.get("slot")}', flush=True)
+            assert a.get('table') == b.get('table') == '0004ffff', (a.get('table'), b.get('table'))
+            end_match((a, b))
+            compare((a, b), f'match {k + 1}')
+            wait(lambda: a.has('PLAYER 2 WINS THE MATCH') and b.has('PLAYER 2 WINS THE MATCH'), 10, 'the result line')
+            wait(lambda: any(r.startswith('2 PC') and r.endswith(f' {k + 1}') for r in a.rows), 5, 'B scored ' + str(k + 1))
+        print('  ' + a.rows[1] + ' | ' + a.rows[2], flush=True)
+    finally:
+        for m in (a, b): m.close()
+
+
+def chosen(port):
+    """a chosen code: the host types ANNA, the joiner types ANNA; a second host choosing ANNA keeps its random code"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a, code='ANNA')
+    assert code != 'ANNA' and a.has('ROOM ANNA'), (code, a.text())
+    join(b, 'ANNA')
+    real = host(c, code='ANNA')
+    wait(lambda: c.has(f'ANNA TAKEN - ROOM {real}'), 5, 'C: ANNA TAKEN')
+    start(a, (a, b))
+    end_match((a, b))
+    compare((a, b), 'the match')
+
+
+def listed(port):
+    """the list room: B joins A's room from the list (the second room listed); a hidden room is not listed;
+    a pick that filled up meanwhile gives ROOM NOT FOUND OR FULL and the list again"""
+    a, c = Machine('A', port), Machine('C', port)
+    host(a); code_c = host(c, mode=0)
+    b = Machine('B', port)
+    join(b, None, expect='OPEN ROOMS')
+    wait(lambda: sum(1 for r in b.rows[1:7] if r.strip()) == 2, 10, 'B: two rooms listed')
+    print('  ' + ' | '.join(r.strip() for r in b.rows[0:3]), flush=True)
+    assert b.hl[1] and 'DM' in b.rows[1] and 'CO' in b.rows[2] and '1P  WAIT  PC' in b.rows[1], b.text()
+    b.tap(DOWN)
+    wait(lambda: b.hl[2] and not b.hl[1], 5, 'B: the highlight on the second room')
+    c.tap(UP)                                               # C hides its room: LISTED NO
+    wait(lambda: c.has('LISTED NO'), 5, 'C: LISTED NO')
+    b.tap(SPACE)                                            # B picks C's room (the list it saw)
+    wait(lambda: b.has('MACHINE 1 STARTS') and b.has('CO-OP'), 10, 'B in C\'s room')
+    assert b.get('code') == code_c, (b.get('code'), code_c)
+    d = Machine('D', port)
+    join(d, None, expect='OPEN ROOMS')                      # only A's room: C's is hidden
+    wait(lambda: d.has('DM  1P') and not d.has('CO  '), 10, 'D: only A\'s room listed')
+    e = Machine('E', port)
+    join(e, None, expect='OPEN ROOMS')
+    f, g = Machine('F', port), Machine('G', port)
+    wait(lambda: e.has('DM  1P'), 10, 'E: A\'s room listed')
+    f, g, h = Machine('F', port), Machine('G', port), Machine('H', port)
+    for m in (f, g, h): join(m, a.get('code'))              # A's room full now; E's view is older (RELAY_LIST_S)
+    e.tap(SPACE)
+    wait(lambda: e.has('ROOM NOT FOUND OR FULL'), 10, 'E: ROOM NOT FOUND OR FULL')
+    wait(lambda: e.has('OPEN ROOMS'), 10, 'E: the list again')
+
+
+def sitout(port):
+    """B sits out with BREAK in the countdown, holding it past the countdown's end: it stays in the room"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a); join(b, code); join(c, code)
+    a.tap(SPACE)
+    wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 10, 'B: the countdown')
+    b.brk(True)
+    wait(lambda: b.has('YOU SIT OUT THIS MATCH'), 5, 'B: sitting out')
+    wait(lambda: not a.title() and not c.title(), 10, 'A and C in the match')
+    time.sleep(1.0)
+    assert b.title() and b.has('YOU SIT OUT THIS MATCH'), b.text()
+    b.brk(False)
+    assert a.get('table')[:4] == '0004' and a.get('total') == '2', a.st
+    end_match((a, c))
+    compare((a, c), 'A and C')
+    assert b.title() and b.has('3 PC'), b.text()
+    clear(a, b, c)
+    start(a, (a, b, c))                                     # B plays the next one
+    end_match((a, b, c))
+    compare((a, b, c), 'A, B and C')
+
+
+def cancel(port):
+    """the host's BREAK in the countdown cancels; held on, it does not leave the room"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    a.tap(SPACE)
+    wait(lambda: a.has('BREAK CANCELS'), 10, 'A: the countdown')
+    a.brk(True)
+    wait(lambda: a.has('START CANCELLED'), 5, 'A: cancelled')
+    time.sleep(1.5)
+    assert a.has('SPACE START') and a.title() and b.has('START CANCELLED'), a.text()
+    a.brk(False); time.sleep(0.3)
+    start(a, (a, b))
+    end_match((a, b))
+    compare((a, b), 'the match after the cancel')
+
+
+def away(port):
+    """B presses nothing through a match: AWAY, out of the next match, back with a key"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a); join(b, code); join(c, code)
+    start(a, (a, b, c))
+    end_match((a, b, c), idle=b)
+    wait(lambda: b.has('AWAY - PRESS ANY KEY') and a.has('AWAY'), 10, 'B: AWAY')
+    start(a, (a, c))
+    time.sleep(0.5)
+    assert b.title() and a.get('total') == '2', (b.st, a.st)
+    end_match((a, c))
+    b.tap(LEFT)
+    wait(lambda: not b.has('AWAY'), 5, 'B: AWAY gone')
+    start(a, (a, b, c))
+    end_match((a, b, c))
+    compare((a, b, c), 'the three again')
+
+
+def forfeit(port):
+    """BREAK in a match (held for a second): the machine goes back to the lobby and stays in the room"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    start(a, (a, b))
+    time.sleep(1.0)
+    b.brk(True); time.sleep(1.0)
+    wait(lambda: b.title() and b.has('MATCH RUNNING - YOU PLAY NEXT'), 10, 'B: in the lobby while A plays on')
+    b.brk(False)
+    assert not a.title(), 'A plays on'
+    a.brk(True); time.sleep(0.5); a.brk(False)              # A forfeits too: nobody left
+    wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
+    clear(a, b)
+    start(a, (a, b))
+    end_match((a, b))
+    compare((a, b), 'the next match')
+
+
+def members(port):
+    """B leaves between matches, C joins, then B again: three play"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a); join(b, code)
+    start(a, (a, b)); end_match((a, b))
+    b.brk(True); time.sleep(0.3); b.brk(False)
+    wait(lambda: not a.has('2 PC'), 5, 'B gone from A\'s list')
+    join(c, code)
+    clear(a, c)
+    start(a, (a, c)); end_match((a, c)); compare((a, c), 'A and C')
+    join(b, code)
+    clear(a, b, c)
+    start(a, (a, b, c))
+    assert a.get('total') == '3', a.st
+    end_match((a, b, c)); compare((a, b, c), 'A, C and B')
+
+
+def hostleave(port):
+    """the host leaves: the next in join order is host and starts"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a); join(b, code); join(c, code)
+    a.brk(True); time.sleep(0.3); a.brk(False)
+    wait(lambda: b.has('SPACE START'), 5, 'B is the host')
+    start(b, (b, c))
+    assert b.get('slot') == '0' and c.get('slot') == '1', (b.st, c.st)
+    end_match((b, c)); compare((b, c), 'B and C')
+
+
+def four(port):
+    """four machines, then two with two players each"""
+    ms = [Machine(n, port) for n in 'ABCD']
+    code = host(ms[0])
+    for m in ms[1:]: join(m, code)
+    start(ms[0], ms)
+    assert ms[0].get('table') == '0004080c', ms[0].get('table')
+    end_match(ms); compare(ms, 'four machines')
+    for m in ms[2:]: m.brk(True); time.sleep(0.3); m.brk(False)
+    for m in ms[:2]: m.setv('menu_local', 2)               # (the next HELLO: a new room)
+    ms[0].brk(True); ms[1].brk(True); time.sleep(0.3); ms[0].brk(False); ms[1].brk(False)
+    time.sleep(0.5)
+    code = host(ms[0], local=2); join(ms[1], code, local=2)
+    clear(*ms)
+    start(ms[0], ms[:2])
+    assert ms[0].get('table') == '00010405' and ms[0].get('total') == '4', ms[0].st
+    end_match(ms[:2]); compare(ms[:2], 'two machines, four players')
+
+
+def full(port):
+    """a fifth machine, and an unknown code: ROOM NOT FOUND OR FULL"""
+    ms = [Machine(n, port) for n in 'ABCD']
+    code = host(ms[0])
+    for m in ms[1:]: join(m, code)
+    e = Machine('E', port)
+    join(e, code, expect='ROOM NOT FOUND OR FULL')
+    unknown = 'ZZZZ' if code != 'ZZZZ' else 'YYYY'
+    join(e, unknown, expect='ROOM NOT FOUND OR FULL')
+
+
+def mismatch(port):
+    """a build with another BUILD_ID joins: BUILD MISMATCH, UPDATE TO THE LATEST VERSION (both ways)"""
+    old = os.environ.get('OLD_NETSIM', os.path.join(ROOT, 'c', 'build', 'netsim_old'))
+    if not os.environ.get('OLD_NETSIM') and (not os.path.exists(old) or os.path.getmtime(old) < os.path.getmtime(NETSIM)):
+        subprocess.run([os.path.join(HERE, 'build_netsim.sh'), '-DBUILD_ID=0x0604', '-o', 'build/netsim_old'], check=True)
+    a, b = Machine('A', port), Machine('B', port, binary=old)
+    code = host(a)
+    join(b, code, expect='BUILD MISMATCH')
+    assert b.has('UPDATE TO THE LATEST VERSION'), b.text()
+    code = host(b)
+    c = Machine('C', port)
+    join(c, code, expect='BUILD MISMATCH')
+
+
+def idle(port):
+    """a relay that closes idle rooms after 6 s: the warning, then ROOM CLOSED and the title"""
+    r = Relay(port + 10, RELAY_IDLE_S=6, RELAY_COUNTDOWN_S=2)
+    try:
+        a, b = Machine('A', port + 10), Machine('B', port + 10)
+        code = host(a); join(b, code)
+        wait(lambda: a.has('ROOM CLOSES IN 1 MIN'), 10, 'the warning')
+        wait(lambda: a.has('ROOM CLOSED') and b.has('ROOM CLOSED'), 10, 'ROOM CLOSED')
+        wait(lambda: a.menu() and b.menu(), 10, 'the title')
+    finally:
+        r.close()
+
+
+def old_relay(port):
+    """a relay without lasting rooms (v0.3.1's): RELAY TOO OLD"""
+    script = os.environ.get('OLD_RELAY')
+    if not script:
+        d = tempfile.mkdtemp(prefix='oldrelay')
+        script = os.path.join(d, 'relay_old.py')
+        open(script, 'wb').write(subprocess.run(['git', 'show', 'v0.3.1:relay/relay.py'], cwd=ROOT, capture_output=True, check=True).stdout)
+    r = Relay(port + 20, script=script)
+    try:
+        a = Machine('A', port + 20)
+        a.setv('menu_net', 1); time.sleep(0.2); a.tap(SPACE)
+        wait(lambda: a.has('CHOOSE A ROOM CODE'), 5, 'the entry')
+        a.tap(SPACE)
+        wait(lambda: a.has('RELAY TOO OLD'), 15, 'RELAY TOO OLD')
+    finally:
+        r.close()
+
+
+SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout, 'cancel': cancel, 'away': away,
+             'forfeit': forfeit, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay}
+
+
+if __name__ == '__main__':
+    names = sys.argv[1:] or list(SCENARIOS)
+    relay = Relay(PORT, RELAY_COUNTDOWN_S=2, RELAY_LIST_S=60)
+    failed = []
+    try:
+        for n in names:
+            print(f'== {n}', flush=True)
+            t = time.time()
+            try:
+                SCENARIOS[n](PORT)
+                print(f'  passed ({time.time() - t:.0f} s)', flush=True)
+            except AssertionError as e:
+                print(f'  FAILED: {e}', flush=True); failed.append(n)
+                for m in LIVE:
+                    print(f'  {m.name}: {m.st}\n' + ''.join(f'  {m.name} |{r:30}|{"*" if h else ""}\n' for r, h in zip(m.rows, m.hl))
+                          + ''.join(f'    {x}\n' for x in m.log[-15:]), flush=True)
+            for m in LIVE: m.close()
+            LIVE.clear()
+    finally:
+        relay.close()
+    print('all passed' if not failed else f'FAILED: {" ".join(failed)}')
+    sys.exit(1 if failed else 0)

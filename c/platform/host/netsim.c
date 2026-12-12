@@ -1,0 +1,151 @@
+/*
+ * A networked machine on the PC, for the lobby's tests (tools/lobby_test.py):
+ * the whole game with the software network device (common/netdev_soft.c)
+ * over a WebSocket to a relay, its keys and menu set by commands on stdin,
+ * its state reported on stdout. Several of these play in one room.
+ *
+ *   tools/build_netsim.sh        (builds c/build/netsim)
+ *   NET_RELAY=127.0.0.1:8765 c/build/netsim
+ *
+ * Commands, one per line, read at every frame:
+ *   keys <hex>       plat_keys_a's keys from now on (KEY_* bits); keysb: plat_keys_b's
+ *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
+ *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
+ *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players
+ *   quit
+ * Output: a line "S key value ..." whenever the state changes, and
+ * "L row hl text" whenever a lobby row changes.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <time.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include "game.h"
+
+extern const char *net_relay_host;
+extern uint16_t net_relay_port;
+extern char lobby_lines[8][31];
+extern uint8_t lobby_hl;
+
+static uint8_t keys_a, keys_b, break_down;
+static char typing[16];
+static uint8_t type_pos, type_tick;
+static unsigned long ms_frame = 60;
+
+uint8_t plat_keys_a(void) { return keys_a; }
+uint8_t plat_keys_b(void) { return keys_b; }
+uint8_t plat_break(void) { return break_down; }
+uint8_t plat_key_char(void) {
+  if (break_down) return 0x1b;
+  if (typing[type_pos] && (type_tick & 3) < 2) return (uint8_t)typing[type_pos];
+  return 0;
+}
+void plat_tone(uint16_t ratio, uint8_t len) { (void)ratio; (void)len; }
+void plat_delay(void) { usleep(20000); }
+uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
+void plat_init(void) {}
+const char *const plat_joy_names[PLAT_JOY_TYPES] = {"NONE   ", "MZ-800 ", "MZ-1X03"};
+static const char *const input_names[6] = {"", "CURSOR AND SPACE", "WASD AND E      ", "JOYSTICK 1      ", "JOYSTICK 2      ", ""};
+const char *plat_input_name(uint8_t input) { return input_names[input]; }
+uint8_t plat_input_allowed(uint8_t input) {
+  return input == INPUT_KBD_A || input == INPUT_KBD_B || (joy_type != JOY_NONE && (input == INPUT_JOY1 || input == INPUT_JOY2));
+}
+const char *const plat_kbd_a_alt_name = "CURSOR AND CR   ";
+void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) { (void)x; (void)y; (void)player; }
+void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) { (void)x; (void)n; (void)player; (void)blank; }
+
+static void command(char *l) {
+  char *a = strtok(l, " \t\r\n"), *b = strtok(0, " \t\r\n"), *c = strtok(0, " \t\r\n");
+  if (!a) return;
+  if (!strcmp(a, "keys") && b) keys_a = (uint8_t)strtoul(b, 0, 16);
+  else if (!strcmp(a, "keysb") && b) keys_b = (uint8_t)strtoul(b, 0, 16);
+  else if (!strcmp(a, "brk") && b) break_down = (uint8_t)atoi(b);
+  else if (!strcmp(a, "type") && b) { strncpy(typing, b, sizeof(typing) - 1); type_pos = 0; type_tick = 0; }
+  else if (!strcmp(a, "set") && b && c) {
+    uint8_t v = (uint8_t)atoi(c);
+    if (!strcmp(b, "menu_net")) menu_net = v;
+    else if (!strcmp(b, "menu_local")) menu_local = v;
+    else if (!strcmp(b, "menu_mode")) menu_mode = v;
+    else if (!strcmp(b, "menu_players")) menu_players = v;
+  } else if (!strcmp(a, "quit")) exit(0);
+}
+
+static void read_commands(void) {
+  static char buf[512];
+  static size_t n;
+  ssize_t r;
+  char *nl;
+  while ((r = read(0, buf + n, sizeof(buf) - 1 - n)) > 0) {
+    n += (size_t)r;
+    buf[n] = 0;
+    while ((nl = strchr(buf, '\n')) != 0) {
+      *nl = 0;
+      command(buf);
+      memmove(buf, nl + 1, n - (size_t)(nl + 1 - buf) + 1);
+      n -= (size_t)(nl + 1 - buf);
+    }
+  }
+  if (r == 0) exit(0);                          /* stdin closed: the test is over */
+}
+
+static void report(void) {
+  static char last[320], rows[8][32];
+  static uint8_t hl = 0xff;
+  char s[320];
+  uint8_t r;
+  snprintf(s, sizeof(s), "S menu %u title %u frame %u hash %04x active %u abort %u slot %u total %u table %02x%02x%02x%02x delay %u "
+           "code %.4s mode %u wins %u%u%u%u score %u,%u,%u,%u seed %04x p1 %u,%u,%u p2 %u,%u,%u bombs %u%u%u%u",
+           title_mode && shadow_vram[(SCREEN_H - PLAT_ROWS + 20) * SCREEN_W + 3] == T_ARR_UP,   /* the title's menu, not the lobby */
+           title_mode, frame_no, state_hash, net_active, net_abort, net_slot, net_total,
+           net_table[0], net_table[1], net_table[2], net_table[3], net_delay, net_code, game_mode,
+           players[0].wins, players[1].wins, players[2].wins, players[3].wins,
+           players[0].score, players[1].score, players[2].score, players[3].score, match_seed,
+           players[0].x, players[0].y, players[0].state, players[1].x, players[1].y, players[1].state,
+           bombs[0].state, bombs[1].state, bombs[2].state, bombs[3].state);
+  if (strcmp(s, last)) { strcpy(last, s); puts(s); }
+  for (r = 0; r < 8; r++)
+    if (strcmp(rows[r], lobby_lines[r]) || ((hl ^ lobby_hl) & (1 << r))) {
+      strcpy(rows[r], lobby_lines[r]);
+      printf("L %u %u %s\n", r, (lobby_hl >> r) & 1, lobby_lines[r]);
+    }
+  hl = lobby_hl;
+  fflush(stdout);
+}
+
+static struct timespec next;
+void plat_frame_sync(void) {                     /* the frame's pace, then the commands */
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  if (!next.tv_sec) next = now;
+  next.tv_nsec += (long)ms_frame * 1000000L;
+  while (next.tv_nsec >= 1000000000L) { next.tv_nsec -= 1000000000L; next.tv_sec++; }
+  if (now.tv_sec < next.tv_sec || (now.tv_sec == next.tv_sec && now.tv_nsec < next.tv_nsec))
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, 0);
+  else next = now;                               /* late: no catching up */
+  if (typing[type_pos] && ++type_tick == 4) { type_tick = 0; type_pos++; }
+  read_commands();
+}
+
+void flush_screen(void) {
+  memcpy(shadow_vram, draw_buf, SCREEN_CELLS);
+  memset(draw_buf, C_SPACE, title_mode ? SCREEN_CELLS : SCREEN_CELLS);
+  report();
+}
+
+void game_main(void);
+
+int main(void) {
+  static char host[64];
+  const char *relay = getenv("NET_RELAY"), *v;
+  strncpy(host, relay ? relay : "127.0.0.1:8765", sizeof(host) - 1);
+  if (strchr(host, ':')) { net_relay_port = (uint16_t)atoi(strchr(host, ':') + 1); *strchr(host, ':') = 0; }
+  net_relay_host = host;
+  if ((v = getenv("NETSIM_MS"))) ms_frame = strtoul(v, 0, 10);
+  fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
+  setvbuf(stdout, 0, _IOLBF, 0);
+  game_main();
+  return 0;
+}

@@ -297,12 +297,9 @@ static void menu_validate(void) {
   for (i = INPUT_KBD_A; i <= INPUT_JOY2; i++)        /* as many local players as usable inputs */
     if (input_allowed(i)) maxp++;
   if (menu_mode == GAME_DM && menu_players < 2) menu_players = 2;
-  if (menu_net != NET_OFF) {
-    if (menu_players < 2) menu_players = 2;               /* the room needs someone to join */
-    if (menu_players > 4) menu_players = 4;
-    if (menu_local > 3) menu_local = 3;                   /* menu rows: 4 fixed + LOCAL + 3 */
+  if (menu_net != NET_OFF) {                              /* the room counts the players: LOCAL only */
+    if (menu_local > 3) menu_local = 3;                   /* menu rows: 4 fixed + 3 */
     if (menu_local > maxp) menu_local = maxp;
-    if (menu_net == NET_HOST && menu_local > menu_players) menu_local = menu_players;
     if (menu_local < 1) menu_local = 1;
   } else if (menu_players > maxp) menu_players = maxp;
   for (i = 0; i < local_count(); i++)
@@ -311,31 +308,29 @@ static void menu_validate(void) {
 }
 
 static const char *const net_names[3] = {"OFF   ", "HOST  ", "JOIN  "};
-#define MENU_FIXED 4        /* MODE, NETWORK, PLAYERS, JOYSTICK */
-#define MENU_PLAYER_ROWS (menu_net != NET_OFF ? 1 + menu_local : menu_players)   /* LOCAL row + its players */
+#define MENU_FIXED 4        /* MODE, NETWORK, PLAYERS (LOCAL in a network game), JOYSTICK */
+#define MENU_PLAYER_ROWS local_count()
 
-/* rows: MODE, NETWORK (only with a NET device), PLAYERS, JOYSTICK, then
- * LOCAL (network game) and one input row per (local) player */
+/* rows: MODE, NETWORK (only with a NET device), PLAYERS (offline) or LOCAL
+ * (the players at this machine; the room counts them all), JOYSTICK, then
+ * one input row per (local) player */
 static void menu_change(int8_t dir) {
   switch (menu_item) {
   case 0: menu_mode ^= 1; break;
   case 1:                                                    /* greyed out without a NET device */
-    if (net_device == NETDEV_NET) { menu_net = (uint8_t)((menu_net + 3 + dir) % 3); if (menu_net && menu_players < 2) menu_players = 2; }
+    if (net_device == NETDEV_NET) menu_net = (uint8_t)((menu_net + 3 + dir) % 3);
     break;
   case 2:
-    if (dir > 0 && menu_players < 4) menu_players++;
-    if (dir < 0 && menu_players > 1) menu_players--;
-    break;
-  case 3:                                                    /* LOCAL (network game) or JOYSTICK */
     if (menu_net != NET_OFF) {
       if (dir > 0 && menu_local < 3) menu_local++;
       if (dir < 0 && menu_local > 1) menu_local--;
-    } else joy_type = (uint8_t)((joy_type + PLAT_JOY_TYPES + dir) % PLAT_JOY_TYPES);
+    } else {
+      if (dir > 0 && menu_players < 4) menu_players++;
+      if (dir < 0 && menu_players > 1) menu_players--;
+    }
     break;
-  case 4:
-    if (menu_net != NET_OFF) { joy_type = (uint8_t)((joy_type + PLAT_JOY_TYPES + dir) % PLAT_JOY_TYPES); break; }
-    /* fall through: a player row */
-  default: input_cycle(menu_item - MENU_FIXED - (menu_net != NET_OFF), dir); break;
+  case 3: joy_type = (uint8_t)((joy_type + PLAT_JOY_TYPES + dir) % PLAT_JOY_TYPES); break;
+  default: input_cycle(menu_item - MENU_FIXED, dir); break;
   }
   menu_validate();
 }
@@ -378,7 +373,7 @@ static void menu_row_dim(uint8_t row, const char *label, const char *value) {
 }
 
 static void title_menu(void) {
-  uint8_t k = menu_locked ? lobby_keys : plat_keys_a(), i, rows, row, *p;
+  uint8_t k = menu_locked ? lobby_keys : plat_keys_a(), i, rows, *p;
   uint8_t edge = k & ~menu_prev_keys;
   char num[2];
   menu_prev_keys = k;
@@ -400,32 +395,27 @@ static void title_menu(void) {
   if (menu_item == 1 && net_device != NETDEV_NET) menu_item = 2;
 
   draw_title_box();
-  menu_row(0, "MODE", 0, mode_names[menu_mode], menu_item == 0);
-  if (net_device == NETDEV_NET) menu_row(1, "NETWORK", 0, net_names[menu_net], menu_item == 1);
-  else menu_row_dim(1, "NETWORK", "NONE");
-  row = 2;
-  num[0] = '0' + menu_players; num[1] = 0;
-  menu_row(row, "PLAYERS", 0, num, menu_item == row); row++;
-  if (menu_net != NET_OFF) {                /* LOCAL n (players at this machine) */
-    num[0] = '0' + menu_local;
-    menu_row(row, "LOCAL", 0, num, menu_item == row);
-    row++;
-  }
-  menu_row(row, "JOYSTICK", 0, plat_joy_names[joy_type], menu_item == row); row++;
-  for (i = 0; i < local_count(); i++)
-    menu_row(row + i, "PLAYER", C_PLAYER_DIGIT(i),
-             (menu_inputs[i] == INPUT_KBD_A && menu_fire_cr) ? plat_kbd_a_alt_name : plat_input_name(menu_inputs[i]),
-             menu_item == row + i);
-
-  p = draw_at(3, TR(20));
-  p[0] = T_ARR_UP; p[1] = T_ARR_DOWN; title_text(p + 3, "SELECT");
-  p[11] = T_ARR_LEFT; p[12] = T_ARR_RIGHT; title_text(p + 14, "CHANGE");
   title_text(draw_at(5, TR(21)), "HI-SCORE");
   print_num5(draw_at(14, TR(21)), hi_score);
   title_text(draw_at(22, TR(21)), "SCORE");
   print_num5(draw_at(28, TR(21)), players[0].score);
-  title_ticks++;
-  if (title_ticks & 0x10) title_text_hl(draw_at(8, TR(22)), "PUSH SPACE TO START GAME");
+  if (!menu_locked) {                       /* (the lobby draws its own lines in the box) */
+    menu_row(0, "MODE", 0, mode_names[menu_mode], menu_item == 0);
+    if (net_device == NETDEV_NET) menu_row(1, "NETWORK", 0, net_names[menu_net], menu_item == 1);
+    else menu_row_dim(1, "NETWORK", "NONE");
+    num[0] = '0' + (uint8_t)local_count(); num[1] = 0;    /* PLAYERS, or LOCAL: the players at this machine */
+    menu_row(2, menu_net != NET_OFF ? "LOCAL" : "PLAYERS", 0, num, menu_item == 2);
+    menu_row(3, "JOYSTICK", 0, plat_joy_names[joy_type], menu_item == 3);
+    for (i = 0; i < local_count(); i++)
+      menu_row(MENU_FIXED + i, "PLAYER", C_PLAYER_DIGIT(i),
+               (menu_inputs[i] == INPUT_KBD_A && menu_fire_cr) ? plat_kbd_a_alt_name : plat_input_name(menu_inputs[i]),
+               menu_item == MENU_FIXED + i);
+    p = draw_at(3, TR(20));
+    p[0] = T_ARR_UP; p[1] = T_ARR_DOWN; title_text(p + 3, "SELECT");
+    p[11] = T_ARR_LEFT; p[12] = T_ARR_RIGHT; title_text(p + 14, "CHANGE");
+    title_ticks++;
+    if (title_ticks & 0x10) title_text_hl(draw_at(8, TR(22)), "PUSH SPACE TO START GAME");
+  }
   p = draw_at(2, TR(23));
   title_text(p, "COPYRIGHT  C  2026  MZPICO");
   p[10] = 0x17; p[12] = 0x18;               /* the original's "(" ")" glyphs */
@@ -437,297 +427,7 @@ static void title_menu(void) {
   }
 }
 
-static void title_frame(void);
-
-/* ---- network lobby (title mode) ---- */
-
-/* three centred lines in the menu frame area, drawn over the title */
-static char lobby_extra[32];        /* optional 4th lobby row (link state); "" = none */
-
-static void lobby_box(const char *l1, const char *l2, const char *l3) {
-  uint8_t r;
-  draw_title_box();
-  for (r = 1; r < MENU_H - 1; r++) memset(draw_at(MENU_X + 1, MENU_Y + r), C_SPACE, MENU_W - 2);
-  title_text(draw_at(MENU_X + (MENU_W - (uint8_t)strlen(l1)) / 2, MENU_Y + 2), l1);
-  title_text_hl(draw_at(MENU_X + (MENU_W - (uint8_t)strlen(l2)) / 2, MENU_Y + 4), l2);
-  if (lobby_extra[0]) {               /* lobby: link state on its own row, hint one lower */
-    title_text(draw_at(MENU_X + (MENU_W - (uint8_t)strlen(lobby_extra)) / 2, MENU_Y + 5), lobby_extra);
-    title_text(draw_at(MENU_X + (MENU_W - (uint8_t)strlen(l3)) / 2, MENU_Y + 7), l3);
-  } else {
-    title_text(draw_at(MENU_X + (MENU_W - (uint8_t)strlen(l3)) / 2, MENU_Y + 6), l3);
-  }
-}
-
-/* title frame with a lobby overlay; returns the new key edges */
-static uint8_t lobby_frame(const char *l1, const char *l2, const char *l3) {
-  uint8_t k, edge;
-  k = plat_keys_a();
-  edge = k & ~menu_prev_keys;         /* before title_menu records this frame's keys */
-  lobby_keys = k;
-  menu_locked = 1;
-  title_frame();
-  menu_locked = 0;
-  lobby_box(l1, l2, l3);
-  return edge;
-}
-
-static void lobby_error(uint8_t r) {
-  char line[24];
-  uint8_t n;
-  strcpy(line, r == 6 ? "BUILD MISMATCH" : r == 7 ? "ROOM NOT FOUND" : r == 9 ? "NO CONNECTION" : "NETWORK ERROR 00");
-  if (line[14] == '0') { line[14] = '0' + r / 10; line[15] = '0' + r % 10; }
-  for (n = 0; n < 60; n++) lobby_frame(line, "", "");
-}
-
-static const char code_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-/* code entry: UP/DOWN letter, LEFT/RIGHT position, SPACE join; returns 0 = cancelled */
-/* Room code: type the letters (the cursor advances), or step through the
- * alphabet with UP/DOWN and move with LEFT/RIGHT. DEL steps back. */
-static uint8_t lobby_enter_code(void) {
-  uint8_t pos = 0, idx[4], i, edge, key, last_key = 0xff;
-  char line[16];
-  for (i = 0; i < 4; i++) {
-    const char *q = strchr(code_alphabet, net_code[i]);
-    idx[i] = q ? (uint8_t)(q - code_alphabet) : 0;
-  }
-  for (;;) {
-    for (i = 0; i < 4; i++) { line[i * 2] = code_alphabet[idx[i]]; line[i * 2 + 1] = ' '; }
-    line[7] = 0;
-    edge = lobby_frame("TYPE THE ROOM CODE", line, "SPACE JOIN  BREAK CANCEL");
-    *draw_at(MENU_X + (MENU_W - 7) / 2 + pos * 2, MENU_Y + 5) = T_ARR_UP;
-    if (edge & KEY_UP) { idx[pos] = (uint8_t)((idx[pos] + 1) % 24); plat_tone(0x030a, 14); }
-    if (edge & KEY_DOWN) { idx[pos] = (uint8_t)((idx[pos] + 23) % 24); plat_tone(0x030a, 14); }
-    if ((edge & KEY_RIGHT) && pos < 3) pos++;
-    if ((edge & KEY_LEFT) && pos > 0) pos--;
-    key = plat_key_char();
-    if (key != last_key) {
-      last_key = key;
-      if (key == 0x1b) return 0;
-      if (key == 8) { if (pos > 0) pos--; }
-      else if (key) {
-        const char *q = strchr(code_alphabet, key);
-        if (q) {
-          idx[pos] = (uint8_t)(q - code_alphabet);
-          if (pos < 3) pos++;
-          plat_tone(0x030a, 14);
-        } else {
-          plat_tone(0x0a0a, 14);          /* I and O are not used in codes */
-        }
-      }
-    }
-    if (edge & KEY_SPACE) {
-      for (i = 0; i < 4; i++) net_code[i] = code_alphabet[idx[i]];
-      net_code[4] = 0;
-      return 1;
-    }
-  }
-}
-
-/* Lobby messages (NETMSG, byte 0 = kind).
- *  - The host pings every 10 frames, joiners echo, and the longest round
- *    trip of the last four, in frames, sets the input delay: ceil(rtt / 2),
- *    clamped. In a match each side's input has d frames to reach the other,
- *    so the two directions have 2d frames together; a lobby sample already
- *    counts up to a frame of polling at either end, which is the margin
- *    (measurements: docs/net-timing.md). The lobby only sets where a match
- *    starts: in the match the host adjusts the delay from the margins every
- *    machine reports (netplay.c). A delay of 1 needs a round trip of
- *    at most 2 frames: a LAN, the local relay, a very near production relay.
- *    0.2.0 joiners raise 1 to their minimum of 2 for their own keys; every
- *    key carries its frame number, so such a room plays alike everywhere.
- *  - Every joiner says HELLO with its local player count (on entry and every
- *    50 frames); the host seats players in slot order (its own first) and
- *    announces the TABLE (total, seats, one byte per player: slot * 4 +
- *    local index) whenever it changes and right before it readies up.
- *  - The host readies up only once every seat is taken and every joiner is
- *    ready, so the start message always follows the final table. */
-#define LM_PING  1
-#define LM_PONG  2
-#define LM_DELAY 3
-#define LM_HELLO 4
-#define LM_TABLE 5
-#define HELLO_TTL 150                 /* frames without a HELLO: the slot is gone */
-
-static void lobby_apply_rtt(uint8_t *samples, uint8_t rtt) {
-  uint8_t i, m = 0, d;
-  for (i = 3; i > 0; i--) samples[i] = samples[i - 1];
-  samples[0] = rtt;
-  for (i = 0; i < 4; i++) if (samples[i] > m) m = samples[i];
-  d = (uint8_t)((m + 1) / 2);
-  if (d < NET_DELAY_MIN) d = NET_DELAY_MIN;
-  if (d > NET_DELAY_MAX) d = NET_DELAY_MAX;
-  net_delay = d;
-}
-
-typedef struct {
-  uint8_t host, seq, sent_at, samples[4];
-  uint16_t n;                         /* lobby frame counter */
-  uint8_t counts[NET_SLOTS];          /* host: local players per slot (0 = empty) */
-  uint16_t seen[NET_SLOTS];           /* host: frame of the slot's last HELLO */
-  uint8_t seats, got_table, got_delay;
-} lobby_t;
-
-/* host: seat the players in slot order; returns 1 when the table changed */
-static uint8_t lobby_build_table(lobby_t *L) {
-  uint8_t t[MAX_PLAYERS], s, l, p = 0, i, changed = 0;
-  for (i = 0; i < MAX_PLAYERS; i++) t[i] = 0xff;
-  for (s = 0; s < NET_SLOTS; s++)
-    for (l = 0; l < L->counts[s] && p < net_total; l++) t[p++] = (uint8_t)(s * 4 + l);
-  for (i = 0; i < MAX_PLAYERS; i++) if (t[i] != net_table[i]) { net_table[i] = t[i]; changed = 1; }
-  if (p != L->seats) { L->seats = p; changed = 1; }
-  return changed;
-}
-
-static void lobby_send_table(lobby_t *L) {
-  uint8_t m[8], i;
-  m[0] = LM_TABLE; m[1] = net_total; m[2] = L->seats;
-  for (i = 0; i < MAX_PLAYERS; i++) m[3 + i] = net_table[i];
-  net_msg_send(0xff, m, 7);
-}
-
-static void lobby_send_delay(void) {
-  uint8_t m[2]; m[0] = LM_DELAY; m[1] = net_delay;
-  net_msg_send(0xff, m, 2);
-}
-
-static void lobby_send_hello(void) {
-  uint8_t m[2]; m[0] = LM_HELLO; m[1] = menu_local;
-  net_msg_send(0, m, 2);
-}
-
-/* drain the message queue */
-static void lobby_messages(lobby_t *L) {
-  static uint8_t m[32];                   /* static: off the stack (see net_lobby) */
-  uint8_t from, len, i;
-  while ((len = net_msg_recv(&from, m)) != 0) {
-    if (L->host) {
-      if (m[0] == LM_PONG && len >= 2 && m[1] == L->seq && from != 0)
-        lobby_apply_rtt(L->samples, (uint8_t)(L->n - L->sent_at));
-      else if (m[0] == LM_HELLO && len >= 2 && from > 0 && from < NET_SLOTS) {
-        L->counts[from] = m[1] > 3 ? 3 : m[1];
-        L->seen[from] = L->n;
-      }
-    } else if (from == 0) {
-      if (m[0] == LM_PING && len >= 2) {
-        uint8_t r[2]; r[0] = LM_PONG; r[1] = m[1];
-        net_msg_send(0, r, 2);
-      } else if (m[0] == LM_DELAY && len >= 2) {
-        net_delay = m[1] < NET_DELAY_MIN ? NET_DELAY_MIN : m[1] > NET_DELAY_MAX ? NET_DELAY_MAX : m[1];
-        L->got_delay = 1;
-      } else if (m[0] == LM_TABLE && len >= 7) {
-        net_total = m[1] < 2 ? 2 : m[1] > MAX_PLAYERS ? MAX_PLAYERS : m[1];
-        L->seats = m[2];
-        for (i = 0; i < MAX_PLAYERS; i++) net_table[i] = m[3 + i];
-        L->got_table = 1;
-      }
-    }
-  }
-}
-
-static uint8_t bit_count(uint8_t v) {
-  uint8_t c = 0;
-  while (v) { c += v & 1; v >>= 1; }
-  return c;
-}
-
-/* create or join, then wait until everybody is ready; returns 1 to start */
-static uint8_t net_lobby(void) {
-  /* the buffers static: off the stack, whose peak is the lobby's on the
-   * Spectrum (and smaller code there); the lobby is never re-entered */
-  static uint8_t settings[16];
-  static char l2[32], l3[32];
-  static net_status_t st;
-  static lobby_t L;
-  uint8_t len = 2, r, edge, ready = 0, announced_delay = 0, i;
-  uint16_t seed, start;
-  memset(&L, 0, sizeof(L));
-  L.host = menu_net == NET_HOST;
-  net_delay = NET_DELAY_START;
-  settings[0] = menu_mode; settings[1] = menu_players;
-  for (i = 0; i < MAX_PLAYERS; i++) net_table[i] = 0xff;
-  if (L.host) {
-    r = net_create(BUILD_ID, menu_players, settings, len, net_code, &net_slot);
-    if (r) { lobby_error(r); return 0; }
-    net_slots = menu_players;
-    net_total = menu_players;
-    L.counts[0] = menu_local;
-    lobby_build_table(&L);
-  } else {
-    if (!lobby_enter_code()) return 0;
-    r = net_join(BUILD_ID, net_code, &net_slot, &net_slots, settings, &len);
-    if (r) { lobby_error(r); return 0; }
-    if (len >= 2) { menu_mode = settings[0]; menu_players = settings[1]; menu_validate(); }
-    net_total = menu_players;
-    lobby_send_hello();
-  }
-  st.members = 1; st.ready_mask = 0; st.state = NETST_INROOM;
-  net_status(&st);
-  for (;;) {
-    L.n++;
-    if ((L.n & 7) == 0) net_status(&st);
-    lobby_messages(&L);
-    if (L.host) {
-      if (st.members > 1 && (L.n % 10) == 0) {          /* ping the joiners */
-        uint8_t m[2]; m[0] = LM_PING; m[1] = ++L.seq; L.sent_at = (uint8_t)L.n;
-        net_msg_send(0xff, m, 2);
-      }
-      for (i = 1; i < NET_SLOTS; i++)                    /* forget joiners that left */
-        if (L.counts[i] && (uint16_t)(L.n - L.seen[i]) > HELLO_TTL) L.counts[i] = 0;
-      if (lobby_build_table(&L) || (L.n % 50) == 0) { if (st.members > 1) lobby_send_table(&L); }
-      if (announced_delay != net_delay && st.members > 1) { announced_delay = net_delay; lobby_send_delay(); }
-    } else if ((L.n % 50) == 0) {
-      lobby_send_hello();
-    }
-    strcpy(l2, "ROOM ABCD  SEATS 0 OF 0");
-    memcpy(l2 + 5, net_code, 4);
-    l2[17] = '0' + L.seats; l2[22] = '0' + net_total;
-    /* what the lobby is doing right now, so a pause is never silent */
-    if (!L.host && !L.got_table) {
-      strcpy(lobby_extra, "WAITING FOR THE HOST");
-    } else if (L.seats < net_total) {
-      strcpy(lobby_extra, "WAITING FOR PLAYERS");
-    } else if (L.host ? L.samples[0] == 0 : !L.got_delay) {
-      strcpy(lobby_extra, L.host ? "MEASURING THE LINK" : "HOST MEASURES THE LINK");
-    } else {
-      uint16_t ms = (uint16_t)net_delay * FRAME_MS;       /* a game frame is three TV frames */
-      strcpy(lobby_extra, "DELAY 000MS   READY 0 OF 0");
-      lobby_extra[6] = '0' + (uint8_t)(ms / 100); lobby_extra[7] = '0' + (uint8_t)((ms / 10) % 10);
-      lobby_extra[20] = '0' + bit_count(st.ready_mask); lobby_extra[25] = '0' + st.members;
-    }
-    if (lobby_extra[0] != 'D') {              /* animated dots while waiting */
-      uint8_t d = (L.n >> 3) & 3, k = (uint8_t)strlen(lobby_extra);
-      for (r = 0; r < 3; r++) lobby_extra[k + r] = r < d ? '.' : ' ';
-      lobby_extra[k + 3] = 0;
-    }
-    strcpy(l3, ready ? "WAITING FOR THE OTHERS" : "SPACE READY  BREAK CANCEL");
-    edge = lobby_frame(L.host ? "YOU ARE THE HOST" : "JOINED", l2, l3);
-#ifdef HOST
-    if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby n=%u ready=%u seats=%u total=%u members=%u mask=%02x state=%u edge=%02x\n", L.n, ready, L.seats, net_total, st.members, st.ready_mask, st.state, edge);
-#endif
-    lobby_extra[0] = 0;
-    if (st.state == NETST_DROPPED || st.state == NETST_NOLINK) { lobby_error(9); net_leave(); return 0; }
-    if (plat_key_char() == 0x1b) { net_leave(); return 0; }          /* BREAK cancels */
-    if (!ready && (edge & KEY_SPACE)) { ready = 1; plat_tone(0x030a, 14); }
-    if (ready && (L.n & 7) == 1) {
-      /* the host goes last: full table, every joiner ready */
-      if (L.host && (L.seats < net_total || bit_count(st.ready_mask & 0xfe) < st.members - 1)) continue;
-      if (L.host) { lobby_send_table(&L); lobby_send_delay(); }
-      if (net_ready(1, &seed, &start) == 0 && seed != 0xffff) {
-        match_seed = seed;
-        lobby_messages(&L);                                /* a late announcement */
-        if (!L.host && !L.got_table) {                     /* should not happen: one player per slot */
-          for (i = 0; i < MAX_PLAYERS; i++) net_table[i] = (uint8_t)(i * 4);
-        }
-        menu_players = net_total;
-        return 1;
-      }
-    }
-  }
-}
-
 static void title_frame(void) {
-  uint8_t i;
   present_frame();
   tick_timers();
   title_menu();
@@ -743,7 +443,275 @@ static void title_frame(void) {
   }
 }
 
-/* returns when SPACE is pressed */
+/* ---- the room's lobby (docs/rooms-design.md, docs/net-protocol.md
+ * "Lasting rooms") ----
+ * The relay drives it: it sends the box's lines (LINE), the next match
+ * (SETUP), a room picked from the list (GO) and whether BREAK is its
+ * business (FLAGS, the start's countdown), as messages from address 127;
+ * the machine draws the lines and sends its keys back (KEYS, which also
+ * counts the messages received: the relay keeps at most 4 unacknowledged,
+ * what the device queues), and IDLE when nothing else went up for a while.
+ * The box holds 8 rows of 30 columns; the code entry and the errors use the
+ * same rows. */
+#define RELAY      127                /* the relay's address */
+#define UP_IDLE    0x80
+#define UP_HELLO   0x81
+#define UP_KEYS    0x82
+#define UP_END     0x83
+#define UP_FORFEIT 0x84
+#define DN_LINE    1
+#define DN_SETUP   2
+#define DN_GO      3
+#define DN_FLAGS   4
+#define FLAG_BREAK 1                  /* FLAGS bit 0: BREAK goes to the relay (KEYS bit 0x80) */
+#define KEY_BREAK  0x80
+#define LB_ROWS 8
+#define LB_COLS 30
+#define LB_IDLE 64                    /* lobby frames without a message up: IDLE (about 4 s) */
+#define LB_OLD  50                    /* lobby frames after HELLO without a word: an old relay (3 s) */
+char lobby_lines[LB_ROWS][LB_COLS + 1];   /* the box's rows (public: the tests read them) */
+uint8_t lobby_hl;                         /* the highlighted rows, a bit each */
+static uint8_t lb_count;              /* relay messages received since the join (mod 256) */
+static uint8_t lb_acked, lb_keys;     /* what the last KEYS said */
+static uint8_t lb_quiet, lb_wait;     /* lobby frames since a message went up; since HELLO without a word */
+static uint8_t lb_heard, lb_flags, lb_setup, lb_go;
+static uint8_t lb_brk;                /* BREAK counts: released since the last FLAGS change or since entering */
+static uint8_t lb_held;               /* keys down since the lobby began: not pressed until released (the SPACE
+                                         that confirmed the code must not pick a room from the list) */
+static uint8_t lb_chosen[4];          /* the host's chosen code for HELLO; zeros: a random one */
+static uint8_t lb_msg[32];            /* a message in or out (static: off the stack) */
+
+static void lb_clear(void) { memset(lobby_lines, 0, sizeof(lobby_lines)); lobby_hl = 0; }
+
+static void lb_line(uint8_t row, const char *s) {      /* a row, centred */
+  uint8_t n = (uint8_t)strlen(s);
+  char *d = lobby_lines[row];
+  n = (uint8_t)((LB_COLS - n) / 2);
+  memset(d, ' ', n);
+  strcpy(d + n, s);
+}
+
+/* a title frame with the lines in the box; returns the new key edges */
+static uint8_t lobby_frame(void) {
+  uint8_t k, edge, r;
+  k = plat_keys_a();
+  edge = k & ~menu_prev_keys;         /* before title_menu records this frame's keys */
+  lobby_keys = k;
+  menu_locked = 1;
+  title_frame();
+  menu_locked = 0;
+  for (r = 0; r < LB_ROWS; r++) {
+    uint8_t *p = draw_at(MENU_X + 2, MENU_Y + 1 + r);
+    if (lobby_hl & (1 << r)) title_text_hl(p, lobby_lines[r]); else title_text(p, lobby_lines[r]);
+  }
+  return edge;
+}
+
+static void lobby_message(const char *l1, const char *l2) {   /* two lines for 3 s */
+  uint8_t n;
+  lb_clear();
+  lb_line(3, l1); lb_line(4, l2);
+  for (n = 0; n < 60; n++) lobby_frame();
+}
+
+static void lobby_error(uint8_t r) {
+  static char line[17];
+  strcpy(line, "NETWORK ERROR 00");
+  line[14] = '0' + r / 10; line[15] = '0' + r % 10;
+  lobby_message(r == 6 ? "BUILD MISMATCH" : r == 7 ? "ROOM NOT FOUND OR FULL" : r == 9 ? "NO CONNECTION" : line,
+                r == 6 ? "UPDATE TO THE LATEST VERSION" : "");
+}
+
+static const char code_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/* The room code, starting blank ("- - - -"): type the letters (the cursor
+ * advances), or step through the alphabet with UP/DOWN and move with
+ * LEFT/RIGHT; DEL clears a letter. SPACE with four letters, or with none:
+ * a host's random code, a joiner's list of the open rooms. The code is
+ * typed into net_code ('-' blank). Returns 0 = cancelled. */
+static uint8_t lobby_enter_code(void) {
+  uint8_t pos = 0, i, n, edge, key, last_key = 0xff, host = menu_net == NET_HOST;
+  static char line[8];
+  const char *q;
+  memset(net_code, '-', 4);
+  for (;;) {
+    for (i = n = 0; i < 4; i++) {
+      line[i * 2] = net_code[i]; line[i * 2 + 1] = ' ';
+      if (net_code[i] != '-') n++;
+    }
+    line[7] = 0;
+    lb_clear();
+    lb_line(1, host ? "CHOOSE A ROOM CODE" : "TYPE THE ROOM CODE");
+    lb_line(3, line); lobby_hl = 1 << 3;
+    lb_line(6, n == 0 ? (host ? "SPACE RANDOM CODE" : "SPACE LIST OF ROOMS")
+               : n == 4 ? (host ? "SPACE HOST" : "SPACE JOIN") : "");
+    lb_line(7, "BREAK CANCEL");
+    edge = lobby_frame();
+    *draw_at(MENU_X + 13 + pos * 2, MENU_Y + 5) = T_ARR_UP;
+    key = plat_key_char();
+    if (key != last_key) {                /* a key typed: not a direction too (the Spectrum's Q A O P) */
+      last_key = key;
+      if (key == 0x1b) return 0;
+      if (key == 8) {                     /* DEL: this letter, or the one before when this is blank */
+        if (pos > 0 && net_code[pos] == '-') pos--;
+        net_code[pos] = '-';
+        continue;
+      }
+      if (key) {
+        q = strchr(code_alphabet, key);
+        if (q) {
+          net_code[pos] = (char)key;
+          if (pos < 3) pos++;
+          plat_tone(0x030a, 14);
+        } else plat_tone(0x0a0a, 14);     /* I and O are not used in codes */
+        continue;
+      }
+    }
+    if (edge & (KEY_UP | KEY_DOWN)) {
+      q = strchr(code_alphabet, net_code[pos]);
+      i = q ? (uint8_t)(q - code_alphabet) : (edge & KEY_UP) ? 23 : 0;     /* blank: UP gives A, DOWN Z */
+      net_code[pos] = code_alphabet[(edge & KEY_UP) ? (i + 1) % 24 : (i + 23) % 24];
+      plat_tone(0x030a, 14);
+    }
+    if ((edge & KEY_RIGHT) && pos < 3) pos++;
+    if ((edge & KEY_LEFT) && pos > 0) pos--;
+    if ((edge & KEY_SPACE) && (n == 0 || n == 4)) return 1;
+  }
+}
+
+/* leave the room; the device keeps its message queue, so drain it: a line
+ * from this room must not be counted in the next */
+static void lobby_leave(void) {
+  uint8_t from;
+  net_leave();
+  while (net_msg_recv(&from, lb_msg)) {}
+}
+
+/* create a room (code 0) or join one, then HELLO; 0 = in the room */
+static uint8_t lobby_join(const char *code) {
+  static uint8_t settings[16];
+  uint8_t r, len;
+  lb_clear();
+  lb_line(3, "CONNECTING");
+  lobby_frame();
+  net_slots = NET_SLOTS;
+  r = code ? net_join(BUILD_ID, code, &net_slot, &net_slots, settings, &len)
+           : net_create(BUILD_ID, NET_SLOTS, settings, 0, net_code, &net_slot);
+  if (r) { lobby_error(r); return r; }
+  lb_count = lb_acked = lb_keys = lb_quiet = lb_wait = lb_heard = lb_flags = lb_go = 0;
+  lb_msg[0] = UP_HELLO; lb_msg[1] = 1; lb_msg[2] = menu_local; lb_msg[3] = menu_mode;   /* version 1 */
+  memcpy(lb_msg + 4, lb_chosen, 4);
+  net_msg_send(RELAY, lb_msg, 8);
+  return 0;
+}
+
+/* from the title: the code, then the room; 1 = in a room */
+static uint8_t lobby_open(void) {
+  uint8_t blank;
+  if (!lobby_enter_code()) return 0;
+  blank = net_code[0] == '-';
+  memset(lb_chosen, 0, 4);
+  if (menu_net == NET_HOST) {
+    if (!blank) memcpy(lb_chosen, net_code, 4);
+    return !lobby_join(0);
+  }
+  return !lobby_join(blank ? "LIST" : net_code);
+}
+
+/* The lobby, until a match starts (1) or this machine leaves the room for
+ * the title (0). BREAK leaves, or during the countdown (FLAGS) goes to the
+ * relay; either way only after BREAK has been seen released since the last
+ * FLAGS change and since the lobby began (a press held across must not act
+ * twice: sit out, then leave). */
+static uint8_t lobby(void) {
+  static net_status_t st;
+  uint8_t len, from, k, r;
+  uint16_t seed, start;
+  lb_setup = lb_brk = 0;
+  lb_held = 0xff;
+  kbd_alt_fire = 0;                   /* the lobby listens to SPACE */
+  for (;;) {
+    while ((len = net_msg_recv(&from, lb_msg)) != 0) {
+      if (from != RELAY) continue;
+      lb_count++; lb_heard = 1;
+      switch (lb_msg[0]) {
+      case DN_LINE:
+        if (len < 2) break;
+        r = lb_msg[1] & 7;
+        len -= 2; if (len > LB_COLS) len = LB_COLS;
+        memcpy(lobby_lines[r], lb_msg + 2, len); lobby_lines[r][len] = 0;
+        if (lb_msg[1] & 0x80) lobby_hl |= (uint8_t)(1 << r); else lobby_hl &= (uint8_t)~(1 << r);
+        break;
+      case DN_SETUP:                  /* mode, total players, the seat table, the delay */
+        if (len < 8) break;
+        menu_mode = lb_msg[1] & 1;
+        net_total = lb_msg[2] > MAX_PLAYERS ? MAX_PLAYERS : lb_msg[2];
+        memcpy(net_table, lb_msg + 3, MAX_PLAYERS);
+        net_delay = lb_msg[7] < NET_DELAY_MIN ? NET_DELAY_MIN : lb_msg[7] > NET_DELAY_MAX ? NET_DELAY_MAX : lb_msg[7];
+        lb_setup = 1;
+        break;
+      case DN_GO:                     /* the list room: join that code */
+        if (len < 5) break;
+        memcpy(net_code, lb_msg + 1, 4);
+        lb_go = 1;
+        break;
+      case DN_FLAGS:
+        if (len < 2 || lb_msg[1] == lb_flags) break;
+        lb_flags = lb_msg[1]; lb_brk = 0;
+        break;
+      }
+    }
+    if (lb_go) {                      /* leave the list, join the room; full meanwhile: the list again */
+      lobby_leave();
+      r = lobby_join(net_code);
+      if (r == 7) r = lobby_join("LIST");
+      if (r) return 0;
+      continue;
+    }
+    net_status(&st);
+    if (st.state == NETST_DROPPED || st.state == NETST_NOLINK) {
+      lobby_leave();
+      if (st.state == NETST_DROPPED) lobby_message("ROOM CLOSED", ""); else lobby_error(9);
+      return 0;
+    }
+    if (st.state == NETST_RUNNING && lb_setup && net_ready(1, &seed, &start) == 0 && seed != 0xffff) {
+      match_seed = seed;
+      net_slot = st.slot;             /* the relay deals the slots anew for each match */
+      menu_players = net_total;
+      return 1;
+    }
+    if (!lb_heard && ++lb_wait >= LB_OLD) {
+      lobby_leave();
+      lobby_message("RELAY TOO OLD", "");
+      return 0;
+    }
+    lobby_frame();
+#ifdef HOST
+    if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby state=%u count=%u flags=%u setup=%u row5=%s\n", st.state, lb_count, lb_flags, lb_setup, lobby_lines[5]);
+#endif
+    k = lobby_keys | input_now(menu_inputs[0]);    /* player 1's joystick starts too */
+    lb_held &= k;
+    k &= (uint8_t)~lb_held;
+    if (plat_break()) {
+      k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE) */
+      if (lb_brk) {
+        if (!(lb_flags & FLAG_BREAK)) { lobby_leave(); return 0; }
+        k |= KEY_BREAK;
+      }
+    } else lb_brk = 1;
+    if (k != lb_keys || lb_count != lb_acked) {
+      lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys = k; lb_msg[2] = lb_acked = lb_count;
+      net_msg_send(RELAY, lb_msg, 3);
+      lb_quiet = 0;
+    } else if (++lb_quiet >= LB_IDLE) {
+      lb_msg[0] = UP_IDLE;
+      net_msg_send(RELAY, lb_msg, 1);
+      lb_quiet = 0;
+    }
+  }
+}
+
+/* returns when a game starts: a local one on SPACE, a network match from the lobby */
 static void title_screen(void) {
   title_init();
   kbd_alt_fire = 0;                    /* the title starts on SPACE */
@@ -753,7 +721,7 @@ static void title_screen(void) {
     do { title_frame(); } while (!(plat_keys_a() & KEY_SPACE));
     if (menu_net == NET_OFF || net_device != NETDEV_NET) return;
     while (plat_keys_a() & KEY_SPACE) title_frame();
-    if (net_lobby()) return;
+    if (lobby_open() && lobby()) return;
   }
 }
 
@@ -908,6 +876,7 @@ static void show_message(const char *l1, const char *l2) {
      * (only then: a local game must see nothing but the players' own input,
      * or recordings do not replay) */
     if (!net_active && players[0].input == INPUT_NET && ((plat_keys_a() | plat_keys_b()) & KEY_SPACE)) any = 1;
+    if (net_abort) return;              /* the network match is over: nobody's fire comes any more */
     if (n) n--;
     else if (any) return;
   }
@@ -978,17 +947,43 @@ static void run_match(void) {
   }
 }
 
+/* A local game, or network matches in a row: after each one the room's
+ * lobby, until this machine leaves the room */
 static void run_game(void) {
-  net_abort = net_waiting = 0;        /* an aborted network match must not end this one */
-  if (menu_net != NET_OFF && net_device == NETDEV_NET) {
-    hash_period = 16;
-    net_match_start();
-  }
-  run_match();
-  if (net_active) {
-    uint8_t reason = net_abort;
-    net_match_end();
-    if (reason) show_message(reason == NETST_DESYNC ? "DESYNC" : reason == NET_ABORT_BREAK ? "MATCH LEFT" : "CONNECTION LOST", "PRESS FIRE");
+  uint8_t reason, len;
+  for (;;) {
+    net_abort = net_waiting = 0;      /* an aborted network match must not end this one */
+    if (menu_net != NET_OFF && net_device == NETDEV_NET) {
+      hash_period = 16;
+      net_match_start();
+    }
+    run_match();
+    if (!net_active) return;
+    reason = net_abort;
+    net_active = net_abort = 0;
+    if (reason == NETST_DROPPED || reason == NET_ABORT_LOST) {   /* the link lost, or the relay gave up on us */
+      lobby_leave();
+      show_message("CONNECTION LOST", "PRESS FIRE");
+      return;
+    }
+    len = 0;
+    if (reason == NET_ABORT_BREAK) {  /* a forfeit: our players drop out, the others play on */
+      lb_msg[0] = UP_FORFEIT; len = 1;
+    } else if (!reason) {             /* the end as this machine saw it: the relay compares and scores */
+      static uint8_t i, *m;
+      lb_msg[0] = UP_END;
+      lb_msg[1] = (uint8_t)frame_no; lb_msg[2] = (uint8_t)(frame_no >> 8);
+      lb_msg[3] = (uint8_t)state_hash; lb_msg[4] = (uint8_t)(state_hash >> 8);
+      lb_msg[5] = game_mode; lb_msg[6] = stage;
+      for (i = 0, m = lb_msg + 7; i < MAX_PLAYERS; i++, m += 3) {
+        m[0] = players[i].wins; m[1] = (uint8_t)players[i].score; m[2] = (uint8_t)(players[i].score >> 8);
+      }
+      len = 19;
+    }                                 /* (else the relay ended it: a desync, nobody left; the lines say why) */
+    if (len) net_msg_send(RELAY, lb_msg, len);
+    title_init();
+    lb_clear();
+    if (!lobby()) return;
   }
 }
 

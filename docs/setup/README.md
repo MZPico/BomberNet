@@ -25,30 +25,62 @@ them.
 
 ## A room
 
-1. On the title screen, one player sets NETWORK to **HOST** and presses
-   SPACE. The game opens a room and shows its four-letter **code**.
-2. The others get the code by any means (a message, a call), set NETWORK to
-   **JOIN**, press SPACE and type the code. UP and DOWN also step through the
-   letters, LEFT and RIGHT move along the code, DELETE steps back.
-3. The lobby lists who is in. Everybody presses SPACE when ready, the host
-   last; BREAK (ESC on most machines) cancels. The match starts on every
-   machine at once.
+A room stays open for as long as somebody is in it: its players play one
+match after another, machines come and go between the matches, and the
+lobby keeps the score.
 
-**PLAYERS** on the host's title screen is the number of players in the whole
-match, up to four. **LOCAL** on each machine is how many of them sit at that
-machine: two people on one keyboard and two on another machine is as fine as
-four machines with one each. Any platforms can share a room; every machine
-runs the same game frame for frame.
+1. **Open a room.** On the title screen set NETWORK to **HOST** and press
+   SPACE. The code entry opens with the code blank (`- - - -`): SPACE now
+   opens a room with a random four-letter code. To choose the code
+   yourself, type four letters first (I and O are not used); if another
+   room has that code already, the lobby says `ANNA TAKEN - ROOM KQZT` and
+   the room keeps its random code.
+2. **Join one.** Set NETWORK to **JOIN** and press SPACE. Type the room's
+   code and press SPACE, or press SPACE with the code blank to see the
+   **open rooms**: UP and DOWN pick one (LEFT and RIGHT turn the pages),
+   SPACE joins it. A room you picked that filled up meanwhile says ROOM NOT
+   FOUND OR FULL, and the list comes back. In the code entry UP and DOWN
+   also step through the letters, LEFT and RIGHT move along the code, and
+   DELETE clears a letter.
+3. **The lobby** lists the machines in the room (up to four), each with its
+   score: matches won in a deathmatch, the best score in co-op. The first
+   machine in the room is the host (when it leaves, the next one is): it
+   changes the mode with LEFT and RIGHT and starts the match with SPACE (or
+   fire), once there are two players or more, two on one machine included.
+   Nobody else has to do anything.
+4. **The start** counts down from four. Press BREAK (ESC on most machines)
+   during the countdown to **sit this match out**; press it again to play
+   after all. The host's BREAK cancels the start.
+5. **After the match** every machine is back in the lobby, which shows the
+   result and the scores. Somebody who joined while the match ran plays in
+   the next one.
 
-Co-op or deathmatch is the host's choice (MODE). In a deathmatch the first to
-win three rounds wins the match.
+BREAK in the lobby leaves the room for the title. BREAK in a match gives
+that match up: your machine goes back to the lobby at once and stays in the
+room for the next match.
+
+A machine that sent no key through a whole match is shown as **AWAY**: it
+sits the next matches out by itself, until somebody presses a key on it.
+
+**LOCAL** on each machine is how many players sit at it: two people on one
+keyboard and two on another machine is as fine as four machines with one
+each. The room seats up to four players; a machine left without a seat
+watches the match. Any platforms can share a room; every machine runs the
+same game frame for frame. In a deathmatch the first to win three rounds
+wins the match.
+
+**Listed and private rooms.** A room is in the list of open rooms unless
+its host switches `LISTED` to NO with UP or DOWN in the lobby. A room that
+is not listed and has a chosen code is private: only those told the code
+can join. Choose a code that is not a word for a private room: a word is
+easy to guess.
 
 ## The input delay
 
 A key acts a few frames after it is pressed, the same number on every
 machine, so that everybody's keys reach everybody in time: the lobby shows it
-as DELAY, in milliseconds. The host measures the round trips in the lobby
-and picks the delay; during the match it lowers the delay when every machine
+as DELAY, in milliseconds. The relay measures the round trips in the lobby
+and picks the delay; during the match the host lowers the delay when every machine
 has time to spare and raises it when everybody keeps waiting, never above
 the lobby's figure. On a home network the delay is one or two frames (60 to 120 ms);
 through the internet usually two or three.
@@ -93,13 +125,18 @@ Then point each machine at that PC (say 192.168.1.10):
 |---|---|
 | NETWORK row dimmed, reading NONE | no network device was found when the game started; see the platform's guide |
 | NO CONNECTION | the relay did not answer: no network, no DHCP, a wrong relay address, or a Wi-Fi device not joined to its network |
-| ROOM NOT FOUND | no room has that code (rooms close when everybody leaves) |
-| BUILD MISMATCH | the other machine runs a BomberNet whose game logic or protocol differs: the two must carry the same build id, which changes only with those (0.2.0, 0.3.0 and 0.3.1 share it and play together) |
+| ROOM NOT FOUND OR FULL | no room has that code (rooms close when everybody leaves), or four machines are in it already |
+| BUILD MISMATCH, UPDATE TO THE LATEST VERSION | the room was opened by a BomberNet whose game logic or protocol differs: every machine in a room must run the same build; get the latest version on each |
+| RELAY TOO OLD | the relay does not know lasting rooms: a relay of your own from before BomberNet 0.4.0; update it |
+| ROOM CLOSED | the room closed: nobody started a match or pressed a key for ten minutes (the lobby warns a minute before), or the relay stopped hearing from this machine |
 | NETWORK ERROR nn | the device refused a command; nn is its code |
-| WAITING FOR THE OTHERS | you are ready; the match starts when everybody is |
-| DESYNC | the machines disagree about the game, which they check every sixteen frames; the match ends. It should not happen: please [report it](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml) with the platforms involved |
-| CONNECTION LOST | a machine stopped answering, or nothing came from the others for 10 seconds (a network link lost); the match ends |
-| MATCH LEFT | someone pressed BREAK |
+| WAITING FOR PLAYERS | the room needs two players to start |
+| MATCH RUNNING - YOU PLAY NEXT | you joined while a match runs, or gave it up: you play in the next one |
+| YOU SIT OUT THIS MATCH | you pressed BREAK in the countdown (BREAK again to play after all) |
+| AWAY - PRESS ANY KEY | this machine sent no key through the last match: it sits the matches out until a key is pressed |
+| DESYNC - MATCH VOID | the machines disagreed about the game, which they check every sixteen frames: the match ends without a score. It should not happen: please [report it](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml) with the platforms involved |
+| RESULTS DIFFER - NO SCORE | the machines ended the match differently: no score. Please report it, as for DESYNC |
+| CONNECTION LOST | this machine lost the link: nothing came from the others for 10 seconds; it leaves the room |
 
 ## Tell us how it went
 
