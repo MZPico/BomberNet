@@ -7,7 +7,7 @@ builds write (C:\\NET.LOG: the room's state every frame, written every 32).
 
   tools/pc_match.py [seconds]             default 30
   PLAYERS=4 LOCAL_HOST=2 LOCAL_JOIN=2 ... seats, as in tools/crossplay.py
-  RELAY=api.mzpico.com:80                 the relay (default the local one, 127.0.0.1:8765)
+  RELAY=api.mzpico.com:80                 the relay (default the local one, 127.0.0.1:$RELAY_PORT, 8765)
   PC_VIDEO=cga|ega|vga  PC_CYCLES=3000    the adapter, DOSBox-X's speed
   PC_CPU=8088                             DOSBox-X's CPU type (default 286)
   PC_CYCLES_JOIN=3000                     the joiner's speed, if not PC_CYCLES (an XT host, a fast joiner)
@@ -49,7 +49,7 @@ class PC:
                     LOCAL=os.environ.get('LOCAL_HOST' if role == 'host' else 'LOCAL_JOIN', '1'))
         r = subprocess.run([sys.executable, 'tools/build_pc.py', '--net', role, '--out', out], capture_output=True, text=True, env=benv)
         if r.returncode: sys.exit(f'build ({role}) failed: ' + r.stdout[-2000:] + r.stderr[-1000:])
-        relay = os.environ.get('RELAY', '127.0.0.1:8765')
+        relay = os.environ.get('RELAY', '127.0.0.1:' + os.environ.get('RELAY_PORT', '8765'))
         if NET == 'pkt': relay = relay.replace('127.0.0.1', '10.0.2.2')   # slirp: the host's own address
         set_relay.main([f'{out}/BOMBER.EXE', relay])
         self.cdir = f'{out}/c'
@@ -128,27 +128,32 @@ BOMBER.EXE {os.environ.get('PC_ARGS', '')}
     def close(self): self.p.kill()
 
 
+def is_code(c):
+    return bool(c) and len(c) == 4 and c.isalpha()          # a room's code (the entry shows ----)
+
+
 if __name__ == '__main__':
     host = PC('host'); join = PC('join')
     try:
         time.sleep(1)
-        for _ in range(8):                                    # host a room: SPACE until the code changes
+        for _ in range(8):                                    # host a room: SPACE opens the code entry, SPACE (blank) a random code
             host.tap(); time.sleep(3)
-            if host.state().get('code') not in (None, 'AAAA'): break
+            if is_code(host.state().get('code')): break
         code = host.state()['code']; print('host room', code, flush=True)
         open(f'{join.cdir}/CODE.TXT', 'w').write(code)
         time.sleep(2)
-        for _ in range(8):                                    # join it: SPACE (the code is the build's), until seated
-            join.tap(); time.sleep(1); join.tap(); time.sleep(3)
+        for _ in range(8):                                    # join it: SPACE, the build reads the code into the entry, SPACE
+            if join.state().get('code') != code: join.tap()
+            for _ in range(12):
+                if join.state().get('code') == code: break
+                time.sleep(0.5)
+            join.tap(); time.sleep(3)
             if join.state().get('slot') == '1': break
         print('join slot', join.state().get('slot'), flush=True)
-        time.sleep(4)
-        for _ in range(12):                                   # ready: the joiner, then the host, until both are in the game
-            if join.state().get('title') != '0': join.tap()     # a press in the game drops a bomb (the player dies at about frame 90)
-            time.sleep(0.6)
+        time.sleep(3)
+        for _ in range(12):                                   # the host starts (SPACE once both are in); the relay counts down
             if host.state().get('title') != '0': host.tap()
-            time.sleep(0.6)
-            for _ in range(8):
+            for _ in range(16):
                 if host.state().get('title') == '0' and join.state().get('title') == '0': break
                 time.sleep(0.5)
             else: continue

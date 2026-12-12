@@ -9,7 +9,7 @@ write (DH0:net.log: the room's state every frame).
   AMIGA_MODEL=A500 ...                    the model (default A500)
   AMIGA_DISPLAY=:97 AMIGA_DISPLAY2=:98    the two X displays (Xvfb), one Amiga each
   PLAYERS=4 LOCAL_HOST=2 LOCAL_JOIN=2 ... seats, as in tools/crossplay.py
-  RELAY=api.mzpico.com:80                 the relay (default the local one, 127.0.0.1:8765)
+  RELAY=api.mzpico.com:80                 the relay (default the local one, 127.0.0.1:$RELAY_PORT, 8765)
 """
 import os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +32,7 @@ class Amiga:
                     CFLAGS_AMIGA=os.environ.get('CFLAGS_AMIGA', '') + ' -DAMIGA_NETTEST_NOMAP')   # the map log would halve the speed
         r = subprocess.run([sys.executable, 'tools/build_amiga.py', '--net', role, '--out', out], capture_output=True, text=True, env=benv)
         if r.returncode: sys.exit(f'build ({role}) failed: ' + r.stderr[-2000:])
-        set_relay.main([f'{out}/bomber', os.environ.get('RELAY', '127.0.0.1:8765')])
+        set_relay.main([f'{out}/bomber', os.environ.get('RELAY', '127.0.0.1:' + os.environ.get('RELAY_PORT', '8765'))])
         self.dh0 = f'{out}/dh0'
         for d in ('C', 'S'): os.makedirs(f'{self.dh0}/{d}', exist_ok=True)
         shutil.copy(f'{out}/bomber', f'{self.dh0}/C/bomber')
@@ -77,24 +77,30 @@ class Amiga:
     def close(self): self.p.kill()
 
 
+def is_code(c):
+    return bool(c) and len(c) == 4 and c.isalpha()          # a room's code (the entry shows ----)
+
+
 host = Amiga('host'); join = Amiga('join')
 try:
-    before = host.state().get('code')
-    host.tap()
-    for _ in range(40):
-        if host.state().get('code') not in (before, None): break
-        time.sleep(0.5)
+    for _ in range(8):                                    # host a room: SPACE opens the code entry, SPACE (blank) a random code
+        host.tap(); time.sleep(3)
+        if is_code(host.state().get('code')): break
     code = host.state()['code']; print('host room', code, flush=True)
     open(f'{join.dh0}/code.txt', 'w').write(code)
-    time.sleep(2); join.tap(); time.sleep(1); join.tap()
-    for _ in range(40):
+    time.sleep(2)
+    for _ in range(8):                                    # join it: SPACE, the build reads the code into the entry, SPACE
+        if join.state().get('code') != code: join.tap()
+        for _ in range(16):
+            if join.state().get('code') == code: break
+            time.sleep(0.5)
+        join.tap(); time.sleep(4)
         if join.state().get('slot') == '1': break
-        time.sleep(0.5)
     print('join slot', join.state().get('slot'), flush=True)
-    time.sleep(4)
-    for _ in range(12):                                   # ready: the joiner, then the host, until both are in the game
-        join.tap(); time.sleep(0.5); host.tap(); time.sleep(0.5)
-        for _ in range(6):
+    time.sleep(3)
+    for _ in range(12):                                   # the host starts (SPACE once both are in); the relay counts down
+        if host.state().get('title') != '0': host.tap()
+        for _ in range(16):
             if host.state().get('title') == '0' and join.state().get('title') == '0': break
             time.sleep(0.5)
         else: continue
