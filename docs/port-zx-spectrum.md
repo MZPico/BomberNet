@@ -170,7 +170,9 @@ What turned out differently from the plan:
   sticks are always there as key sets. Which inputs a joystick kind allows is
   now the platform's decision (`plat_input_allowed`).
 - Sound follows the MZ in pitch and length; the MZ blocks during a tone too,
-  so the frame budget is the same.
+  so the frame budget is the same. On the 48K, during play, only a frame's
+  first tone sounds, at a third of its length (issue #63; see "Frame time
+  and key lag"); the 128K plays them whole on the AY.
 - The ROM interrupt routine is kept (IM 1). It counts the TV frames for the
   frame limiter and costs a keyboard scan every 20 ms. An own handler would
   save about 1 ms per frame and is left for step 6 if needed.
@@ -388,6 +390,14 @@ ms), the players' step every second frame (0 or 60), and 16-30 ms from the
 read to the screen; a network match adds 60 ms per frame of input delay.
 `tools/lockstep_zx.py`'s "flush and colours" figure is only the part from
 the flush to the sync, not the frame's work.
+
+The 48K's tones (issue #63): network matches already played only a frame's
+first tone, at a third of its length; local play now does the same (the
+menus keep whole tones). zxemu, local play (`NOHASH=1`), late frames per
+minute before / after / with no tones at all (`QUIET=1`): dm4 153 / 64 / 41,
+coop4 254 / 139 / 97, so about three quarters of the tones' cost is gone.
+`zx_keylag.py` on dm2: mean 98 ms before, 85 after, 80 silent; read to
+written, median 61 / 28 / 24 ms.
 
 ## 6. Risks
 
