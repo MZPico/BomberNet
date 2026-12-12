@@ -97,6 +97,13 @@ Then point each machine at that PC (say 192.168.1.10):
 | BUILD MISMATCH | the other machine runs a BomberNet whose game logic or protocol differs: the two must carry the same build id, which changes only with those (0.2.0 and 0.3.0 share it and play together) |
 | NETWORK ERROR nn | the device refused a command; nn is its code |
 | WAITING FOR THE OTHERS | you are ready; the match starts when everybody is |
-| DESYNC | the machines disagree about the game, which they check every sixteen frames; the match ends. It should not happen: please report it with the platforms involved |
+| DESYNC | the machines disagree about the game, which they check every sixteen frames; the match ends. It should not happen: please [report it](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml) with the platforms involved |
 | CONNECTION LOST | a machine stopped answering, or nothing came from the others for 10 seconds (a network link lost); the match ends |
 | MATCH LEFT | someone pressed BREAK |
+
+## Tell us how it went
+
+Tried it on a machine, real or emulated? Please fill in a
+[test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
+whether it worked or not: some machines and network devices have never
+been tried on real hardware.
