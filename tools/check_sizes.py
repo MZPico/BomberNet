@@ -39,8 +39,13 @@ def check_z80(name, d, limit, what):
     return (name, end <= limit, f'program ends at {end:04X}h, {what} {limit:04X}h ({limit - end:+d} bytes)')
 
 
+C64_STACK = 0xD000 - 256   # llvm-mos's soft stack grows down from __stack (D000h): 146 bytes deep in a
+                           # network lobby and match (C64_NETTIME, December 2026), 256 kept for it
+
+
 def check_c64(d):
-    """the end of the variables too (__heap_start in the ELF: the zeroed data is not in the file)"""
+    """the end of the variables too (__heap_start in the ELF: the zeroed data is not in the file), under
+    the room of the soft stack"""
     elf = os.path.join(d, 'bomber.prg.elf')
     if not os.path.exists(elf): return None
     import subprocess
@@ -49,7 +54,8 @@ def check_c64(d):
     m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
     if not m: return ('C64', False, 'no __heap_start in the ELF (LLVM_MOS: the SDK)')
     end = int(m.group(1), 16)
-    return ('C64', end <= 0xCFFF, f'program and variables end at {end:04X}h, the I/O area at D000h ({0xCFFF - end:+d} bytes)')
+    return ('C64', end <= C64_STACK, f'program and variables end at {end:04X}h, the soft stack wants it under '
+                                     f'{C64_STACK:04X}h ({C64_STACK - end:+d} bytes)')
 
 
 def check_pc(d):

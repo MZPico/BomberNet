@@ -55,7 +55,8 @@ void mark_tile(uint8_t x, uint8_t y) ASM_ARGS {
 
 /* an explosion at x, y: the cross of its arms, 2 cells wide, 4 out
  * (blast_pattern): rows y, y+1 from x-4 to x+5 (four groups at most), and
- * columns x, x+1 from y-4 to y+5 */
+ * columns x, x+1 from y-4 to y+5. Marked here once for the whole blast, not
+ * cell by cell in blast_cell_* of bomb.c (see the zsdcc note there). */
 void mark_blast(uint8_t x, uint8_t y) ASM_ARGS {
   uint8_t y0 = y > 4 ? y - 4 : 0, y1 = y < HUD_ROW - 5 ? y + 5 : HUD_ROW - 1;
   mark_rows(y, 2, grp_span[x > 4 ? (x - 4) >> 2 : 0]);
@@ -63,10 +64,8 @@ void mark_blast(uint8_t x, uint8_t y) ASM_ARGS {
 }
 #endif
 
-uint8_t dirty_full;
 void dirty_all(void) {
   mark_rows(0, HUD_ROW, DIRTY_ROW);
-  dirty_full = 3;
 }
 
 /* draw_buf is the map again (composite_map over a cleared buffer, at a
@@ -74,7 +73,6 @@ void dirty_all(void) {
 void dirty_settle(void) {
   uint8_t y;
   for (y = 0; y < HUD_ROW; y++) { dirty[y].scr |= dirty[y].map; dirty[y].map = 0; }
-  dirty_full &= 2;
 }
 #endif
 

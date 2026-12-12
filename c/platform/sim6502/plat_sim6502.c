@@ -111,7 +111,9 @@ void flush_screen(void) {
   frames++;
   if (!title_mode) { t_flush = clock(); replay_step(); }
 #ifdef FLUSH_NONE                             /* measurement: the frame without showing it */
-  memset(draw_buf, C_SPACE, SCREEN_CELLS); (void)i; (void)tab;
+  if (title_mode) memset(draw_buf, C_SPACE, SCREEN_CELLS);   /* a game keeps the playfield (core/platform.h) */
+  else { memset(draw_buf + HUD_ROW * SCREEN_W, C_SPACE, SCREEN_W); for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0; }
+  (void)tab;
   return;
 #endif
 #ifdef SIM_ASM

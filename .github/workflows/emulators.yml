@@ -282,6 +282,7 @@ jobs:
         run: |
           export VICE=$HOME/vice-dist/bin/x64sc LLVM_MOS=$HOME/llvm-mos
           CFLAGS_C64=-DC64_NETTIME python3 tools/build_c64.py --out build/c64nt
+          python3 tools/check_sizes.py build/c64nt      # (the network build is the biggest: its soft stack's room)
           WIC64_FW_TIMING=1 tools/ci/retry.sh build/venv/bin/python tools/c64_match.py 30
           C64_NET=uci tools/ci/retry.sh build/venv/bin/python tools/c64_match.py 30
           echo "- C64-C64 matches (WiC64, Ultimate): passed" >> "$GITHUB_STEP_SUMMARY"

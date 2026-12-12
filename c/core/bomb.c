@@ -91,7 +91,10 @@ static uint8_t blast_cell_near(uint8_t x, uint8_t y) {
   return c;
 }
 
-/* Same, but a brick is left alone (the blast stops in front of it). */
+/* Same, but a brick is left alone (the blast stops in front of it). (Keep
+ * these two writing unconditionally: zsdcc (z88dk sha-94be67e) lost m in
+ * "if (c != fire_code) *m = fire_code" and wrote fire_code into fire_code;
+ * the groups of the explosion are marked once, mark_blast in draw_bombs.) */
 static uint8_t blast_cell_far(uint8_t x, uint8_t y) {
   uint8_t *m = map_at(x, y);
   uint8_t c = *m;
