@@ -1007,6 +1007,7 @@ class LastingRoom:
         trace(f"room {self.code}: slot {e.slot} gone ({how}) from frame {e.first_marker}")
         if how == "forfeit":
             m.in_match = False
+            m.last_seen = now                    # back in the lobby: its silence counts from here
             m.post(self.room_msg(m))
             m.rows = [None] * ROWS
             m.keys = 0xFF                        # a key held from the match is not a press
@@ -1050,6 +1051,7 @@ class LastingRoom:
             m = e.member
             if m.in_match and m in self.members:
                 m.in_match = False
+                m.last_seen = now                # back in the lobby: its silence counts from here
                 m.post(self.room_msg(m))
                 m.rows = [None] * ROWS
                 m.keys = 0xFF                    # a key held from the match is not a press

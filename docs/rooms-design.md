@@ -3,7 +3,10 @@
 Status: the design for #41 (#42-#47), with the owner's decisions folded in
 (see "Decisions" at the end). Step 2 is implemented: the protocol is in
 `docs/net-protocol.md` ("Lasting rooms"), and the reference relay
-`relay/relay.py` runs it (`relay/test_rooms.py`).
+`relay/relay.py` runs it (`relay/test_rooms.py`). Step 3, the production relay's
+lasting rooms (without the list room, the aliases and the failed-join
+limit, which come with step 4), is in mz-catalog's `workers/site/net-rooms.js`,
+on staging.
 
 ## Goals and non-goals
 
@@ -442,8 +445,10 @@ set to the earliest of its deadlines:
 - the lobby's idle warning and close.
 
 The silence deadline in a match is the latest last-seen time of the members
-ahead of the lowest, plus 5 s. When all active members are level, it is the
-oldest last-seen time plus 5 s. It is always at least 1 s ahead. In normal
+ahead of the lowest, plus 5 s. When all active members are level, nobody
+can be lost until one of them sends again, so it is the time of the check
+plus 5 s (the oldest last-seen time plus 5 s would be past already, and the
+alarm would poll). In normal
 play this fires about every 5 s.
 
 `relay.py` ticks once a second instead and decides between 5 and 6 s. A
@@ -737,7 +742,9 @@ again from F; duplicate markers are harmless.
   next member in join order becomes host. The lines are updated.
 - **Silence.** A member with no message and no IDLE for 30 s is removed.
   This is checked whenever the relay wakes (any event, the idle alarm, a
-  start).
+  start). A member back from a match (its `room`, or a forfeit) counts
+  from that moment: its last message may be a match input from long
+  before, and its answer to the `room` takes a round trip.
 - **The host's UP or DOWN** switches LISTED. The registry is told.
 - **The host's SPACE** with 2 or more players (AWAY members' players not
   counted) goes to COUNTDOWN.
@@ -835,8 +842,13 @@ waking the object. When the object wakes for something else,
 
 - **Duration:** a quiet lobby costs none.
 - **Requests:** the pricing does not say whether an auto-answered message
-  counts as a request. If it does, IDLE costs at most 900 messages an hour
-  per machine, which is 45 requests at the 20:1 rate.
+  counts as a request (checked at step 3: the pricing page says only that
+  auto-responses incur no duration, and counts "WebSocket messages" as
+  requests without an exception). If it does, IDLE costs at most 900
+  messages an hour per machine, which is 45 requests at the 20:1 rate.
+- **Exact line:** the runtime matches the message against the request
+  string, so `{"op":"msg","to":127,"data":"80"}` should come byte for byte
+  (no spaces). Any other IDLE still gets its pong, from the woken object.
 
 **One alarm.** The object's single alarm is always set to the earliest of
 its deadlines:
@@ -865,7 +877,18 @@ idle times at most once a minute.
 - the registry's row updates.
 
 That is about 800, or roughly 120 match-hours a day within 100,000 rows.
-Attachments are not storage rows; to be confirmed when implementing.
+Attachments are not storage rows. Checked at step 3: Cloudflare's pricing
+counts `setAlarm()` and storage writes and deletes as rows written and
+never names `serializeAttachment()`; the WebSocket best-practices page
+describes the attachment as a copy kept with the connection (at most
+16 KiB, lost when the socket closes), and sends data that must outlive
+the socket to the Storage API. `net.js` therefore writes a member's
+attachment on every change (in a match, once per input of that member)
+and storage only at decisions. Not measured on the account's analytics.
+
+A silent lobby member is checked whenever the object wakes (any event,
+the idle warning, a start), not with an alarm of its own: that would wake
+every quiet lobby every 30 s.
 
 **Requests and duration in a match** are as today. Incoming WebSocket
 messages count 20:1 against 100,000 requests a day, about 6,000 an hour for

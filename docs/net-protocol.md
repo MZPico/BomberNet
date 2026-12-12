@@ -371,7 +371,8 @@ machines give up after their own 10 s.
   VOID`), no seated roster member left that is not gone, and no input from
   anyone for `RELAY_STALL_S` (60 s).
 - A lobby member silent (no message, no IDLE) for `RELAY_SILENT_S` (30 s)
-  is removed with `dropped`. A lobby with no join, leave, key or match for
+  is removed with `dropped`; for a member back from a match, counted from
+  its return to the lobby. A lobby with no join, leave, key or match for
   `RELAY_IDLE_S` (10 minutes) warns a minute before (`ROOM CLOSES IN 1 MIN`)
   and then closes: `dropped` -1 to everyone. A room whose last member leaves
   is deleted.
