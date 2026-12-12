@@ -57,6 +57,7 @@ WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this lo
 AHEAD_MAX = 16                                  # an input at most this far past the member's highest frame
                                                 # (the device's window, WIN in netdev_soft.c)
 POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
+RTT_MAX_S = 2.0                                 # a longer round trip sample is ignored
 DEFAULT_RTT_S = 0.180                           # a member without a round-trip sample: the default delay 3
 OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
@@ -441,7 +442,9 @@ class Peer:
         self.acked += delta
         nops = [n for n in self.sent_at if n < self.acked]   # (only NOPs are timed)
         if nops:                                 # the newest NOP acknowledged, even with a line after it
-            self.samples.append(now - self.sent_at[max(nops)])
+            t = now - self.sent_at[max(nops)]
+            if t <= RTT_MAX_S:                   # (longer: a held acknowledgement, not the link)
+                self.samples.append(t)
         for n in nops:
             del self.sent_at[n]
 
@@ -900,6 +903,7 @@ class LastingRoom:
         self.delay = self.match_delay(play)
         for e in self.roster:
             e.member.in_match, e.member.setup_sent = True, False
+            e.member.sent_at.clear()             # a NOP still on its way is no round trip after the match
             e.member.queue(self.module.setup(self), "setup")
         self.state, self.start_by = STARTING, now + FLAGS_WAIT_S
         trace(f"room {self.code}: deal {[(e.slot, e.member.conn.platform) for e in self.roster]}, "
@@ -1022,6 +1026,7 @@ class LastingRoom:
             m.rows = [None] * ROWS
             m.keys = 0xFF                        # a key held from the match is not a press
             m.nops = 4                           # back in the lobby: the round trip sampled afresh
+            m.sent_at.clear()
         elif how == "stall":                     # closed: its session's end removes it
             m.in_match = False
             m.post({"op": "dropped", "slot": m.slot})
@@ -1067,6 +1072,7 @@ class LastingRoom:
                 m.rows = [None] * ROWS
                 m.keys = 0xFF                    # a key held from the match is not a press
                 m.nops = 4                       # back in the lobby: the round trip sampled afresh
+                m.sent_at.clear()
             m.entry = None
         for m in self.members:
             m.sitting_out = False

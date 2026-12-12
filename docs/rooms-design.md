@@ -246,7 +246,11 @@ includes the machine's own polling. It sends 4 NOPs, one at a time, when a
 member joins (after its HELLO), and 4 more each time the member is back in
 the lobby after a match. A KEYS that acknowledges a NOP gives a sample from
 the newest NOP it acknowledges, also when a line went after that NOP (a
-row can change while a NOP is on its way). Lines are not sampled: a window
+row can change while a NOP is on its way). A NOP still on its way when a
+match starts, or when the member comes back to the lobby, is forgotten:
+the game leaves for the match on SETUP without a KEYS, so its first KEYS
+afterwards would time the whole match. A sample over 2 s is ignored as
+well. Lines are not sampled: a window
 of up to four 32-byte lines takes far longer on a slow link (a modem, the
 WiC64) than a match's input lines, and made the first delay 5 to 8 where
 0.3.x measured 1 to 3 (step 5's harnesses).
