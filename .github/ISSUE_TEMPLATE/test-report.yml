@@ -1,0 +1,131 @@
+name: Test report
+description: You tried BomberNet on a machine (real or emulated). Tell us how it went, good or bad.
+title: "Test report: <machine>, <network device>"
+labels: ["testing"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying BomberNet! A report that it **worked** helps as much as one that it didn't: some machines and network devices have never been tried on real hardware.
+        The setup guide for each machine: [docs/setup](https://github.com/MZPico/BomberNet/tree/main/docs/setup).
+
+  - type: dropdown
+    id: machine
+    attributes:
+      label: Machine
+      options:
+        - Sharp MZ-800
+        - Sharp MZ-700
+        - ZX Spectrum 48K or 128K
+        - eLeMeNt ZX
+        - ZX Spectrum Next
+        - Amstrad CPC
+        - Atari XL/XE
+        - Commodore 64
+        - Amiga
+        - Atari ST
+        - IBM PC (DOS)
+        - Browser
+        - Other (say below)
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model and memory
+      description: For example "Spectrum +2A", "Amiga 500 with 1 MB", "CPC 6128", "Next KS2".
+    validations:
+      required: true
+
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Real machine or emulator?
+      options:
+        - Real machine
+        - Emulator (say which below)
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Network device and its firmware
+      description: For example "MZPico (Pico W)", "Spectranet", "ESP-01 with AT 1.7", "M4 board", "FujiNet", "WiC64", "Ultimate 64", "WiFi modem". "None" if you played locally only.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: BomberNet version
+      description: As shown on the title screen, and the file you loaded (for example "0.3.1, bombernet-0.3.1-zx128.tap").
+    validations:
+      required: true
+
+  - type: dropdown
+    id: network-row
+    attributes:
+      label: The NETWORK row on the title screen
+      options:
+        - OFF, and I could change it (a network device was found)
+        - Dimmed, reading NONE (no network device found)
+        - I played locally only, I didn't look
+    validations:
+      required: true
+
+  - type: dropdown
+    id: progress
+    attributes:
+      label: How far did it get?
+      options:
+        - The game loaded and played locally
+        - A room was created or joined
+        - A network match started
+        - A network match was played to the end
+        - It didn't load or start
+    validations:
+      required: true
+
+  - type: dropdown
+    id: message
+    attributes:
+      label: Any message?
+      description: The messages are explained in the [network play guide](https://github.com/MZPico/BomberNet/blob/main/docs/setup/README.md).
+      multiple: true
+      options:
+        - None, all fine
+        - NO CONNECTION
+        - ROOM NOT FOUND
+        - BUILD MISMATCH
+        - NETWORK ERROR nn (give the number below)
+        - DESYNC
+        - CONNECTION LOST
+        - The game froze or crashed
+        - Something else (say below)
+    validations:
+      required: true
+
+  - type: input
+    id: others
+    attributes:
+      label: The other machines in the match
+      description: For example "the browser", "a second Spectrum", "MZ-800 with an MZPico". Leave empty for local play.
+
+  - type: dropdown
+    id: relay
+    attributes:
+      label: Relay
+      options:
+        - The public relay (mzpico.com)
+        - My own relay (relay/relay.py)
+        - I don't know
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened
+      description: When did any message appear, how did the game feel (smooth, sluggish, stuttering), anything odd. Photos or screenshots of the screen help a lot.
+    validations:
+      required: true
