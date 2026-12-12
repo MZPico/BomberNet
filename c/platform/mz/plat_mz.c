@@ -615,9 +615,12 @@ fsync_ticks:
   __endasm;
 }
 
-/* flush_screen: for each of the 1000 cells
- *   a = draw_buf[i]; draw_buf[i] = ' ';
+/* flush_screen: a changed cell i goes to the screen,
  *   if (a != shadow[i]) { shadow[i] = a; VRAM[i] = table[a].code; VRAM[i+800h] = table[a].attr; }
+ * A game frame compares only the groups of four cells marked in dirty[]
+ * (core/game.h) and the status row, which it clears; a title frame compares
+ * all 1000 cells and clears draw_buf:
+ *   a = draw_buf[i]; draw_buf[i] = ' '; ...
  * VRAM address = shadow address + fs_delta (constant), so the hot loop
  * touches only DE (draw), HL (shadow), A and B. Unrolled 8x (1000 = 125 * 8).
  */
@@ -629,6 +632,9 @@ void flush_screen(void) __naked {
     or   a
     sbc  hl,de
     ld   (fs_delta),hl
+    ld   a,(_title_mode)
+    or   a
+    jp   z,fs_game
     ld   de,_draw_buf
     ld   hl,_shadow_vram
     ld   b,0x20             ; draw buffer cells are reset to space
@@ -695,6 +701,79 @@ fs_loop:
     pop  ix
     ret
 
+fs_game:                    ; rows 0-23: the marked groups
+    ld   hl,_dirty
+    ld   (fs_dptr),hl
+    ld   hl,0
+    ld   (fs_off),hl
+    ld   c,24
+fs_grow:
+    ld   hl,(fs_dptr)       ; DE = .map | .scr of the row, .scr = 0
+    call _dirty_row
+    ld   (fs_dptr),hl
+    ld   a,d
+    ld   (fs_hi),a
+    ld   hl,(fs_off)
+    ld   a,e
+    call fs_bits            ; groups 0-7
+    ld   hl,(fs_off)
+    ld   de,32
+    add  hl,de
+    ld   a,(fs_hi)
+    call fs_bits            ; groups 8-9
+    ld   hl,(fs_off)
+    ld   de,40
+    add  hl,de
+    ld   (fs_off),hl
+    dec  c
+    jr   nz,fs_grow
+    ld   de,_draw_buf+960   ; the status row, cleared
+    ld   hl,_shadow_vram+960
+    ld   b,40
+fs_hud:
+    ld   a,(de)
+    cp   (hl)
+    call nz,fs_put
+    ld   a,0x20
+    ld   (de),a
+    inc  hl
+    inc  de
+    djnz fs_hud
+    pop  ix
+    ret
+
+fs_bits:                    ; A = group bits, HL = the offset of the first group in the grid
+    or   a
+    ret  z
+    srl  a
+    jr   nc,fs_bnext
+    push af
+    push hl
+    push bc
+    ex   de,hl
+    ld   hl,_draw_buf
+    add  hl,de
+    ex   de,hl              ; DE = draw buffer
+    ld   bc,_shadow_vram
+    add  hl,bc              ; HL = shadow
+    ld   b,4
+fs_b4:
+    ld   a,(de)
+    cp   (hl)
+    call nz,fs_put
+    inc  hl
+    inc  de
+    djnz fs_b4
+    pop  bc
+    pop  hl
+    pop  af
+fs_bnext:
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    jr   fs_bits
+
 fs_put:                     ; A = logical code, HL = shadow cell (still old)
     ld   (hl),a
     push bc
@@ -728,6 +807,12 @@ fs_lookup:
     ret
 fs_delta:
     defw 0
+fs_dptr:
+    defw 0
+fs_off:
+    defw 0
+fs_hi:
+    defb 0
   __endasm;
 }
 

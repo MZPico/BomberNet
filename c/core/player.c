@@ -100,6 +100,7 @@ static void draw_player(player_t *p) {
   put_player_char(p, c + 1, code + 1);
   put_player_char(p, c + SCREEN_W, code + 16);
   put_player_char(p, c + SCREEN_W + 1, code + 17);
+  mark_tile(p->x, p->y);                  /* (last: a 6502 keeps nothing across the call) */
 }
 
 /* After every flush: the death frames (40h-5Fh) are green in the table and
@@ -243,6 +244,7 @@ static void draw_item(uint8_t code, uint8_t *present, uint8_t x, uint8_t y) {
   put_item_char(c + 1, code + 1, present, x, y);
   put_item_char(c + SCREEN_W, code + 16, present, x, y);
   put_item_char(c + SCREEN_W + 1, code + 17, present, x, y);
+  mark_tile(x, y);
 }
 
 void draw_bonus(void) { draw_item(C_BONUS_TILE, &bonus_present, bonus_x, bonus_y); }

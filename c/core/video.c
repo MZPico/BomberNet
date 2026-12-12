@@ -2,11 +2,17 @@
 #include <stdint.h>
 #include <string.h>
 #include "game.h"
+#ifdef DIRTY_CHECK
+#include <assert.h>
+#endif
 
 uint8_t draw_buf[SCREEN_CELLS];
 uint8_t map_layer[SCREEN_CELLS];
 uint8_t shadow_vram[SCREEN_CELLS];
 uint8_t title_mode;
+#ifndef PLAT_FULL_FRAME
+dirty_t dirty[HUD_ROW];
+#endif
 
 const uint16_t row_off[SCREEN_H] = {
     0,  40,  80, 120, 160, 200, 240, 280, 320, 360, 400, 440, 480,
@@ -23,6 +29,52 @@ uint8_t *draw_at(uint8_t x, uint8_t y) {
 uint8_t *map_at(uint8_t x, uint8_t y) {
   assert(x < SCREEN_W && y < SCREEN_H);
   return map_layer + row_off[y] + x;
+}
+#endif
+
+#ifndef PLAT_FULL_FRAME
+/* The groups a game frame changed (game.h); cpu/z80/loops.c and
+ * cpu/6502/loops.s have them in assembly (PLAT_ASM_MARK). */
+const uint16_t grp_bit[SCREEN_W / 4 + 1] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 0};
+const uint16_t grp_span[SCREEN_W / 4 - 1] = {0xf, 0x1e, 0x3c, 0x78, 0xf0, 0x1e0, 0x3c0, 0x380, 0x300};   /* groups k..k+3 */
+#ifndef PLAT_ASM_MARK
+void mark_rows(uint8_t y, uint8_t n, uint16_t bits) ASM_ARGS {
+  dirty_t *d = dirty + y;
+#ifdef HOST
+  assert(n && y + n <= HUD_ROW);
+#endif
+  for (; n; n--, d++) d->map |= bits;
+}
+
+void mark_tile(uint8_t x, uint8_t y) ASM_ARGS {
+#ifdef HOST
+  assert(x < SCREEN_W - 1 && y < HUD_ROW - 1);
+#endif
+  mark_rows(y, 2, grp_bit[x >> 2] | grp_bit[(x + 1) >> 2]);   /* (x 39 would be the wall: never) */
+}
+
+/* an explosion at x, y: the cross of its arms, 2 cells wide, 4 out
+ * (blast_pattern): rows y, y+1 from x-4 to x+5 (four groups at most), and
+ * columns x, x+1 from y-4 to y+5 */
+void mark_blast(uint8_t x, uint8_t y) ASM_ARGS {
+  uint8_t y0 = y > 4 ? y - 4 : 0, y1 = y < HUD_ROW - 5 ? y + 5 : HUD_ROW - 1;
+  mark_rows(y, 2, grp_span[x > 4 ? (x - 4) >> 2 : 0]);
+  mark_rows(y0, y1 - y0 + 1, grp_bit[x >> 2] | grp_bit[(x + 1) >> 2]);
+}
+#endif
+
+uint8_t dirty_full;
+void dirty_all(void) {
+  mark_rows(0, HUD_ROW, DIRTY_ROW);
+  dirty_full = 3;
+}
+
+/* draw_buf is the map again (composite_map over a cleared buffer, at a
+ * stage's start): what was marked is for the flush only */
+void dirty_settle(void) {
+  uint8_t y;
+  for (y = 0; y < HUD_ROW; y++) { dirty[y].scr |= dirty[y].map; dirty[y].map = 0; }
+  dirty_full &= 2;
 }
 #endif
 
@@ -149,8 +201,8 @@ void title_text_hl(uint8_t *p, const char *s) ASM_ARGS {
 #endif
 
 void clear_map(void) {
-  uint16_t i;
-  for (i = 0; i < SCREEN_CELLS; i++) map_layer[i] = C_SPACE;
+  memset(map_layer, C_SPACE, SCREEN_CELLS);
+  dirty_all();
 }
 
 /* draw buffer to spaces, shadow to 0xff so the next flush repaints everything */
@@ -162,6 +214,7 @@ void clear_buffers(void) {
   memset(shadow_vram, 0xff, SCREEN_CELLS);
   screen_cleared = 1;
   screen_gen++;
+  dirty_all();
 }
 
 #ifndef PLAT_ASM_COMPOSITE
@@ -172,13 +225,43 @@ void composite_map(void) {
     if (map_layer[i] != C_SPACE) draw_buf[i] = map_layer[i];
 }
 
-/* composite_map at the start of a frame: only the status row is drawn yet,
- * so the playfield is a copy of the map (the idea: Milan Stava's ESP-01
- * port); the flush need not have cleared rows 0-23 (platform.h) */
+/* composite_map at the start of a frame, when only the status row is drawn
+ * (the idea: Milan Stava's ESP-01 port): the playfield is a copy of the map.
+ * draw_buf's rows 0-23 are the previous frame's picture (the flush keeps
+ * them, platform.h), which differs from the map only in the groups marked
+ * in .map of dirty: only those are copied (all of them with
+ * PLAT_FULL_FRAME, where this is composite_full). */
 void composite_frame(void) {
   uint16_t i;
+#ifdef PLAT_FULL_FRAME
   memcpy(draw_buf, map_layer, HUD_ROW * SCREEN_W);
+#else
+  uint8_t y, *d = draw_buf, *m = map_layer;
+  uint16_t bits;
+  for (y = 0; y < HUD_ROW; y++, d += SCREEN_W, m += SCREEN_W) {
+    uint8_t k;
+    bits = dirty[y].map;
+    if (!bits) continue;
+    dirty[y].map = 0;
+    dirty[y].scr |= bits;
+    for (k = 0; bits; k += 4, bits >>= 1)
+      if (bits & 1) { d[k] = m[k]; d[k + 1] = m[k + 1]; d[k + 2] = m[k + 2]; d[k + 3] = m[k + 3]; }
+  }
+#endif
   for (i = HUD_ROW * SCREEN_W; i < SCREEN_CELLS; i++)
     if (map_layer[i] != C_SPACE) draw_buf[i] = map_layer[i];
+#ifdef DIRTY_CHECK
+  assert(!memcmp(draw_buf, map_layer, HUD_ROW * SCREEN_W));   /* every change to either layer was marked */
+#endif
+}
+#endif
+
+#ifdef DIRTY_CHECK
+/* before a game flush: every cell that differs from the screen is in a group
+ * marked in .map or .scr (a flush that skips the others misses nothing) */
+void dirty_check_flush(void) {
+  uint16_t i;
+  for (i = 0; i < HUD_ROW * SCREEN_W; i++)
+    assert(draw_buf[i] == shadow_vram[i] || ((dirty[i / SCREEN_W].map | dirty[i / SCREEN_W].scr) >> (i % SCREEN_W / 4) & 1));
 }
 #endif

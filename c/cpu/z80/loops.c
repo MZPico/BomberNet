@@ -75,33 +75,38 @@ cm_7:
   __endasm;
 }
 
-/* composite_frame: composite_map at the start of a frame, when the flush has
- * emptied draw_buf and only the status row is drawn: the 960 playfield cells
- * are copied (16 T a byte instead of 38), the status row is merged (the idea:
- * Milan Stava's ESP-01 port) */
+/* composite_frame: composite_map at the start of a frame (core/video.c has
+ * the C): draw_buf's playfield is the previous picture, so only the groups
+ * of four cells marked in dirty[].map are copied from the map (their bits
+ * move to .scr); the status row is merged (the idea: Milan Stava's ESP-01
+ * port). A row without marks costs about 60 T-states. */
 void composite_frame(void) __naked {
   __asm
-    ld   hl,_map_layer
-    ld   de,_draw_buf
-    ld   bc,960
-cf_copy:
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    ldi
-    jp   pe,cf_copy         ; 960 = 60 x 16: BC reaches 0 at the end of a pass
+    ld   hl,_draw_buf       ; the distance from a map cell to its picture cell
+    ld   de,_map_layer
+    or   a
+    sbc  hl,de
+    ld   (cf_delta),hl
+    ld   hl,_dirty
+    ld   de,_map_layer      ; the first cell of the row in the map
+    ld   b,24
+cf_row:
+    ld   a,(hl)
+    inc  hl
+    or   (hl)
+    call nz,cf_grp          ; (HL = the high byte of the word)
+    inc  hl
+    inc  hl
+    inc  hl                 ; the next row (dirty_t: map, scr)
+    ld   a,e
+    add  a,40
+    ld   e,a
+    jr   nc,cf_nc
+    inc  d
+cf_nc:
+    djnz cf_row
+    ld   hl,_map_layer+960
+    ld   de,_draw_buf+960
     ld   b,40
 cf_hud:
     ld   a,(hl)
@@ -112,6 +117,230 @@ cf_0:
     inc  hl
     inc  de
     djnz cf_hud
+    ret
+
+cf_grp:                     ; HL = &dirty[row].map + 1, DE = the row in the map
+    push bc
+    push de
+    push hl
+    ld   b,(hl)
+    xor  a
+    ld   (hl),a
+    dec  hl
+    ld   c,(hl)
+    ld   (hl),a             ; BC = the bits, .map = 0
+    inc  hl
+    inc  hl                 ; .scr |= the bits
+    ld   a,(hl)
+    or   c
+    ld   (hl),a
+    inc  hl
+    ld   a,(hl)
+    or   b
+    ld   (hl),a
+    ld   a,b
+    ld   (cf_hi),a
+    ld   a,c
+    ex   de,hl              ; HL = the row in the map
+    push hl
+    call cf_byte            ; groups 0-7
+    pop  hl
+    ld   bc,32
+    add  hl,bc
+    ld   a,(cf_hi)
+    call cf_byte            ; groups 8-9
+    pop  hl
+    pop  de
+    pop  bc
+    ret
+cf_byte:                    ; A = bits, HL = the map cells of the first group
+    or   a
+    ret  z
+    ld   bc,4
+cf_bit:
+    srl  a                  ; carry: this group; zero: none after it
+    jr   c,cf_copy
+    add  hl,bc              ; (keeps the zero flag)
+    jr   nz,cf_bit
+    ret
+cf_copy:
+    push af
+    push hl
+    ld   de,(cf_delta)
+    add  hl,de
+    ex   de,hl
+    pop  hl
+    ldi
+    ldi
+    ldi
+    ldi                     ; HL on to the next group, BC = 0
+    ld   c,4
+    pop  af
+    jr   nz,cf_bit
+    ret
+cf_delta: defw 0
+cf_hi:   defb 0
+  __endasm;
+}
+
+#ifdef PLAT_ASM_MARK
+/* mark_tile, mark_blast, mark_rows (core/video.c has them in C): the bits
+ * of the groups into the .map word of each row. Arguments as sccz80 pushes
+ * them (ASM_ARGS): the last one next to the return address. */
+void mark_tile(uint8_t x, uint8_t y) ASM_ARGS __naked {
+  (void)x; (void)y;
+  __asm
+    ld   hl,2
+    add  hl,sp
+    ld   b,(hl)             ; y
+    inc  hl
+    inc  hl
+    ld   a,(hl)             ; x
+    call mk_tbits           ; DE = the groups of x, x+1
+    ld   a,b
+    ld   c,2
+    jr   mk_rows
+mk_tbits:                   ; A = x -> DE = grp_bit[x >> 2] | grp_bit[(x + 1) >> 2]
+    ld   c,a
+    rrca
+    and  0x7e
+    ld   e,a
+    ld   d,0
+    ld   hl,_grp_bit
+    add  hl,de
+    ld   e,(hl)
+    inc  hl
+    ld   d,(hl)
+    ld   a,c
+    and  3
+    cp   3
+    ret  nz                 ; x + 1 in the same group
+    ex   de,hl
+    ld   d,h
+    ld   e,l
+    add  hl,hl              ; and the next one
+    ld   a,l
+    or   e
+    ld   e,a
+    ld   a,h
+    or   d
+    ld   d,a
+    ret
+mk_rows:                    ; A = row, C = rows, DE = bits
+    add  a,a
+    add  a,a
+    ld   l,a
+    ld   h,0
+    push de
+    ld   de,_dirty
+    add  hl,de
+    pop  de
+    ld   b,c
+mk_row:
+    ld   a,(hl)
+    or   e
+    ld   (hl),a
+    inc  hl
+    ld   a,(hl)
+    or   d
+    ld   (hl),a
+    inc  hl
+    inc  hl
+    inc  hl
+    djnz mk_row
+    ret
+  __endasm;
+}
+
+void mark_blast(uint8_t x, uint8_t y) ASM_ARGS __naked {
+  (void)x; (void)y;
+  __asm
+    ld   hl,2
+    add  hl,sp
+    ld   b,(hl)             ; y
+    inc  hl
+    inc  hl
+    ld   a,(hl)             ; x
+    push af
+    sub  4
+    jr   nc,mb_x0
+    xor  a
+mb_x0:
+    rrca
+    and  0x7e
+    ld   e,a
+    ld   d,0
+    ld   hl,_grp_span
+    add  hl,de
+    ld   e,(hl)
+    inc  hl
+    ld   d,(hl)             ; DE = the groups of x-4 .. x+5
+    ld   a,b
+    ld   c,2
+    push bc
+    call mk_rows            ; rows y, y+1
+    pop  bc
+    pop  af
+    call mk_tbits           ; DE = the groups of x, x+1
+    ld   a,b
+    sub  4
+    jr   nc,mb_y0
+    xor  a
+mb_y0:
+    ld   l,a                ; the first row
+    ld   a,b
+    add  a,5
+    cp   24
+    jr   c,mb_y1
+    ld   a,23
+mb_y1:
+    sub  l
+    inc  a
+    ld   c,a                ; the rows
+    ld   a,l
+    jr   mk_rows
+  __endasm;
+}
+
+void mark_rows(uint8_t y, uint8_t n, uint16_t bits) ASM_ARGS __naked {
+  (void)y; (void)n; (void)bits;
+  __asm
+    ld   hl,2
+    add  hl,sp
+    ld   e,(hl)
+    inc  hl
+    ld   d,(hl)             ; bits
+    inc  hl
+    ld   c,(hl)             ; n
+    inc  hl
+    inc  hl
+    ld   a,(hl)             ; y
+    jr   mk_rows
+  __endasm;
+}
+#endif
+
+/* dirty_row, for the flushes of the platforms, from their assembly (cpu.h):
+ * HL = &dirty[row] -> DE = .map | .scr, .scr = 0, HL = the dirty_t of the
+ * next row. The groups a flush has to compare (core/game.h). */
+void dirty_row(void) __naked {
+  __asm
+    ld   e,(hl)
+    inc  hl
+    ld   d,(hl)
+    inc  hl
+    ld   a,(hl)
+    or   e
+    ld   e,a
+    xor  a
+    ld   (hl),a
+    inc  hl
+    ld   a,(hl)
+    or   d
+    ld   d,a
+    xor  a
+    ld   (hl),a
+    inc  hl
     ret
   __endasm;
 }

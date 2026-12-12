@@ -12,6 +12,7 @@
 #define NET_BINARY_INPUT 1      /* input lines as binary messages (the relay's bin=1): about 7 bytes, not 50 */
 #define PLAT_ASM_TEXT 1         /* print_string, hud_text, title_text* in cpu/z80/loops.c */
 #define PLAT_ASM_HOLD 1         /* input_hold in cpu/z80/loops.c */
+#define PLAT_ASM_MARK 1         /* mark_tile, mark_blast, mark_rows in cpu/z80/loops.c */
 #define NET_PLATFORM "amstrad-cpc"   /* the relay's statistics: &pf= (docs/net-protocol.md) */
 extern volatile uint8_t cpc_ticks;
 #define PLAT_CLOCK cpc_ticks    /* 300 a second (plat_cpc.c): the match's silence (core/netplay.c) */

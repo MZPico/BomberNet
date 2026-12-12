@@ -31,6 +31,7 @@ static void place_bomb(uint8_t owner) {
     b->timer = 0;
     b->owner = owner;
     p->state = P_STAND0;
+    mark_tile(p->x, p->y);
     return;
   }
 }
@@ -131,6 +132,7 @@ void draw_bombs(void) {
     uint8_t *m, code;
     if (b->state == BOMB_FREE) continue;
     m = map_at(b->x, b->y);
+    mark_tile(b->x, b->y);                    /* the map's tile and the picture's */
     if (b->state == BOMB_ERASE) { fill_2x2(m, C_SPACE); continue; }
     if (b->state >= BOMB_EXPLODE) {
       code = b->state * 2 + 0xd6;            /* 0xe0 .. 0xee centre */
@@ -138,6 +140,7 @@ void draw_bombs(void) {
       code += 2;
       fire_code = (code >= 0xf0) ? C_SPACE : code;
       blast_arms(b);
+      mark_blast(b->x, b->y);                 /* the arms' groups */
       continue;
     }
     /* ticking: frames 0x60,0x64,0x68,0x6c (+anim) in both layers */

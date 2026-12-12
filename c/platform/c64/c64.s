@@ -6,12 +6,144 @@
         .set SCREEN, 0xe800
         .set COLOUR, 0xd800
 
-; c64_flush_game: every cell of draw_buf that differs from shadow_vram goes
-; to the screen (c64_game_code) and the colour RAM (c64_game_colour). Rows
-; 0-23 in eight sections of 120 cells, absolute,x, not cleared (every game
-; frame begins with composite_frame, which overwrites them: core/platform.h);
-; the status line is cleared. An unchanged cell costs 11 cycles, a changed
-; one 29.
+; c64_flush_game: a changed cell of draw_buf goes to the screen
+; (c64_game_code) and the colour RAM (c64_game_colour). Rows 0-23: only the
+; groups of four cells marked in dirty[].scr (core/game.h; dirty_t: map,
+; scr), read and cleared, are compared with shadow_vram; draw_buf keeps them
+; (every game frame begins with composite_frame, which brings them up to
+; date: core/platform.h). A row without marks costs about 30 cycles, a
+; marked group about 75; after dirty_all (dirty_full bit 1) all 960 are
+; compared, 11 cycles a cell. The status line is compared and cleared.
+; (zero page: the C runtime's caller-saved registers __rc2..)
+        .set fc_d, __rc2
+        .set fc_s, __rc4
+        .set fc_v, __rc6
+        .set fc_c, __rc8
+        .set fc_off, __rc10
+        .set fc_bits, __rc12
+        .set fc_row, __rc14
+        .section .text.c64_flush_game,"ax",@progbits
+        .global c64_flush_game
+c64_flush_game:
+        lda dirty_full          ; everything marked (dirty_all): all of it
+        and #2
+        beq 1f
+        jmp c64_flush_all
+1:      lda #0
+        sta fc_off
+        sta fc_off+1
+        ldx #0                  ; 4 * row
+1:      lda dirty,x             ; .map | .scr
+        ora dirty+2,x
+        sta fc_bits
+        lda dirty+1,x
+        ora dirty+3,x
+        sta fc_bits+1
+        ora fc_bits
+        bne 9f
+        jmp 5f
+9:      lda #0
+        sta dirty+2,x
+        sta dirty+3,x
+        stx fc_row
+        clc
+        lda #<draw_buf
+        adc fc_off
+        sta fc_d
+        lda #>draw_buf
+        adc fc_off+1
+        sta fc_d+1
+        clc
+        lda #<shadow_vram
+        adc fc_off
+        sta fc_s
+        lda #>shadow_vram
+        adc fc_off+1
+        sta fc_s+1
+        clc
+        lda #<SCREEN
+        adc fc_off
+        sta fc_v
+        lda #>SCREEN
+        adc fc_off+1
+        sta fc_v+1
+        clc
+        lda #<COLOUR
+        adc fc_off
+        sta fc_c
+        lda #>COLOUR
+        adc fc_off+1
+        sta fc_c+1
+        ldy #0
+2:      lsr fc_bits+1
+        ror fc_bits
+        bcc 3f
+        lda (fc_d),y
+        cmp (fc_s),y
+        beq 7f
+        sta (fc_s),y
+        tax
+        lda c64_game_code,x
+        sta (fc_v),y
+        lda c64_game_colour,x
+        sta (fc_c),y
+7:      iny
+        lda (fc_d),y
+        cmp (fc_s),y
+        beq 7f
+        sta (fc_s),y
+        tax
+        lda c64_game_code,x
+        sta (fc_v),y
+        lda c64_game_colour,x
+        sta (fc_c),y
+7:      iny
+        lda (fc_d),y
+        cmp (fc_s),y
+        beq 7f
+        sta (fc_s),y
+        tax
+        lda c64_game_code,x
+        sta (fc_v),y
+        lda c64_game_colour,x
+        sta (fc_c),y
+7:      iny
+        lda (fc_d),y
+        cmp (fc_s),y
+        beq 7f
+        sta (fc_s),y
+        tax
+        lda c64_game_code,x
+        sta (fc_v),y
+        lda c64_game_colour,x
+        sta (fc_c),y
+7:      iny
+        jmp 4f
+3:      tya                     ; (carry clear)
+        adc #4
+        tay
+4:      lda fc_bits
+        ora fc_bits+1
+        beq 9f
+        jmp 2b
+9:      ldx fc_row
+5:      clc
+        lda fc_off
+        adc #40
+        sta fc_off
+        bcc 6f
+        inc fc_off+1
+6:      inx
+        inx
+        inx
+        inx
+        cpx #96
+        beq 8f
+        jmp 1b
+8:      jmp 30f
+
+; all 960 cells of rows 0-23, in eight sections of 120, absolute,x: an
+; unchanged cell costs 11 cycles; the .scr words cleared
         .macro  cells off
         lda draw_buf+\off,x
         cmp shadow_vram+\off,x
@@ -24,10 +156,19 @@
         sta COLOUR+\off,x
 1:
         .endm
-
-        .section .text.c64_flush_game,"ax",@progbits
-        .global c64_flush_game
-c64_flush_game:
+c64_flush_all:
+        lda dirty_full
+        and #1
+        sta dirty_full
+        lda #0
+        ldx #92
+2:      sta dirty+2,x
+        sta dirty+3,x
+        dex
+        dex
+        dex
+        dex
+        bpl 2b
         ldx #119
 2:      cells 0
         cells 120
@@ -38,9 +179,9 @@ c64_flush_game:
         cells 720
         cells 840
         dex
-        bmi 3f
+        bmi 30f
         jmp 2b
-3:      ldx #39                 ; the status line, cleared
+30:     ldx #39                 ; the status line, cleared
 4:      ldy draw_buf+960,x
         lda #0x20
         sta draw_buf+960,x
