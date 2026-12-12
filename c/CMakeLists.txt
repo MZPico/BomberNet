@@ -18,7 +18,7 @@ set(TOOLS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tools")
 set(CPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cpu/z80")       # every machine so far is a Z80
 
 if(PLATFORM STREQUAL "mz")
-    # Same toolchain and flags as MZPico-800-Manager (z88dk sccz80, Sharp MZ target).
+    # The Sharp MZ target and flags of MZPico-800-Manager (z88dk).
     set(TARGET_FLAGS +mz -lm -create-app -pragma-define:REGISTER_SP=0xd000)
     set(PLAT_SOURCES "${PLAT_DIR}/plat_mz.c" "${PLAT_DIR}/uc_mz.c" "${PLAT_DIR}/tables.c"
                      "${COMMON_DIR}/netdev_card.c" "${CPU_DIR}/loops.c")
