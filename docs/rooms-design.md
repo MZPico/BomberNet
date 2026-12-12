@@ -265,7 +265,7 @@ readies up. When the host starts:
 
 1. **Countdown.** The relay sends FLAGS (BREAK to the relay) to every lobby
    member and records which members are eligible: those present when the
-   host started, not AWAY. The 4 s count starts once every eligible member
+   host started. The 4 s count starts once every eligible member
    has acknowledged FLAGS, or after 2 s at most (a member whose window is
    full, or that does not answer, would otherwise miss its chance to sit
    out; one that has not acknowledged by then plays, or is lost as usual).
@@ -316,8 +316,8 @@ also catch a present player who is just waiting.
 
 **The roster.** At `start` the relay fixes the match's **roster**: each
 member that was eligible when the countdown began (present when the host
-started, not AWAY), is still present, and did not sit out, together with the
-slot it plays in. Members who joined during the countdown wait for the next
+started), is still present, did not sit out, and is not AWAY at its end (a
+key during the countdown clears AWAY), together with the slot it plays in. Members who joined during the countdown wait for the next
 match. The
 roster, not the slot numbers, decides everything in the match: who gets the
 input lines, whose lines count, who is gone, and whose END is awaited. A
