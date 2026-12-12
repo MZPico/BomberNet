@@ -6,7 +6,9 @@ Status: the design for #41 (#42-#47), with the owner's decisions folded in
 `relay/relay.py` runs it (`relay/test_rooms.py`). Step 3, the production relay's
 lasting rooms (without the list room, the aliases and the failed-join
 limit, which come with step 4), is in mz-catalog's `workers/site/net-rooms.js`,
-on staging.
+on staging. Step 5 is implemented: the game's lobby (`c/core/bomber.c`),
+tested by `tools/lobby_test.py` (networked machines on the PC) and the
+emulator harnesses; its builds stay in CI until step 6.
 
 ## Goals and non-goals
 

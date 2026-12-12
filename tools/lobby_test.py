@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
-forfeit, members, host, four, full, mismatch, idle, old_relay. Every match's
+forfeit, breakhold, members, host, four, full, mismatch, idle, old_relay. Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
@@ -333,6 +333,26 @@ def forfeit(port):
     compare((a, b), 'the next match')
 
 
+def breakhold(port):
+    """a BREAK held from the countdown into the match does not forfeit; a fresh one does"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+    a.tap(SPACE)
+    wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 10, 'B: the countdown')
+    b.brk(True)
+    wait(lambda: b.has('YOU SIT OUT THIS MATCH'), 5, 'B: sitting out')
+    b.brk(False); time.sleep(0.2); b.brk(True)              # in again, and BREAK held on into the match
+    wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 5, 'B: playing after all')
+    wait(lambda: not a.title() and not b.title(), 10, 'both in the match')
+    time.sleep(1.5)
+    assert not b.title() and b.get('abort') == '0', ('B left the match with the held BREAK', b.st)
+    b.brk(False); time.sleep(0.3); b.brk(True); time.sleep(0.5); b.brk(False)
+    wait(lambda: b.title() and b.has('MATCH RUNNING - YOU PLAY NEXT'), 10, 'B: a fresh BREAK forfeits')
+    a.brk(True); time.sleep(0.5); a.brk(False)
+    wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
+
+
 def members(port):
     """B leaves between matches, C joins, then B again: three play"""
     a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
@@ -437,7 +457,7 @@ def old_relay(port):
 
 
 SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay}
 
 

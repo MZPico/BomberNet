@@ -171,7 +171,8 @@ static void frame_common(void) {        /* a frame without keys: the previous pi
 }
 
 static void frame(void) {
-  if (plat_break()) net_abort = NET_ABORT_BREAK;   /* leaves the match, local or network */
+  if (!plat_break()) net_brk_ok = 1;               /* (a BREAK held from before the match does not count) */
+  else if (net_brk_ok) net_abort = NET_ABORT_BREAK;   /* leaves the match, local or network */
   present_frame();
 #ifdef PLAT_RUNAHEAD
   if (net_active && net_runahead_step()) return;  /* the agreed frames again, then the guessed ones (netplay.c) */
@@ -952,7 +953,7 @@ static void run_match(void) {
 static void run_game(void) {
   uint8_t reason, len;
   for (;;) {
-    net_abort = net_waiting = 0;      /* an aborted network match must not end this one */
+    net_abort = net_waiting = net_brk_ok = 0;   /* an aborted network match must not end this one */
     if (menu_net != NET_OFF && net_device == NETDEV_NET) {
       hash_period = 16;
       net_match_start();

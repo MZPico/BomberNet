@@ -141,10 +141,11 @@ try:
     if LIST:
         until(lambda: b.has('OPEN ROOMS') and b.has(CODE or code), 30, 'B: the list with A\'s room')
         print('B lists:', ' | '.join(r.strip() for r in b.rows() if r.strip()), flush=True)
-        for _ in range(6):
+        for _ in range(25):                                        # by its code, never by its place (a shared relay)
             r = b.rows(); hl = b.r8(S('_lobby_hl'))
-            if any(hl >> i & 1 and (CODE or code) in r[i] for i in range(8)): break
+            if any(hl >> i & 1 and r[i].startswith((CODE or code) + ' ') for i in range(1, 7)): break
             tap(b, 'DOWN')
+        else: sys.exit(f'B: {CODE or code} never highlighted in the list')
         tap(b, 'SPACE')
     until(lambda: b.has('MACHINE 1 STARTS') and a.has('SPACE START'), 30, 'B in A\'s room')
     print('B slot', b.r8(NS), 'A slot', a.r8(NS), '| B:', b.rows()[0].strip(), flush=True)

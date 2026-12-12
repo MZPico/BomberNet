@@ -266,6 +266,7 @@ extern uint8_t net_slot, net_slots, net_waiting;   /* net_slots: the room's (the
 extern uint8_t net_abort;         /* 0 none, else NETST_INROOM (the relay ended the match) / NETST_DESYNC /
                                      NETST_DROPPED / NET_ABORT_LOST / NET_ABORT_BREAK */
 #define NET_ABORT_BREAK 7          /* BREAK pressed: a forfeit */
+extern uint8_t net_brk_ok;        /* BREAK seen released since the match began: only then it counts */
 #define NET_ABORT_LOST  9          /* no frame for 10 s, or the device lost its link: CONNECTION LOST */
 extern char net_code[5];
 uint8_t input_read(uint8_t source);
