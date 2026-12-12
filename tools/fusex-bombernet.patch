@@ -1,0 +1,180 @@
+FuseX patches for BomberNet's scripted tests, against github.com/speccytools/fusex:
+the GDB server (accepting, the stop reply, TCP_NODELAY, a "tstates" command)
+and the emulated W5100 (TCP_NODELAY, FUSEX_W5100_TRACE). In the FuseX tree:
+git apply tools/fusex-bombernet.patch (docs/port-zx-spectrum.md).
+
+diff --git a/debugger/gdbserver.c b/debugger/gdbserver.c
+index 0b48913..bf3d05a 100644
+--- a/debugger/gdbserver.c
++++ b/debugger/gdbserver.c
+@@ -700,13 +700,14 @@ static int process_network(int socket)
+ 
+ static void* network_thread(void* arg)
+ {
+-    pthread_mutex_lock(&emulating_mutex);
++    /* Local patch (BomberNet tests): poll instead of waiting on the
++     * condition; on Linux the wake-up can be missed and the server then
++     * never accepts a connection. */
+     while (!gdbserver_emulating && !gdbserver_shutting_down &&
+            gdbserver_debugging_enabled)
+     {
+-        pthread_cond_wait(&emulating_cond, &emulating_mutex);
++        usleep(10000);
+     }
+-    pthread_mutex_unlock(&emulating_mutex);
+ 
+     while (gdbserver_debugging_enabled)
+     {
+@@ -745,6 +746,7 @@ static void* network_thread(void* arg)
+       
+         int optval = 1;
+         setsockopt (sock, SOL_SOCKET, SO_KEEPALIVE, (char *)&optval, sizeof(optval));
++        setsockopt (sock, IPPROTO_TCP, TCP_NODELAY, (char *)&optval, sizeof(optval));
+ #ifndef WIN32
+         int interval = 1;
+         setsockopt(sock, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(int));
+@@ -1311,12 +1313,13 @@ int gdbserver_activate()
+ 
+ int gdbserver_activate_with_reason(int trap_reason)
+ {
+-    if (gdbserver_client_socket != -1 && gdbserver_debugging_enabled)
+-        gdbserver_send_stop_reply(trap_reason);
+-
++    /* trapped before the stop reply goes out: a command that follows the
++       reply at once must find the machine trapped (else it is dropped) */
+     pthread_mutex_lock(&trap_process_mutex);
+     gdbserver_last_trap_reason = trap_reason;
+     gdbserver_trapped = 1;
++    if (gdbserver_client_socket != -1 && gdbserver_debugging_enabled)
++        gdbserver_send_stop_reply(trap_reason);
+     pthread_cond_signal(&trapped_cond);
+   
+     uint8_t halt = 0;
+@@ -1331,7 +1334,8 @@ int gdbserver_activate_with_reason(int trap_reason)
+             break;
+         }
+ 
+-        pthread_cond_wait(&trapped_cond, &trap_process_mutex);
++        if (scheduled_action == NULL)
++            pthread_cond_wait(&trapped_cond, &trap_process_mutex);
+ 
+         if (gdbserver_shutting_down)
+         {
+diff --git a/debugger/gdbserver_remote_commands.c b/debugger/gdbserver_remote_commands.c
+index 293d781..3544941 100644
+--- a/debugger/gdbserver_remote_commands.c
++++ b/debugger/gdbserver_remote_commands.c
+@@ -40,6 +40,16 @@ static uint8_t remote_command_help( const char *args GCC_UNUSED )
+     return 0;
+ }
+ 
++extern libspectrum_dword frames_since_reset;
++extern libspectrum_dword tstates;
++static uint8_t remote_command_tstates( const char *args GCC_UNUSED )
++{
++    char b[64];
++    snprintf(b, sizeof(b), "%lu %lu\n", (unsigned long)frames_since_reset, (unsigned long)tstates);
++    gdbserver_send_remote_console_output(b);
++    return 0;
++}
++
+ static uint8_t remote_command_reset( const char *args GCC_UNUSED )
+ {
+     return gdbserver_reset_via_remote_command();
+@@ -271,6 +281,7 @@ static uint8_t remote_command_xfs_debug( const char *args )
+ const struct remote_command_entry_t remote_commands[] = {
+     { "help", remote_command_help },
+     { "reset", remote_command_reset },
++    { "tstates", remote_command_tstates },
+     { "dump", remote_command_dump },
+     { "spectranet-info", remote_command_spectranet_info },
+ #ifdef BUILD_SPECTRANET
+diff --git a/spectrum.c b/spectrum.c
+index c8cc4fb..4b7356e 100644
+--- a/spectrum.c
++++ b/spectrum.c
+@@ -73,7 +73,7 @@ static const char * const debugger_type_string = "spectrum";
+ static const char * const frame_count_name = "frames";
+ 
+ /* Count of frames since last reset */
+-static libspectrum_dword frames_since_reset;
++libspectrum_dword frames_since_reset;
+ 
+ static void
+ spectrum_reset( int hard_reset )
+diff --git a/peripherals/nic/w5100_socket.c b/peripherals/nic/w5100_socket.c
+index ff98129..3d56045 100644
+--- a/peripherals/nic/w5100_socket.c
++++ b/peripherals/nic/w5100_socket.c
+@@ -37,6 +37,7 @@
+ #else
+ #include <arpa/inet.h>
+ #include <netinet/in.h>
++#include <netinet/tcp.h>
+ #include <sys/socket.h>
+ #endif
+ 
+@@ -50,6 +51,20 @@
+ 
+ static int g_active_ssh_socket = -1;
+ 
++/* Local patch (BomberNet tests): FUSEX_W5100_TRACE=1 prints when data comes
++ * in from the host socket and when the Spectrum takes it (RECV command). */
++#include <sys/time.h>
++static int w5100_trace = -1;
++static void
++w5100_trace_event( const char *what, int id, int n, int rsr )
++{
++  struct timeval tv;
++  if( w5100_trace < 0 ) w5100_trace = getenv( "FUSEX_W5100_TRACE" ) != NULL;
++  if( !w5100_trace ) return;
++  gettimeofday( &tv, NULL );
++  fprintf( stderr, "W5100TRACE %ld.%06ld %s s%d n=%d rsr=%d\n", (long)tv.tv_sec, (long)tv.tv_usec, what, id, n, rsr );
++}
++
+ static void w5100_socket_acquire_lock( nic_w5100_socket_t *socket );
+ static void w5100_socket_release_lock( nic_w5100_socket_t *socket );
+ 
+@@ -259,6 +274,14 @@ w5100_socket_open( nic_w5100_socket_t *socket_obj )
+     }
+ #endif
+ 
++    /* Local patch (BomberNet tests): a real W5100 transmits on SEND at once;
++     * the host socket's Nagle algorithm would hold small writes back until
++     * the previous one is acknowledged. FUSEX_TCP_NODELAY=0 keeps Nagle. */
++    if( tcp && !( getenv( "FUSEX_TCP_NODELAY" ) && getenv( "FUSEX_TCP_NODELAY" )[0] == '0' ) ) {
++      int nodelay = 1;
++      setsockopt( socket_obj->fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof(nodelay) );
++    }
++
+     socket_obj->state = final_state;
+ 
+     nic_w5100_debug( "w5100: opened %s fd %d for socket %d\n", description, socket_obj->fd, socket_obj->id );
+@@ -505,6 +528,7 @@ w5100_socket_recv( nic_w5100_t *self, nic_w5100_socket_t *socket )
+ {
+   if( socket->state == W5100_SOCKET_STATE_UDP ||
+     socket->state == W5100_SOCKET_STATE_ESTABLISHED ) {
++    w5100_trace_event( "recv-cmd", socket->id, socket->rx_rd - socket->old_rx_rd, socket->rx_rsr );
+     socket->rx_rsr -= socket->rx_rd - socket->old_rx_rd;
+     socket->old_rx_rd = socket->rx_rd;
+     if( socket->rx_rsr != 0 )
+@@ -623,6 +647,11 @@ nic_w5100_socket_read( nic_w5100_t *self, libspectrum_word reg )
+       break;
+   }
+ 
++  if( socket_reg == W5100_SOCKET_IR || ( socket->rx_rsr && ( socket_reg == W5100_SOCKET_RX_RSR0 ||
++                                                              socket_reg == W5100_SOCKET_SR ) ) )
++    w5100_trace_event( socket_reg == W5100_SOCKET_IR ? "rd-IR" : socket_reg == W5100_SOCKET_SR ? "rd-SR" : "rd-RSR",
++                       socket->id, b, socket->rx_rsr );
++
+   w5100_socket_release_lock( socket );
+ 
+   return b;
+@@ -833,6 +862,7 @@ w5100_socket_process_read( nic_w5100_t *self, nic_w5100_socket_t *socket )
+ 
+     socket->rx_rsr += bytes_read;
+     socket->ir |= 1 << 2;
++    if( !udp ) w5100_trace_event( "host-read", socket->id, (int)bytes_read, socket->rx_rsr );
+ 
+     if( offset + bytes_read <= 0x800 ) {
+       memcpy( dest, buffer, bytes_read );

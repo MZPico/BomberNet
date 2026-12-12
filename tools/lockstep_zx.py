@@ -114,7 +114,7 @@ if os.environ.get('QUIET'):
     gp(a, S('_plat_tone'), b'\xc9'); gp(b, SB('_plat_tone'), b'\xc9')   # plat_tone returns at once
 HP = 16
 seen = {'A': {}, 'B': {}}
-work, netw = [], []                                # A: frame work (flush .. next frame sync), network (input_poll)
+work, netw = [], []                                # A: flush and colours (flush .. frame sync), network (input_poll)
 IP, UB = S('_input_poll'), S('_update_bombs')
 for x in (SYNC, IP, UB): a.set_breakpoint(x)
 PROF = {S(n): n for n in os.environ.get('PROF', '').split(',') if n}
@@ -162,7 +162,7 @@ aborts = (g8(a, NAB), g8(b, NAB_B))
 if len(work) > 20:
     w, nw = sorted(work[10:]), sorted(netw[10:])
     pc = lambda v, q: v[min(len(v) - 1, int(len(v) * q))]
-    print(f'A: frame work (flush .. next frame sync, at 3.5 MHz) median {pc(w, .5):.1f} ms, 90th {pc(w, .9):.1f}, max {w[-1]:.1f}; '
+    print(f'A: flush and colours (flush .. frame sync, not the frame\'s whole work: tools/zx_frametime.py), median {pc(w, .5):.1f} ms, 90th {pc(w, .9):.1f}, max {w[-1]:.1f}; '
           f'over 60 ms {sum(x > 60 for x in w)} of {len(w)} ({sum(x > 60 for x in w) / len(w) * 100:.0f} %); '
           f'network (input_poll) median {pc(nw, .5):.1f} ms, 90th {pc(nw, .9):.1f}')
     if PROF:

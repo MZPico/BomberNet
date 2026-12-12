@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Summarise the CSVs of tools/zx_frametime.py.
+
+  tools/zx_frametime_report.py build/ft/fusex_dm4_zx.csv [build/ft/zxemu_dm4_zx.csv ...]
+Times in ms (48K: 3.5 MHz, 128K: 3.5469 MHz; a 128K file has 'zx128' in its name).
+  work    sync return .. next sync entry (everything the frame does)
+  period  sync return .. next sync return (60 ms when on time)
+  late    the game's own test: 3 or more TV frames gone at the sync's entry
+"""
+import sys, csv
+
+def pct(v, q):
+    v = sorted(v); return v[min(len(v) - 1, int(len(v) * q))]
+
+def load(path):
+    rows = [{k: (int(v) if v != '' else None) for k, v in r.items()} for r in csv.DictReader(open(path))]
+    mhz = 3500.0 if 'pent' in path else 3546.9 if 'zx128' in path else 3500.0
+    tv = (71680 if 'pent' in path else 70908 if 'zx128' in path else 69888) / mhz
+    fr = []
+    for a, b in zip(rows, rows[1:]):
+        if a['sync'] is None or a['sync_ret'] is None or b['sync'] is None: continue
+        d = {'k': a['k'], 'game': a['logic_ret'] is not None}
+        d['flush'] = (a['flush_ret'] - a['flush']) / mhz
+        d['colours'] = (a['sync'] - a['flush_ret']) / mhz
+        d['wait'] = (a['sync_ret'] - a['sync']) / mhz
+        if d['game']:
+            d['begin'] = (a['begin_ret'] - a['sync_ret']) / mhz
+            d['input'] = (a['input_ret'] - a['begin_ret']) / mhz
+            d['logic'] = (a['logic_ret'] - a['input_ret']) / mhz
+            d['rest'] = (b['flush'] - a['logic_ret']) / mhz
+        d['work'] = (b['sync'] - a['sync_ret']) / mhz        # this frame's logic + the next picture's flush
+        d['period'] = (b['sync_ret'] - a['sync_ret']) / mhz
+        d['late'] = ((b['f_in'] - a['f_out']) & 0xff) >= 3
+        d['lost'] = max(0, ((b['f_in'] - a['f_out']) & 0xff) - 3)
+        d['flushwork'] = (b['flush_ret'] - b['flush'] + b['sync'] - b['flush_ret']) / mhz
+        fr.append(d)
+    total = sum(d['period'] for d in fr)
+    return fr, total, tv
+
+def show(path):
+    fr, total, tv = load(path)
+    g = [d for d in fr if d['game']]
+    late = [d for d in fr if d['late']]
+    over = sum(max(0, d['period'] - 3 * tv) for d in fr)
+    mins = total / 60000
+    w = [d['work'] for d in fr]
+    print(f"{path}: {len(fr)} frames ({len(g)} with logic), {total / 1000:.1f} s of play")
+    print(f"  work ms: median {pct(w, .5):.1f}  90% {pct(w, .9):.1f}  99% {pct(w, .99):.1f}  max {max(w):.1f}")
+    print(f"  late (>=3 TV frames at the sync): {len(late)} = {len(late) / mins:.0f}/min ({len(late) / len(fr) * 100:.1f} %); "
+          f"TV frames lost (game's count) {sum(d['lost'] for d in fr)}; time over 60 ms {over:.0f} ms = {over / total * 100:.1f} % slower")
+    hist = [0] * 8
+    for x in w: hist[min(7, int(x // 10))] += 1
+    print('  work histogram (10 ms bins, last 70+): ' + ' '.join(str(h) for h in hist))
+    parts = ['flush', 'colours', 'begin', 'input', 'logic', 'rest']
+    print('  game frames, mean ms: ' + '  '.join(f"{p} {sum(d[p] for d in g) / len(g):.1f}" for p in parts)
+          + f"   | median: " + '  '.join(f"{p} {pct([d[p] for d in g], .5):.1f}" for p in parts))
+    lg = [d for d in g if d['late']]
+    if lg:
+        print('  late game frames, mean ms: ' + '  '.join(f"{p} {sum(d[p] for d in lg) / len(lg):.1f}" for p in parts))
+    fw = [d['flushwork'] for d in fr]
+    print(f"  flush+colours only (what lockstep_zx.py calls work): median {pct(fw, .5):.1f} 90% {pct(fw, .9):.1f} max {max(fw):.1f}")
+    return fr
+
+res = {p: show(p) for p in sys.argv[1:]}
+if len(sys.argv) == 3:                                   # two runs of one recording: frame by frame
+    a, b = (res[p] for p in sys.argv[1:])
+    n = min(len(a), len(b))
+    r = sorted(a[i]['work'] / b[i]['work'] for i in range(n) if a[i]['k'] == b[i]['k'])
+    rf = sorted(a[i]['flush'] / b[i]['flush'] for i in range(n))
+    print(f"ratio {sys.argv[1]} / {sys.argv[2]}: work median {pct(r, .5):.2f} (10% {pct(r, .1):.2f}, 90% {pct(r, .9):.2f}); "
+          f"flush median {pct(rf, .5):.2f}")

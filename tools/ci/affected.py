@@ -41,7 +41,7 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^emu\.py$', {'mz', 'cross'}),
     (r'^vice\.py$', {'c64', 'cross'}),
     (r'^make_st_disk\.py$', {'st', 'pc'}),         # the PC's disk image too (build_pc.py --img)
-    (r'^(lockstep_zx|replay_zx|next_|zx128_|make_zx|fusex)|^ci/zesarux', {'zx'}),
+    (r'^(lockstep_zx|replay_zx|next_|zx128_|zx_|make_zx|fusex)|^ci/zesarux', {'zx'}),
     (r'^(cpcemu|lockstep_cpc|replay_cpc|make_cpc)', {'cpc'}),
     (r'^(replay\.py|lockstep_test\.py)$|^ci/emucfg_net/', {'mz'}),
     (r'^(c64|make_c64|build_c64)', {'c64'}),
