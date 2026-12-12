@@ -28,8 +28,11 @@ Docker image through `tools/ci/z88dk`) and CMake; `-DPLATFORM` selects the
 machine (default `mz`). The C compiler is zsdcc (`-DZ80_COMPILER=sdcc`, the
 default since 0.4.0: about 6 KB less code than sccz80 and faster C);
 `-DZ80_COMPILER=sccz80` builds as before. A function whose arguments are read
-in assembly is declared `ASM_ARGS` (`c/cpu/z80/cpu.h`): the arguments as
-sccz80 pushes them, which zsdcc does for `__smallc`; assembly that uses IX
+in assembly is declared `ASM_ARGS` (`c/cpu/z80/cpu.h`; the bank 6 entries of
+the 128K `TCP_ARGS`) on the prototype AND every definition: the arguments as
+sccz80 pushes them, which zsdcc does for `__smallc` (it drops `__smallc`
+without a warning when only the prototype has it; `tools/lint_core.py`
+checks); assembly that uses IX
 saves it (zsdcc's frame pointer), and zsdcc leaves IY alone.
 
 ```

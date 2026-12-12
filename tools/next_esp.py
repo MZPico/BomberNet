@@ -4,7 +4,7 @@ Next's Wi-Fi module for an emulator whose Next UART is bridged to a host
 character device (ZEsarUX's --uartbridge, patched in by tools/ci/
 zesarux-uartbridge.patch).
 
-  tools/next_esp.py LINK [--log file] [--relay host:port] [--trace]
+  tools/next_esp.py LINK [--log file] [--relay host:port [--expect host:port]] [--trace]
 
 LINK becomes a symlink to the pty's slave side. The firmware is what
 tools/zxemu.py's Esp01 answers, in real time: AT, ATE0 (echo until then),
@@ -24,6 +24,10 @@ if '--relay' in sys.argv:
     h, _, p = sys.argv[sys.argv.index('--relay') + 1].rpartition(':')
     relay = (h, int(p))
 TRACE = '--trace' in sys.argv
+EXPECT = ('api.mzpico.com', 80)        # with --relay: what CIPSTART must name (--expect host:port)
+if '--expect' in sys.argv:
+    h, _, p = sys.argv[sys.argv.index('--expect') + 1].rpartition(':')
+    EXPECT = (h, int(p))
 RATE = 11520.0                            # bytes a second at 115200 Bd, 8N1
 GUARD = 0.020
 
@@ -72,6 +76,8 @@ def command(c):
     elif c.startswith('AT+CIPSTART="TCP","'):
         m = re.match(r'AT\+CIPSTART="TCP","([^"]+)",(\d+)$', c)
         if not m: say('\r\nERROR\r\n'); return       # malformed: refused, as the firmware does, relay or not
+        if relay and (m.group(1), int(m.group(2))) != EXPECT:   # sent to --relay, but it must name the game's relay
+            log(f'CIPSTART names {m.group(1)}:{m.group(2)}, not {EXPECT[0]}:{EXPECT[1]}'); say('\r\nERROR\r\n'); return
         try:
             s = socket.create_connection(relay if relay else (m.group(1), int(m.group(2))), timeout=10)
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)

@@ -152,7 +152,7 @@ static uint8_t parse_ip(const char *s, uint8_t *ip) {
   return *s == 0;
 }
 
-uint8_t tcp_open(const char *host, uint16_t port) {
+uint8_t tcp_open(const char *host, uint16_t port) TCP_ARGS {
   uint8_t ip[4], i, st;
   static const uint8_t sockparm[3] = {0, 0, 6};                /* domain, type, TCP */
   tcp_close();
@@ -178,7 +178,7 @@ uint8_t tcp_open(const char *host, uint16_t port) {
   return 0;
 }
 
-uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
+uint8_t tcp_send(const uint8_t *buf, uint16_t n) TCP_ARGS {
   uint16_t k;
   if (sock == 0xff) return 0xfd;
   while (n) {
@@ -191,7 +191,7 @@ uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
   return 0;
 }
 
-int16_t tcp_recv(uint8_t *buf, uint16_t max) {
+int16_t tcp_recv(uint8_t *buf, uint16_t max) TCP_ARGS {
   uint16_t n;
   if (sock == 0xff) return -1;
   entry(sock);

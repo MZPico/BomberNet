@@ -22,7 +22,7 @@ the ZXi ID register, the UART and an ESP8266 AT firmware behind it, enough
 for the build/zx128 driver (platform/zx/tcp_esp01*.c), which runs unchanged.
 With esp01='next' it is a ZX Spectrum Next in 128K mode with its ESP (class
 NextEsp): the Next's registers, its UART and the same firmware."""
-import os, re, select, socket, struct, time, zlib
+import os, re, select, socket, struct, sys, time, zlib
 import zx
 from zx._device import KeyStroke
 from zx._keyboard import KEYS, Keyboard
@@ -59,6 +59,7 @@ class Esp01:
     BYTE_T = 3500000 * 10 // 115200
     GUARD_T = 70000                                # 20 ms
     FIFO = 2048                                    # the receive FIFO
+    EXPECT = ('api.mzpico.com', 80)                # what CIPSTART must name (the game's relay, netdev_soft.c)
 
     def __init__(self, z, relay):
         self.z, self.relay = z, relay
@@ -154,6 +155,11 @@ class Esp01:
             else: self.say('\r\nERROR\r\n')
         elif c.startswith('AT+CIPSTART="TCP","'):
             m = re.match(r'AT\+CIPSTART="TCP","([^"]+)",(\d+)$', c)
+            if self.relay and (not m or (m.group(1), int(m.group(2))) != self.EXPECT):
+                # sent to the local relay whatever it names, but it must name the game's relay: a
+                # command built from swapped arguments (the host's pointer as the port) fails here
+                self.bad = c; print(f'ESP: CIPSTART names {c!r}, not {self.EXPECT}', file=sys.stderr, flush=True)
+                self.say('\r\nERROR\r\n'); return
             try:
                 s = socket.create_connection(self.relay if self.relay else (m.group(1), int(m.group(2))), timeout=10)
                 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)

@@ -161,7 +161,7 @@ uint8_t tcp_present(void) {
   return ready() && (uint8_t)bank_call(BANK6_TCP_PRESENT, 0, 0);
 }
 
-uint8_t tcp_open(const char *host, uint16_t port) {
+uint8_t tcp_open(const char *host, uint16_t port) TCP_ARGS {
   if (!ready()) return 0xfd;
   strcpy((char *)b6_stage, host);                  /* the relay's name: short */
   return (uint8_t)bank_call(BANK6_TCP_OPEN, (uint16_t)b6_stage, port);
@@ -169,7 +169,7 @@ uint8_t tcp_open(const char *host, uint16_t port) {
 
 static uint16_t k;                               /* static: smaller code with sccz80 */
 static uint8_t r;
-uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
+uint8_t tcp_send(const uint8_t *buf, uint16_t n) TCP_ARGS {
   if (!ready()) return 0xfd;
   for (; n; buf += k, n -= k) {
     k = n > STAGE_SIZE ? STAGE_SIZE : n;
@@ -179,7 +179,7 @@ uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
   return 0;
 }
 
-int16_t tcp_recv(uint8_t *buf, uint16_t max) {
+int16_t tcp_recv(uint8_t *buf, uint16_t max) TCP_ARGS {
   if (!ready()) return -1;
   k = (uint16_t)bank_call(BANK6_TCP_RECV, (uint16_t)b6_stage, max > STAGE_SIZE ? STAGE_SIZE : max);
   if ((int16_t)k > 0) memcpy(buf, b6_stage, k);

@@ -41,7 +41,7 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
   else mz_set_attr(x, y, player_attrs[player]);
 }
 
-void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
+void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_ARGS {
   (void)blank;
   for (; n; n--, x++) mz_set_attr(x, HUD_ROW, player_attrs[player]);
 }

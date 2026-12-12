@@ -195,7 +195,7 @@ static void tones_due(void) {
     }
 }
 
-void plat_tone(uint16_t ratio, uint8_t len) {
+void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS {
   static uint16_t period;
   static uint8_t ch, wait;
   period = (ratio >> 4) - (ratio >> 7) + (ratio >> 9);
@@ -441,7 +441,7 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
  * leaves an unchanged cell alone, and the frame has no time to spare. */
 static uint16_t hud_gen = 0x100;                  /* never a screen_gen at first */
 static uint8_t hud_seen[2 * MAX_PLAYERS];
-void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
+void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_ARGS {
   uint8_t k, code, *seen = hud_seen + 2 * player;
   (void)blank;
   if (hud_gen != screen_gen) { memset(hud_seen, 0xff, sizeof(hud_seen)); hud_gen = screen_gen; }
