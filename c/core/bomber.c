@@ -24,10 +24,20 @@ static void load_stage_params(void) {
   if (game_mode == GAME_DM) enemies_left = 0;   /* arena: no monsters */
 }
 
-/* ---- HUD (row 24) ---- */
+/* ---- HUD (row 24) ----
+ * Drawn into hud_line, and only when something it shows changed (it cost 2
+ * ms a frame on the Spectrum); every frame copies the line into the status
+ * row, which the flush clears (platform.h). PLAT_FULL_FRAME: drawn into the
+ * row every frame. */
+#ifdef PLAT_FULL_FRAME
+#define hud_line (draw_buf + HUD_ROW * SCREEN_W)   /* drawn every frame, into the row (core/game.h) */
+#else
+static uint8_t hud_line[SCREEN_W];
+#endif
+
 /* 3-4 players: "n ddddd<man>c " per player (10 chars), time only with 3 */
 static void draw_hud_compact(void) {
-  uint8_t *p = draw_at(0, HUD_ROW);
+  uint8_t *p = hud_line;
   uint8_t i;
   for (i = 0; i < player_count; i++) {
     player_t *pl = &players[i];
@@ -47,7 +57,7 @@ static void draw_hud_compact(void) {
 
 /* multiplayer HUD: "P1 000000 <man>3  P2 000000 <man>3  T0970 <enemy>1 S01" */
 static void draw_hud_multi(void) {
-  uint8_t *p = draw_at(0, HUD_ROW);
+  uint8_t *p = hud_line;
   uint8_t i;
   if (player_count > 2) { draw_hud_compact(); return; }
   for (i = 0; i < player_count; i++) {
@@ -66,7 +76,7 @@ static void draw_hud_multi(void) {
 }
 
 static void draw_hud(void) {
-  uint8_t *p = draw_at(0, HUD_ROW);
+  uint8_t *p = hud_line;
   uint16_t score = players[0].score;
   if (player_count > 1) { draw_hud_multi(); return; }
   print_string(p, str_hud_score);
@@ -80,11 +90,39 @@ static void draw_hud(void) {
 }
 
 static void draw_hud_icons(void) {
-  uint8_t *p = draw_at(25, HUD_ROW);
+  uint8_t *p = hud_line + 25;
   if (player_count > 1) return;
   p[0] = C_LIVES_ICON; p[1] = C_COLON; p[2] = players[0].lives;
   p[4] = C_ENEMY_ICON; p[5] = C_COLON; p[6] = enemies_left;   /* columns 29-31: a blank before STG */
 }
+
+#ifdef PLAT_FULL_FRAME
+static void hud_update(void) {
+  draw_hud();
+  draw_hud_icons();
+}
+#else
+/* what the status line shows: drawn again when a value changed */
+static struct {
+  uint16_t time, score[MAX_PLAYERS];
+  uint8_t count, mode, stage, enemies, lives[MAX_PLAYERS], wins[MAX_PLAYERS];
+} hud_now, hud_shown;                        /* (hud_shown zeros at first: never a real line, count >= 1) */
+static void hud_update(void) {
+  hud_now.time = time_left;
+  hud_now.score[0] = players[0].score; hud_now.score[1] = players[1].score;
+  hud_now.score[2] = players[2].score; hud_now.score[3] = players[3].score;
+  hud_now.count = player_count; hud_now.mode = game_mode; hud_now.stage = stage; hud_now.enemies = enemies_left;
+  hud_now.lives[0] = players[0].lives; hud_now.lives[1] = players[1].lives;
+  hud_now.lives[2] = players[2].lives; hud_now.lives[3] = players[3].lives;
+  hud_now.wins[0] = players[0].wins; hud_now.wins[1] = players[1].wins;
+  hud_now.wins[2] = players[2].wins; hud_now.wins[3] = players[3].wins;
+  if (!memcmp(&hud_now, &hud_shown, sizeof hud_now)) return;
+  hud_shown = hud_now;
+  memset(hud_line, C_SPACE, SCREEN_W);
+  draw_hud();
+  draw_hud_icons();
+}
+#endif
 
 /* after the flush: each player's lives icon and count in the player's colour,
  * like the player's number (the idea: Milan Stava's ESP-01 Spectrum port) */
@@ -115,8 +153,10 @@ static void time_tick(void) {
 /* ---- frames ---- */
 void sim_frame_begin(void) {
   tick_timers();
-  draw_hud();
-  draw_hud_icons();
+  hud_update();
+#ifndef PLAT_FULL_FRAME
+  memcpy(draw_at(0, HUD_ROW), hud_line, SCREEN_W);
+#endif
   composite_frame();
 }
 
@@ -736,6 +776,7 @@ static void stage_start(void) {
   generate_map();
   players_stage_reset();
   composite_map();
+  dirty_settle();                     /* (the composite of the first frame has nothing to do) */
   bonus_present = exit_present = 0;   /* hidden until their brick burns (original 1268h) */
   if (game_mode == GAME_DM) {         /* no items in the arena */
     bonus_revealed = exit_revealed = 1;
@@ -829,6 +870,7 @@ static uint8_t round_winner(void) {
 
 static void draw_box(void) {
   uint8_t r, c;
+  mark_rows(BOX_Y, BOX_H, (1 << ((BOX_X + BOX_W + 3) / 4)) - (1 << (BOX_X / 4)));   /* its groups, the text's too */
   for (r = 0; r < BOX_H; r++) {
     uint8_t *p = draw_at(BOX_X, BOX_Y + r);
     uint8_t edge = (r == 0 || r == BOX_H - 1);

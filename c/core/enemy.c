@@ -132,6 +132,7 @@ void draw_enemies(void) {
     uint8_t code;
     if (e->state == ENEMY_FREE) continue;
     p = draw_at(e->x, e->y);
+    mark_tile(e->x, e->y);
     if (e->state == ENEMY_ALIVE) {
       code = C_ENEMY_BASE + e->type * 4 + enemy_anim;
       put_enemy_char(e, p, code);

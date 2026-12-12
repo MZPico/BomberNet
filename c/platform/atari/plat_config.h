@@ -5,6 +5,7 @@
 #define PLAT_JOY_TYPES 2
 #define JOY_ATARI 1             /* the two joystick ports */
 #define PLAT_ASM_COMPOSITE 1    /* cpu/6502/loops.s */
+#define PLAT_FULL_FRAME 1       /* the whole picture every frame: no room for the marks (core/game.h), and time to spare */
 #define NET_BINARY_INPUT 1      /* input lines as binary messages (the relay's bin=1): ~7 bytes on FujiNet's bus, not ~50 */
 #define NET_PLATFORM "atari-xl"   /* the relay's statistics: &pf= (docs/net-protocol.md) */
 #define PLAT_CLOCK (*(volatile uint8_t *)0x14)   /* RTCLOK, +1 every vertical blank: the match's silence (core/netplay.c) */

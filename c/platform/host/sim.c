@@ -41,6 +41,7 @@ static uint8_t scn_keys(void) {
     unsigned r;
     players[1].x = 5; players[1].y = 1;
     for (r = 1; r < 12; r++) memset(map_layer + r * SCREEN_W + 1, C_SPACE, 4);
+    dirty_all();                                          /* (the map changed behind the game's back) */
     return KEY_SPACE;
   }
   if (frames > 12 && frames < 40) return KEY_DOWN;
@@ -134,10 +135,16 @@ void flush_screen(void) {
   unsigned i;
   frames++;
   if (!title_mode && (rec_out || rec_in)) record_replay_step();
+  /* a title frame draws everything anew: all of draw_buf compared and
+   * cleared; a game frame keeps the playfield in draw_buf (platform.h), and
+   * only the groups marked in dirty[] can differ from the screen (checked
+   * first); the status row is compared and cleared */
+  if (!title_mode) dirty_check_flush();
   for (i = 0; i < SCREEN_CELLS; i++) {
     uint8_t a = draw_buf[i];
     const uint8_t *t;
-    draw_buf[i] = C_SPACE;
+    if (title_mode || i >= HUD_ROW * SCREEN_W) draw_buf[i] = C_SPACE;
+    else if (i % 4 == 0 && !((dirty[i / SCREEN_W].map | dirty[i / SCREEN_W].scr) >> (i % SCREEN_W / 4) & 1)) { i += 3; continue; }
     if (a == shadow_vram[i]) continue;
     t = (title_mode ? title_table : game_table) + a * 2;
     shadow_vram[i] = a;
@@ -145,6 +152,7 @@ void flush_screen(void) {
     vattr[i] = t[1];
     vram_writes++;
   }
+  if (!title_mode) for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0;
   if (stage > max_stage) max_stage = stage;
   if (players[0].lives < last_lives) deaths++;
   if (exit_touched && !title_mode) exits++;

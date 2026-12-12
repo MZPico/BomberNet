@@ -4,11 +4,14 @@
  *
  * Screen contract: the core draws logical codes into draw_buf, 40 x 25 cells.
  * Rows 0..23 are the field (row 23 is the bottom wall), row 24 is the status
- * line. flush_screen() shows draw_buf and clears it (in a game, title_mode 0,
- * clearing the status line is enough: every game frame starts with
- * composite_frame, which overwrites rows 0-23); a machine with 24 text
- * rows (PLAT_ROWS 24) shows row 24 on top of row 23, the wall, without
- * touching draw_buf, because the logic reads the wall cells there. */
+ * line. flush_screen() shows draw_buf. In a title frame (title_mode 1) it
+ * clears all of it; in a game frame only the status line, never rows 0-23:
+ * they are the picture the next frame's composite_frame brings up to date,
+ * group by group (game.h, dirty), and only the groups marked in dirty[]
+ * (.map | .scr) can differ from the screen, so a flush may compare only
+ * those (clearing .scr) or everything. A machine with 24 text rows
+ * (PLAT_ROWS 24) shows row 24 on top of row 23, the wall, without touching
+ * draw_buf, because the logic reads the wall cells there. */
 #ifndef PLATFORM_H
 #define PLATFORM_H
 #include <stdint.h>
@@ -52,7 +55,7 @@ void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS;   /* short tone; ratio as 
 void plat_delay(void);
 
 /* ---- screen ---- */
-void flush_screen(void);                       /* draw_buf -> screen (changed cells), clears draw_buf */
+void flush_screen(void);                       /* draw_buf -> screen (changed cells), clears it (a game frame: row 24 only) */
 #define PLAYER_FLASH 4                    /* with the player's number (0..3): the bomb's colour instead (the drop pose's frame;
                                              a machine whose bomb is that player's colour shows white) */
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player);   /* after the flush: cell in the player's colour, or PLAYER_FLASH */
@@ -65,6 +68,6 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_AR
 
 /* ---- optional assembly versions of core loops (plat_config.h: PLAT_ASM_*) ---- */
 void composite_map(void);                      /* non-space map cells over draw_buf */
-void composite_frame(void);                    /* the same at the start of a frame: rows 0-23 of draw_buf are blank */
+void composite_frame(void);                    /* the start of a frame: the marked groups of rows 0-23 from the map (game.h) */
 void hash_run(void);                           /* hash byte loop over hash_ptr/hash_n into hh */
 #endif

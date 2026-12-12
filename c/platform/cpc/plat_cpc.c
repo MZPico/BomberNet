@@ -456,9 +456,11 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_AR
   cpc_scheme_ovr = 0xff;
 }
 
-/* flush_screen: draw_buf -> screen, changed cells only; clears draw_buf.
- * After clear_buffers the screen is wiped in one pass and only the cells
- * that are not blank are drawn. */
+/* flush_screen: draw_buf -> screen, changed cells only. A game frame
+ * compares only the groups of four cells marked in dirty[] (core/game.h)
+ * and the status row, which it clears; a title frame all 1000 cells, and
+ * clears draw_buf. After clear_buffers the screen is wiped in one pass and
+ * only the cells that are not blank are drawn. */
 void flush_screen(void) __naked {
   __asm
     ld   a,(_screen_cleared)
@@ -512,7 +514,11 @@ fs_wipe:
     ld   bc,999
     ld   (hl),0x20
     ldir
-fs_scan:                    ; 40 compares per row, unrolled: an unchanged cell costs 36 T-states
+fs_scan:
+    ld   a,(_title_mode)
+    or   a
+    jp   z,fs_game
+                            ; 40 compares per row, unrolled: an unchanged cell costs 36 T-states
     ld   de,_draw_buf
     ld   hl,_shadow_vram
     xor  a
@@ -547,6 +553,96 @@ fs_clr:
     ei
     ret
 
+fs_game:                    ; rows 0-23: the marked groups
+    ld   hl,_dirty
+    ld   (fs_dptr),hl
+    ld   hl,_shadow_vram
+    ld   (fs_rowst),hl
+    xor  a
+    ld   (_cd_y),a
+fs_grow:
+    ld   hl,(fs_dptr)       ; DE = .map | .scr of the row, .scr = 0
+    call _dirty_row
+    ld   (fs_dptr),hl
+    ld   a,d
+    ld   (fs_hi),a
+    ld   hl,(fs_rowst)
+    ld   a,e
+    call fs_bits            ; groups 0-7
+    ld   hl,(fs_rowst)
+    ld   de,32
+    add  hl,de
+    ld   a,(fs_hi)
+    call fs_bits            ; groups 8-9
+    ld   hl,(fs_rowst)
+    ld   de,40
+    add  hl,de
+    ld   (fs_rowst),hl
+    ld   a,(_cd_y)
+    inc  a
+    ld   (_cd_y),a
+    cp   24
+    jr   nz,fs_grow
+    ld   (fs_rowst),hl      ; the status row, cleared
+    ld   de,_draw_buf+960
+    ld   b,40
+fs_hud:
+    ld   a,(de)
+    cp   (hl)
+    jr   z,fs_h1
+    push bc
+    call fs_chg             ; (cpc_cell: BC not kept)
+    pop  bc
+fs_h1:
+    ld   a,0x20
+    ld   (de),a
+    inc  hl
+    inc  de
+    djnz fs_hud
+    ret
+
+fs_bits:                    ; A = group bits, HL = the shadow cell of the first group
+    or   a
+    ret  z
+    srl  a
+    jr   nc,fs_bnext
+    push af
+    push hl
+    ld   de,_shadow_vram
+    or   a
+    sbc  hl,de
+    ld   de,_draw_buf
+    add  hl,de
+    ex   de,hl
+    pop  hl
+    push hl                 ; DE = draw buffer, HL = shadow
+    ld   a,(de)
+    cp   (hl)
+    call nz,fs_chg
+    inc  hl
+    inc  de
+    ld   a,(de)
+    cp   (hl)
+    call nz,fs_chg
+    inc  hl
+    inc  de
+    ld   a,(de)
+    cp   (hl)
+    call nz,fs_chg
+    inc  hl
+    inc  de
+    ld   a,(de)
+    cp   (hl)
+    call nz,fs_chg
+    pop  hl
+    pop  af
+fs_bnext:
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    jr   fs_bits
+
 fs_chg:                     ; A = new code, HL = shadow, DE = draw buffer
     ld   (hl),a             ; shadow = new code
     ld   (_cd_code),a
@@ -568,5 +664,7 @@ fs_chg:                     ; A = new code, HL = shadow, DE = draw buffer
 
 fs_rowst: defw 0
 fs_sp: defw 0
+fs_dptr: defw 0
+fs_hi: defb 0
   __endasm;
 }

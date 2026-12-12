@@ -23,7 +23,7 @@ speed-ups from turning into copies of the game.
      Each one keeps its C version in the shared code as the reference, and a
      machine uses it only when its `plat_config.h` asks for it
      (`PLAT_ASM_COMPOSITE`, `PLAT_ASM_HASH`, `PLAT_ASM_TEXT`,
-     `PLAT_ASM_HOLD`, `CPU_ASM_NETLINE`). Their declarations, with the compiler's calling
+     `PLAT_ASM_HOLD`, `PLAT_ASM_MARK`, `CPU_ASM_NETLINE`). Their declarations, with the compiler's calling
      conventions, go in `c/cpu/<processor>/cpu.h`, not in the shared headers;
      a shared prototype only carries `ASM_ARGS`, empty unless `cpu.h`
      defines it (zsdcc: `__smallc`, the arguments as the assembly reads them).
@@ -70,4 +70,9 @@ speed-ups from turning into copies of the game.
   match all machines keep that pace, so a new machine must do a busy
   4-player frame in under 60 ms. On the Spectrum (3.5 MHz Z80) it is about
   50 ms; a 1-2 MHz 6502 needs a good compiler and rule 4.
+- The screen flush may compare only the groups of four cells a frame
+  changed (`dirty[]` in `core/game.h`: whatever draws marks them) and must
+  leave rows 0-23 of `draw_buf` alone in a game (`core/platform.h`); a
+  machine short of memory and not of time builds with `PLAT_FULL_FRAME`
+  (the Atari XL) and does the whole picture every frame.
 - The build: a CMake platform section, with the compiler's toolchain.

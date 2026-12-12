@@ -570,16 +570,17 @@ hc_put:
   __endasm;
 }
 
-/* flush_screen: draw_buf -> screen, groups of four cells; clears draw_buf.
- * Only a group or two change per frame, so the scan is what counts: it keeps
- * its pointers in registers and works out screen addresses only for a group
- * that is redrawn. */
+/* flush_screen: draw_buf -> screen, groups of four cells (three screen
+ * bytes). A game frame compares only the groups marked in dirty[]
+ * (core/game.h), and the status row; a title frame all of them, and clears
+ * draw_buf. A group is compared with the shadow first; the screen address
+ * is worked out only for a group that is redrawn. */
 void flush_screen(void) __naked {
   __asm
     push ix
     ; the status line (row 24), when there is one, is written on the bottom
-    ; wall (row 23): the row becomes a bar in the colour of the wall with the text
-    ; on it
+    ; wall (row 23): the row becomes a bar in the colour of the wall with the
+    ; text on it. Row 23 of draw_buf stays the wall (the logic reads it).
     xor  a
     ld   (fz_bar),a
     ld   hl,_draw_buf+960
@@ -594,10 +595,6 @@ fz_any:
 fz_status:
     ld   a,1
     ld   (fz_bar),a
-    ld   hl,_draw_buf+960
-    ld   de,_draw_buf+920
-    ld   bc,40
-    ldir
 
 fz_scan:
     ld   hl,_zx_game_tab
@@ -672,12 +669,107 @@ fz_scan2:
     ld   (hl),0
     ldir
 fz_gok:
-    ld   de,_draw_buf
-    ld   hl,_shadow_vram
-    ld   c,24               ; rows left
+    ; the rows: the groups of each to compare as bits (dirty[], .scr cleared
+    ; as read; all of them in a title frame and in row 23, the bar)
+    ld   hl,_dirty
+    ld   (fz_dptr),hl
+    ld   hl,0
+    ld   (fz_off),hl
+    ld   hl,_draw_buf
+    ld   (fz_dsrc),hl
+    ld   c,24               ; rows left (row = 24 - C)
 fz_row:
-    ld   b,10               ; groups left
-fz_grp:
+    ld   hl,(fz_dptr)       ; DE = .map | .scr, .scr = 0
+    call _dirty_row
+    ld   (fz_dptr),hl
+    ld   a,(_title_mode)
+    or   a
+    jr   z,fz_mask
+    ld   de,0x3ff           ; a title frame: all of it
+fz_mask:
+    ld   a,c
+    cp   1
+    jr   nz,fz_rsrc
+    ld   de,0x3ff           ; row 23: all of it, from row 24 under the bar
+    ld   a,(fz_bar)
+    or   a
+    jr   z,fz_rsrc
+    ld   hl,_draw_buf+40
+    ld   (fz_dsrc),hl
+fz_rsrc:
+    ld   a,e
+    ld   (fz_hi),de         ; (fz_hi: D, the groups 8-9)
+    ld   b,10
+    call fz_bits            ; groups 0-7
+    ld   b,2
+    ld   a,(fz_hi+1)
+    call fz_bits            ; groups 8-9
+    ld   hl,(fz_off)
+    ld   de,40
+    add  hl,de
+    ld   (fz_off),hl
+    dec  c
+    jr   nz,fz_row
+
+    ld   a,(_title_mode)
+    or   a
+    jr   nz,fz_clall
+    ld   hl,_draw_buf+960   ; a game frame: only the status row is cleared,
+    ld   de,_draw_buf+961   ; the playfield starts the next frame (platform.h)
+    ld   bc,39
+    ld   (hl),0x20
+    ldir
+    pop  ix
+    ret
+fz_clall:
+    di                      ; a title frame starts empty:
+    ld   (fz_sp),sp         ; filled through the stack pointer, 2 ms
+    ld   sp,_draw_buf+1000
+    ld   hl,0x2020
+    ld   b,125
+fz_clr:
+    push hl
+    push hl
+    push hl
+    push hl
+    djnz fz_clr
+    ld   sp,(fz_sp)
+    ei
+    pop  ix
+    ret
+
+; A = the group bits of a row from group 10 - B on: each set one compared
+fz_bits:
+    or   a
+    ret  z
+fz_bit:
+    srl  a
+    jr   c,fz_set
+    dec  b
+    or   a
+    jr   nz,fz_bit
+    ret
+fz_set:
+    push af
+    ld   a,10
+    sub  b
+    add  a,a
+    add  a,a                ; 4 * group
+    ld   hl,(fz_off)
+    add  a,l
+    ld   l,a
+    jr   nc,fz_set1
+    inc  h                  ; HL = the first cell of the group
+fz_set1:
+    push hl
+    ld   de,(fz_dsrc)
+    add  hl,de
+    ex   de,hl              ; DE = draw buffer
+    pop  hl
+    push de
+    ld   de,_shadow_vram
+    add  hl,de              ; HL = shadow
+    pop  de
     ld   a,(de)
     cp   (hl)
     jr   nz,fz_chg0
@@ -696,28 +788,11 @@ fz_grp:
     ld   a,(de)
     cp   (hl)
     jr   nz,fz_chg3
-    inc  hl
-    inc  de
-fz_next:
+fz_same:
+    pop  af
     dec  b
-    jp   nz,fz_grp
-    dec  c
-    jp   nz,fz_row
-
-    di                      ; the draw buffer starts every frame empty:
-    ld   (fz_sp),sp         ; filled through the stack pointer, 2 ms
-    ld   sp,_draw_buf+1000
-    ld   hl,0x2020
-    ld   b,125
-fz_clr:
-    push hl
-    push hl
-    push hl
-    push hl
-    djnz fz_clr
-    ld   sp,(fz_sp)
-    ei
-    pop  ix
+    or   a
+    jr   nz,fz_bit
     ret
 
 fz_chg3:
@@ -775,15 +850,8 @@ fz_not23:
     ld   h,a
     ld   (fz_attr),hl
     call fz_group
-    ld   hl,(fz_shd)
-    ld   de,(fz_src)
-    ld   bc,4
-    add  hl,bc
-    ex   de,hl
-    add  hl,bc
-    ex   de,hl
     pop  bc
-    jp   fz_next
+    jr   fz_same
 
 ; one group: four cells at (fz_src) -> shadow, 3 bytes x 8 lines, 3 attributes
 fz_group:
@@ -1062,6 +1130,10 @@ fz_ent:  defw 0
 fz_g3:   defb 0
 fz_bar:  defb 0
 fz_row23: defb 0
+fz_dptr: defw 0
+fz_off:  defw 0
+fz_dsrc: defw 0
+fz_hi:   defw 0
 fz_info: defs 8
 fz_work: defs 32
 fz_rowtab:                  ; address of pixel line 0, byte 1 of each character row

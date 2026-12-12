@@ -7,7 +7,8 @@
  *   - every screen cell holds a "logical code" (see docs/original.md, Logical code map),
  *     translated to display code + attribute only when flushed to VRAM;
  *   - coordinates are (x = column 0..39, y = row 0..24); sprites are 2x2 chars;
- *   - two layers: map_layer (persistent stage) and draw_buf (rebuilt every frame).
+ *   - two layers: map_layer (persistent stage) and draw_buf (the frame's picture:
+ *     the map with the figures over it, brought up to date every frame).
  */
 #ifndef GAME_H
 #define GAME_H
@@ -180,6 +181,46 @@ void clear_map(void);
 void clear_buffers(void);
 extern uint8_t screen_cleared;       /* 1 after clear_buffers until a platform's flush takes note */
 extern uint8_t screen_gen;           /* + 1 at every clear_buffers */
+
+/* What a game frame changed, by groups of four cells: bit k of a row's
+ * word is the row's cells 4k..4k+3 (k 0..9), rows 0-23. Whatever writes
+ * into map_layer or, in a game, into draw_buf marks the cells' groups in
+ * .map: draw_buf there differs from the map. composite_frame copies those
+ * groups only and moves their bits to .scr: draw_buf there differs from
+ * the screen. So a flush need compare only the groups of .map | .scr, and
+ * clears .scr (one that compares everything may leave it). */
+#if defined(HOST) && !defined(DIRTY_CHECK)
+#define DIRTY_CHECK 1                        /* the host simulator checks the marks (video.c) */
+#endif
+/* A machine short of memory and not of time builds without the marks
+ * (PLAT_FULL_FRAME, the Atari): composite_frame copies the whole playfield,
+ * the status line is drawn every frame, the flush compares all of it. */
+#ifdef PLAT_FULL_FRAME
+#define mark_tile(x, y) ((void)0)
+#define mark_blast(x, y) ((void)0)
+#define mark_rows(y, n, bits) ((void)0)
+#define dirty_all() ((void)0)
+#define dirty_settle() ((void)0)
+#define composite_frame composite_full       /* (cpu/6502/loops.s has both) */
+void composite_full(void);
+#else
+#define DIRTY_ROW 0x3ff                      /* all ten groups of a row */
+typedef struct { uint16_t map, scr; } dirty_t;   /* (4 bytes: the assembly reads them) */
+extern dirty_t dirty[HUD_ROW];
+extern const uint16_t grp_bit[SCREEN_W / 4 + 1];   /* bit of group k (k 10: none) */
+extern const uint16_t grp_span[SCREEN_W / 4 - 1];  /* bits of groups k..k+3 (of those there are) */
+void mark_tile(uint8_t x, uint8_t y) ASM_ARGS;   /* the 2x2 tile at x, y (rows 0-22) */
+void mark_blast(uint8_t x, uint8_t y) ASM_ARGS;  /* what an explosion at x, y can change (bomb.c) */
+void mark_rows(uint8_t y, uint8_t n, uint16_t bits) ASM_ARGS;   /* these groups of n rows from y (rows 0-23 only:
+                                                                    row 24, which fire reaches, is the status line's) */
+void dirty_all(void);                        /* everything (clear_buffers, clear_map, a restored state) */
+void dirty_settle(void);                     /* draw_buf's playfield is the map: the marks to .scr */
+extern uint8_t dirty_full;                   /* 3 from dirty_all on: a composite_frame or a flush that clears its bit
+                                                (0, 1) may do everything the fast way (cpu/6502/loops.s, the C64) */
+#endif
+#ifdef DIRTY_CHECK
+void dirty_check_flush(void);                /* the host's check of the marks, before its flush */
+#endif
 
 /* ---- input.c ---- */
 void input_poll(void);                        /* sample every active player's source into .keys */

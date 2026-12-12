@@ -1,7 +1,7 @@
 /* The core on a 6502 (llvm-mos simulator): replays a recording compiled in
  * (rec_data.h, from tools/sim6502.py), checks the state hash of every game
- * frame against it and times the frames in CPU cycles: from the start of the
- * flush to the next frame sync, the work a frame does. The screen flush is
+ * frame against it and times the frames in CPU cycles: from one frame sync
+ * to the next, the work a frame does (its logic and the flush of its picture). The screen flush is
  * C (or with SIM_ASM 6502 assembly, flush.s): each changed cell's code and
  * colour into screen and colour memory, as a C64 (screen RAM + colour RAM) or
  * an Atari would take them. With SIM_NET every game frame also does a
@@ -29,7 +29,7 @@ void flush_cells(void);
 #define vram sim_vram
 #define vattr sim_vattr
 static uint16_t pos = 16, frames, game_frames, mismatches, tones;
-static uint32_t t_flush, work[MAX_FRAMES];
+static uint32_t t_flush, t_sync, work[MAX_FRAMES];
 static uint16_t nwork;
 
 
@@ -117,19 +117,23 @@ void flush_screen(void) {
 #ifdef SIM_ASM
   if (!title_mode) { flush_cells(); (void)i; (void)tab; return; }
 #endif
-  for (i = 0; i < SCREEN_CELLS; i++) {
+  for (i = 0; i < SCREEN_CELLS; i++) {          /* a game frame: the marked groups, the status row (as the host's sim.c) */
     uint8_t a = draw_buf[i];
-    draw_buf[i] = C_SPACE;
+    if (title_mode || i >= HUD_ROW * SCREEN_W) draw_buf[i] = C_SPACE;
+    else if (i % 4 == 0 && !((dirty[i / SCREEN_W].map | dirty[i / SCREEN_W].scr) >> (i % SCREEN_W / 4) & 1)) { i += 3; continue; }
     if (a == shadow_vram[i]) continue;
     shadow_vram[i] = a;
     vram[i] = tab[2 * a];
     vattr[i] = tab[2 * a + 1];
   }
+  if (!title_mode) for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0;
 }
 
 void plat_frame_sync(void) {                  /* no waiting: the end of a frame's work */
-  if (t_flush && nwork < MAX_FRAMES && game_frames > 30) work[nwork++] = clock() - t_flush;   /* past the first stage start */
+  uint32_t t = clock();
+  if (t_flush && t_sync && nwork < MAX_FRAMES && game_frames > 30) work[nwork++] = t - t_sync;   /* past the first stage start */
   t_flush = 0;
+  t_sync = clock();                           /* (the frame's work: from here to the next sync, its flush included) */
 }
 
 void plat_init(void) {                        /* the recording's settings, as the PC simulator takes them */

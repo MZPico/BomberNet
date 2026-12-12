@@ -421,6 +421,33 @@ bytes less and its frames were about 1 ms faster; with
 `-DZ80_CFLAGS=--max-allocs-per-node200000` it kept about 1 KB more at the
 same speed, for ten times the compile time.
 
+A cheaper frame (issue #64): the flush compared all 960 cells every frame,
+`composite_frame` copied the whole playfield and `draw_hud` redrew the
+status line. Now whatever draws marks its groups of four cells in
+`dirty[]` (`core/game.h`): `composite_frame` copies only the marked groups
+from the map (draw_buf keeps the previous picture: the flush clears only
+the status row in a game), the flush compares only marked groups, and the
+status line is drawn only when a value on it changed. zxemu, work median /
+90th / 99th percentile in ms, late frames (the pictures and the hashes are
+those of before, frame by frame):
+
+| | before | after |
+|---|---|---|
+| 48K dm4, local | 31.7 / 48.0 / 66.0, 3.4 % | 21.0 / 38.2 / 58.9, 1.0 % |
+| 48K dm4, hashed | 34.5 / 50.4 / 69.1, 4.6 % | 24.0 / 41.2 / 61.9, 2.8 % |
+| 48K coop4, local | 34.7 / 55.5 / 69.5, 5.6 % | 24.3 / 46.9 / 62.0, 2.6 % |
+| 48K coop4, hashed | 37.6 / 58.6 / 72.7, 10.3 % | 27.6 / 50.6 / 66.3, 4.0 % |
+| 128K dm4, local | 31.3 / 42.2 / 62.7, 2.8 % | 20.4 / 33.0 / 55.2, 0.4 % |
+| 128K dm4, hashed | 34.1 / 45.4 / 65.2, 3.0 % | 23.3 / 36.0 / 57.7, 1.0 % |
+| 128K coop4, local | 34.4 / 48.9 / 66.7, 2.4 % | 23.9 / 42.0 / 59.4, 1.2 % |
+| 128K coop4, hashed | 37.1 / 53.2 / 69.6, 4.4 % | 26.9 / 44.9 / 62.2, 2.2 % |
+
+Per frame (128K dm4, means): the flush 16.5 ms to 8.6, `sim_frame_begin`
+(the timers, the status line, the composite) 7.3 to 3.3, the logic 7.3 to
+8.2 (the marks). The program grew by about 1070 bytes (48K: 6532 left).
+The explosion frames are the late ones still: their cost is the groups
+redrawn, which no bookkeeping saves.
+
 ## 6. Risks
 
 | Risk | Severity | Mitigation |

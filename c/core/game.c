@@ -225,7 +225,7 @@ static void snap_copy(uint8_t save) {       /* save: the live state into the sna
   SNAP(save, snap.map, map_layer);
 }
 void snap_save(void) { snap_copy(1); }
-void snap_restore(void) { snap_copy(0); }
+void snap_restore(void) { snap_copy(0); dirty_all(); }   /* the map and the picture (netplay.c's draw_keep): all of it */
 const uint8_t *snap_map(void) { return sim_guessed ? snap.map : map_layer; }
 #endif
 
