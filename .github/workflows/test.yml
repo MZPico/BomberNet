@@ -26,6 +26,8 @@ jobs:
   changes:
     name: what changed
     runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
     outputs:
       code: ${{ steps.c.outputs.code }}
     steps:
@@ -34,9 +36,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[].filename')
+          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')   # a renamed file: both names
           echo "$files"
-          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE)|\.md$' <<< "$files"; then code=true; else code=false; fi
+          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' <<< "$files"; then code=true; else code=false; fi
           echo "code: $code"; echo "code=$code" >> "$GITHUB_OUTPUT"
 
   portable:
