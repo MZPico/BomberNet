@@ -10,6 +10,9 @@ its parts by T-state timestamps at breakpoints:
   input    .. input_poll return
   logic    .. frame_logic_ return                      (bombs, AI, players, drawing into the buffer)
   rest     .. next flush_screen entry
+  (A call that ends its caller is a jump in zsdcc's code: present_frame's
+  plat_frame_sync and frame's frame_logic_ then return after each call of
+  present_frame and frame; both compilers' builds are handled.)
 
   tools/zx_frametime.py fusex|zxemu REC [BUILD] [OUT.csv]
   BUILD defaults to build/zx; a build with a bank6 file is a 128K.
@@ -19,7 +22,7 @@ its parts by T-state timestamps at breakpoints:
   (FuseX only) no contention; SUB=fn,... time each function's callees.
   The CSV carries the clock (mhz) and the TV frame's length (tv_tstates).
 """
-import os, sys, csv, time
+import os, re, sys, csv, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zxemu import sym_from_map, ORG
 
@@ -40,32 +43,47 @@ inputs = data[8:12]; hash_period = data[12]
 records = [data[16 + i * 6:22 + i * 6] for i in range((len(data) - 16) // 6)]
 
 binary = open(os.path.join(BUILD, 'bomber'), 'rb').read()
-def ret_after_call(name, caller=None):
-    """The return address of the one call to name (inside caller's first 64 bytes if given)."""
-    target = S(name); pat = bytes([0xcd, target & 0xff, target >> 8]); out = []; i = binary.find(pat)
+CODE = sorted(int(mm.group(1), 16) for mm in (re.match(r'_\w+\s+= \$([0-9A-F]+) ; addr, \w+, [^,]*, [^,]*, code', l)
+                                              for l in open(MAP)) if mm)
+def end_of(fn):
+    """where the code of the function at fn ends: the next code symbol"""
+    return min((a for a in CODE if a > fn), default=fn + 256)
+def refs(name, op, caller=None):
+    """addresses of the 'call name' (op CDh) or 'jp name' (C3h) instructions, inside caller if given"""
+    t = S(name); pat = bytes([op, t & 0xff, t >> 8]); out = []; i = binary.find(pat)
     while i >= 0:
-        a = ORG + i + 3
-        if caller is None or caller <= a < caller + 64: out.append(a)
+        a = ORG + i
+        if caller is None or caller <= a < end_of(caller): out.append(a)
         i = binary.find(pat, i + 1)
-    if len(out) != 1: sys.exit(f'{len(out)} calls to {name} found{" in " + hex(caller) if caller else ""}, not one: the code changed')
-    return out[0]
-def call_before(ret, name):
-    """ret's call is preceded by a call to name: that call's return address"""
-    t = S(name); i = ret - ORG - 6
-    if binary[i:i + 3] != bytes([0xcd, t & 0xff, t >> 8]):
-        sys.exit(f'no call to {name} right before {hex(ret - 3)}: frame() changed (core/bomber.c)')
-    return ret - 3
+    return out
+def returns_of(name, caller):
+    """The addresses where control comes back to caller's caller once name is done: after the call
+    in caller; or, when caller ends in 'jp name' (a tail call, as zsdcc compiles), after every call
+    to caller."""
+    c = refs(name, 0xcd, caller)
+    if len(c) == 1: return [c[0] + 3]
+    if not c and len(refs(name, 0xc3, caller)) == 1:
+        r = [a + 3 for a in refs(sym_name(caller), 0xcd)]
+        if r: return r
+    sys.exit(f'{name} not called once from {hex(caller)}: the code changed (core/game.c, core/bomber.c)')
+NAMES = {}
+for l in open(MAP):
+    mm = re.match(r'(_\w+)\s+= \$([0-9A-F]+) ;', l)
+    if mm: NAMES.setdefault(int(mm.group(2), 16), mm.group(1))
+sym_name = lambda a: NAMES[a]
 
 F, SYNC = S('_flush_screen'), S('_plat_frame_sync')
-PF = S('_present_frame')
-FLUSH_RET = ret_after_call('_flush_screen', PF)
-SYNC_RET = ret_after_call('_plat_frame_sync', PF)
-# frame(): present_frame, sim_frame_begin, input_poll, frame_logic_ in a row
-LOGIC_RET = ret_after_call('_frame_logic_')
-INPUT_RET = call_before(LOGIC_RET, '_input_poll')
-BEGIN_RET = call_before(INPUT_RET, '_sim_frame_begin')
-POINTS = {F: 'flush', FLUSH_RET: 'flush_ret', SYNC: 'sync', SYNC_RET: 'sync_ret',
-          BEGIN_RET: 'begin_ret', INPUT_RET: 'input_ret', LOGIC_RET: 'logic_ret'}
+PF, FR = S('_present_frame'), S('_frame')
+FLUSH_RET = returns_of('_flush_screen', PF)          # present_frame: flush_screen, colours, plat_frame_sync
+SYNC_RET = returns_of('_plat_frame_sync', PF)        # (zsdcc: jp plat_frame_sync, back after each present_frame)
+# frame(): present_frame, sim_frame_begin, input_poll, frame_logic_ in a row (zsdcc: jp frame_logic_)
+BEGIN_RET = returns_of('_sim_frame_begin', FR)
+INPUT_RET = returns_of('_input_poll', FR)
+LOGIC_RET = returns_of('_frame_logic_', FR)
+POINTS = {F: 'flush', SYNC: 'sync'}
+for name, rets in (('flush_ret', FLUSH_RET), ('sync_ret', SYNC_RET), ('begin_ret', BEGIN_RET),
+                   ('input_ret', INPUT_RET), ('logic_ret', LOGIC_RET)):
+    for r in rets: POINTS[r] = name
 TM, SH, RK = S('_title_mode'), S('_state_hash'), S('_replay_keys')
 KEYS_A = S('_plat_keys_a')
 FRAMES = 0x5c78
@@ -146,7 +164,6 @@ NOHASH = os.environ.get('NOHASH')                   # NOHASH=1: no state hash, a
 if NOHASH: m.write(S('_hash_period'), [0])     # QUIET=1: no tones (plat_tone returns at once)
 # SUB=_frame_logic_,_sim_frame_begin: also a breakpoint after every call these
 # functions make; the time since the previous breakpoint goes to the callee
-import re
 code_syms = sorted((int(mm.group(2), 16), mm.group(1)) for mm in
                    (re.match(r'(_\w+)\s+= \$([0-9A-F]+) ; addr, \w+, [^,]*, [^,]*, code', l) for l in open(MAP)) if mm)
 name_at = {a: n for a, n in code_syms}

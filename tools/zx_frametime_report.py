@@ -20,11 +20,12 @@ def load(path):
     fr = []
     for a, b in zip(rows, rows[1:]):
         if a['sync'] is None or a['sync_ret'] is None or b['sync'] is None: continue
-        d = {'k': a['k'], 'game': a['logic_ret'] is not None}
-        d['flush'] = (a['flush_ret'] - a['flush']) / mhz
-        d['colours'] = (a['sync'] - a['flush_ret']) / mhz
+        d = {'k': a['k'], 'game': a.get('logic_ret') is not None}
+        d['flush'] = (a['flush_ret'] - a['flush']) / mhz if a.get('flush_ret') is not None and a.get('flush') is not None else 0
+        d['colours'] = (a['sync'] - a['flush_ret']) / mhz if a.get('flush_ret') is not None else 0
         d['wait'] = (a['sync_ret'] - a['sync']) / mhz
-        if d['game']:
+        d['parts'] = d['game'] and all(a.get(c) is not None for c in ('begin_ret', 'input_ret')) and b.get('flush') is not None
+        if d['parts']:
             d['begin'] = (a['begin_ret'] - a['sync_ret']) / mhz
             d['input'] = (a['input_ret'] - a['begin_ret']) / mhz
             d['logic'] = (a['logic_ret'] - a['input_ret']) / mhz
@@ -33,7 +34,7 @@ def load(path):
         d['period'] = (b['sync_ret'] - a['sync_ret']) / mhz
         d['late'] = ((b['f_in'] - a['f_out']) & 0xff) >= 3
         d['lost'] = max(0, ((b['f_in'] - a['f_out']) & 0xff) - 3)
-        d['flushwork'] = (b['flush_ret'] - b['flush'] + b['sync'] - b['flush_ret']) / mhz
+        d['flushwork'] = (b['sync'] - b['flush']) / mhz if b.get('flush') is not None else 0   # flush + colours
         fr.append(d)
     total = sum(d['period'] for d in fr)
     return fr, total, tv
@@ -53,8 +54,12 @@ def show(path):
     for x in w: hist[min(7, int(x // 10))] += 1
     print('  work histogram (10 ms bins, last 70+): ' + ' '.join(str(h) for h in hist))
     parts = ['flush', 'colours', 'begin', 'input', 'logic', 'rest']
-    print('  game frames, mean ms: ' + '  '.join(f"{p} {sum(d[p] for d in g) / len(g):.1f}" for p in parts)
-          + f"   | median: " + '  '.join(f"{p} {pct([d[p] for d in g], .5):.1f}" for p in parts))
+    g = [d for d in g if d['parts']]                     # (a CSV without the per-part points: no split)
+    if g:
+        print('  game frames, mean ms: ' + '  '.join(f"{p} {sum(d[p] for d in g) / len(g):.1f}" for p in parts)
+              + f"   | median: " + '  '.join(f"{p} {pct([d[p] for d in g], .5):.1f}" for p in parts))
+    else:
+        print('  game frames: no per-part times in this CSV')
     lg = [d for d in g if d['late']]
     if lg:
         print('  late game frames, mean ms: ' + '  '.join(f"{p} {sum(d[p] for d in lg) / len(lg):.1f}" for p in parts))
@@ -67,6 +72,6 @@ if len(sys.argv) == 3:                                   # two runs of one recor
     a, b = (res[p] for p in sys.argv[1:])
     n = min(len(a), len(b))
     r = sorted(a[i]['work'] / b[i]['work'] for i in range(n) if a[i]['k'] == b[i]['k'])
-    rf = sorted(a[i]['flush'] / b[i]['flush'] for i in range(n))
+    rf = sorted(a[i]['flush'] / b[i]['flush'] for i in range(n) if a[i]['flush'] and b[i]['flush'])
     print(f"ratio {sys.argv[1]} / {sys.argv[2]}: work median {pct(r, .5):.2f} (10% {pct(r, .1):.2f}, 90% {pct(r, .9):.2f}); "
-          f"flush median {pct(rf, .5):.2f}")
+          + (f"flush median {pct(rf, .5):.2f}" if rf else "flush: not in both"))

@@ -1,5 +1,5 @@
 /*
- * ZX Spectrum 48K platform layer (z88dk sccz80, +zx target).
+ * ZX Spectrum 48K platform layer (z88dk, +zx target).
  *
  * Screen: a logical cell is 6 x 8 pixels, so the 40 x 24 field is 240 x 192
  * pixels, centred by 8 pixels (one attribute column) on each side. Four cells

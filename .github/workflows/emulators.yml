@@ -435,9 +435,15 @@ jobs:
           echo "LD_LIBRARY_PATH=$HOME/mz800emu/lib:$HOME/mz800emu/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
           docker pull -q "$Z88DK_IMAGE"
           export PATH="$PWD/tools/ci/z88dk:$PATH"
-          for p in mz:c zx:zx cpc:cpc; do
-            mkdir -p build/${p#*:} && (cd build/${p#*:} && cmake -DPLATFORM=${p%%:*} ../../c > /dev/null && make)
-          done
+          case "${{ matrix.test }}" in                   # the machines this entry plays, side by side
+            'mz cpc') T='mz:c cpc:cpc' ;;
+            'cpc zx') T='cpc:cpc zx:zx' ;;
+            'mz zx'|'zx mz') T='mz:c zx:zx' ;;
+            *) T='mz:c' ;;
+          esac
+          build() { mkdir -p "build/$1" && cd "build/$1" && cmake -DPLATFORM="$2" -DZ80_LIST=OFF ../../c > /dev/null && make > build.log 2>&1 && r=0 || r=$?; cat build.log; return $r; }
+          pids=(); for p in $T; do (build ${p#*:} ${p%%:*}) & pids+=($!); done
+          for p in "${pids[@]}"; do wait $p; done
           mkdir -p build/emucfg_net && cp tools/ci/emucfg_net/mz800emu.ini build/emucfg_net/
           tools/ci/displays.sh
           tools/ci/relay.sh

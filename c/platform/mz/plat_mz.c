@@ -1,6 +1,6 @@
 /*
  * Sharp MZ-700 (and MZ-800 in MZ-700 mode) hardware layer, inline Z80 asm.
- * Same environment as the MZPico Manager (z88dk sccz80, +mz target).
+ * Same environment as the MZPico Manager (z88dk, +mz target).
  *
  *   plat_keys_a        direct 8255 keyboard matrix scan (several keys at once)
  *   plat_tone        monitor MSTA (0044h) / MSTP (0047h) with RATIO at 11A1h

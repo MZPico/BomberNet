@@ -179,7 +179,7 @@ ih_loop:
 
 #ifdef PLAT_ASM_TEXT
 /* Text into the draw buffer, character by character through a mapping; they
- * run every title and lobby frame. Arguments (p, s): sccz80 pushes p first,
+ * run every title and lobby frame. Arguments (p, s): pushed p first (ASM_ARGS),
  * so at entry the stack holds the return address, s, p. */
 extern const uint8_t hud_letters[26];
 

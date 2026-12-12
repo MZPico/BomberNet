@@ -92,7 +92,14 @@ else()
 endif()
 set(Z80_CFLAGS "" CACHE STRING "more z88dk flags (a list)")
 list(APPEND Z80_CC_FLAGS ${Z80_CFLAGS})
-set(COMMON_FLAGS ${TARGET_FLAGS} ${Z80_CC_FLAGS} --list -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR} -I${CPU_DIR})
+# --list: an assembly listing beside each source (c/**/*.lis); off for builds
+# side by side (CI), which would write the same files
+option(Z80_LIST "z88dk listings beside the sources" ON)
+set(LIST_FLAG)
+if(Z80_LIST)
+    set(LIST_FLAG --list)
+endif()
+set(COMMON_FLAGS ${TARGET_FLAGS} ${Z80_CC_FLAGS} ${LIST_FLAG} -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR} -I${CPU_DIR})
 
 # Link order is memory order. On the Spectrum the first 8 KB land in contended
 # RAM (slower while the picture is drawn): menus and lobby go there, the frame
@@ -120,7 +127,7 @@ if(PLATFORM STREQUAL "zx128")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_custom_command(
         OUTPUT bank6 bank6.map bank6_entries.h
-        COMMAND ${ZCC_EXECUTABLE} ${ZX_FLAGS} ${Z80_CC_FLAGS} -DBANK6_MODULE ${BANK6_FLAGS} -zorg=49152 --list -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR}
+        COMMAND ${ZCC_EXECUTABLE} ${ZX_FLAGS} ${Z80_CC_FLAGS} -DBANK6_MODULE ${BANK6_FLAGS} -zorg=49152 ${LIST_FLAG} -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR}
                 -o bank6 ${BANK6_SOURCES}
         COMMAND ${Python3_EXECUTABLE} ${TOOLS_DIR}/zx128_entries.py bank6.map bank6_entries.h
         DEPENDS ${BANK6_SOURCES} ${BANK6_DEPENDS} ${TOOLS_DIR}/zx128_entries.py "${COMMON_DIR}/tcp.h"

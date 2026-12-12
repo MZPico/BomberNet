@@ -128,18 +128,17 @@ jobs:
         run: |
           docker pull -q "$Z88DK_IMAGE"
           export PATH="$PWD/tools/ci/z88dk:$PATH"
-          for p in zx:zx zx128:zx128 cpc:cpc; do
-            mkdir -p build/${p#*:} && (cd build/${p#*:} && cmake -DPLATFORM=${p%%:*} ../../c > /dev/null && make)
-          done
+          # side by side (zsdcc takes about 100 s a build), each one's output shown when it is done
           git worktree add -q build/v020 v0.2.0
-          mkdir -p build/v020/build/zx && (cd build/v020/build/zx && cmake -DPLATFORM=zx ../../c > /dev/null && make)
+          build() { mkdir -p "$1" && cd "$1" && cmake -DPLATFORM="$2" -DZ80_LIST=OFF "$3" > /dev/null && make > build.log 2>&1 && r=0 || r=$?; cat build.log; return $r; }
+          pids=()
+          for p in zx:zx zx128:zx128 cpc:cpc; do (build build/${p#*:} ${p%%:*} ../../c) & pids+=($!); done
+          (build build/v020/build/zx zx ../../c) & pids+=($!)
+          fail=0; for p in "${pids[@]}"; do wait $p || fail=1; done; exit $fail
       - name: emulators and the relay
         run: |
           python3 -m venv build/venv && build/venv/bin/pip install -q "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow -r relay/requirements.txt
-          # WebSocket pings 5 minutes apart: the emulators run slower than real time, and the
-          # default (20 s, 20 s to answer) hung up on the silent machine of the CUT_AT tests
-          # before the other one's 10 s (emulated) ran out
-          (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 --ws-ping-interval 300 --ws-ping-timeout 300 > ../build/relay.log 2>&1 &)
+          (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 > ../build/relay.log 2>&1 &)
           for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
       - name: replays, Spectrum
         run: for r in tests/recordings/*.bnr; do echo "== $r"; build/venv/bin/python tools/replay_zx.py "$r" | tail -1; done
@@ -159,9 +158,20 @@ jobs:
           A_BUILD=build/zx128 B_BUILD=build/zx128 B_NEXT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
       - name: Spectrum link gone silent mid-match, 48K, 128K and Next (both end with CONNECTION LOST in about 10 s)
         run: |
+          # the relay with WebSocket pings 5 minutes apart for these: the emulators run slower than
+          # real time, and its default (a ping every 20 s, 20 s to answer) hangs up on the silent
+          # machine before the other one's 10 s (emulated) run out; the other steps keep the default
+          relay() {
+            pkill -f 'uvicorn relay:app' || true
+            for i in $(seq 50); do nc -z 127.0.0.1 8765 || break; sleep 0.2; done
+            (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 "$@" >> ../build/relay.log 2>&1 &)
+            for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
+          }
+          relay --ws-ping-interval 300 --ws-ping-timeout 300
           CUT_AT=200 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
           CUT_AT=200 A_BUILD=build/zx128 B_BUILD=build/zx128 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
           CUT_AT=200 A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_NEXT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
+          relay
       - name: CPC match
         run: build/venv/bin/python tools/lockstep_cpc.py 300
       - name: against BomberNet 0.2.0, both ways
