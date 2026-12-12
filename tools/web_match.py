@@ -111,7 +111,13 @@ if __name__ == '__main__':
             time.sleep(SECS)
             hs, js = host.state(), join.state()
             fps = (int(hs['frame']) - f0) / (time.time() - t0)
-            if match + 1 < int(os.environ.get('MATCHES', 1)): finish(host, join)
+            if match + 1 < int(os.environ.get('MATCHES', 1)):
+                finish(host, join)
+                for _ in range(100):                    # the relay's result in the lobby: a win, never a void
+                    if host.state().get('result', '0') != '0': break
+                    time.sleep(0.1)
+                print(f'match {match + 1} result: {"a win" if host.state().get("result") == "1" else "VOID OR RESULTS DIFFER" if host.state().get("result") == "2" else "none"}', flush=True)
+                if host.state().get('result') != '1': bad = 1
             hl, jl = host.t.eval('Module.bombernetHashes || []') or [], join.t.eval('Module.bombernetHashes || []') or []
             hh = {f - 1: '%04x' % h for f, h in hl[h0:]}   # this match's (f - 1's hash)
             jh = {f - 1: '%04x' % h for f, h in jl[j0:]}

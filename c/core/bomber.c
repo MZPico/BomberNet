@@ -470,11 +470,15 @@ static void title_frame(void) {
 #define LB_COLS 30
 #define LB_IDLE 64                    /* lobby frames without a message up: IDLE (about 4 s) */
 #define LB_OLD  50                    /* lobby frames after HELLO without a word: an old relay (3 s) */
+#define LB_DEAF 170                   /* lobby frames without a word from the relay: BREAK leaves even in the
+                                         countdown, a link gone silent (10 s: above the countdown's quiet,
+                                         FLAGS' wait and the count, for a member sitting out) */
 char lobby_lines[LB_ROWS][LB_COLS + 1];   /* the box's rows (public: the tests read them) */
 uint8_t lobby_hl;                         /* the highlighted rows, a bit each */
 static uint8_t lb_count;              /* relay messages received since the join (mod 256) */
 static uint8_t lb_acked, lb_keys;     /* what the last KEYS said */
 static uint8_t lb_quiet, lb_wait;     /* lobby frames since a message went up; since HELLO without a word */
+static uint8_t lb_deaf;               /* lobby frames since the last word from the relay (up to 255) */
 static uint8_t lb_heard, lb_flags, lb_setup, lb_go;
 static uint8_t lb_brk;                /* BREAK counts: released since the last FLAGS change or since entering */
 static uint8_t lb_held;               /* keys down since the lobby began: not pressed until released (the SPACE
@@ -555,7 +559,7 @@ static uint8_t lobby_enter_code(void) {
     lb_line(7, "BREAK CANCEL");
     edge = lobby_frame();
     *draw_at(MENU_X + 13 + pos * 2, MENU_Y + 5) = T_ARR_UP;
-    key = lobby_chr;
+    key = (lobby_keys & KEY_SPACE) ? 0 : lobby_chr;   /* fire: not a typed key (a Sinclair stick's fire is 0, DEL) */
     if (key != last_key) {                /* a key typed: not a direction too (the Spectrum's Q A O P) */
       last_key = key;
       if (key == 0x1b) return 0;
@@ -606,7 +610,7 @@ static uint8_t lobby_join(const char *code) {
   r = code ? net_join(BUILD_ID, code, &net_slot, &net_slots, settings, &len)
            : net_create(BUILD_ID, NET_SLOTS, settings, 0, net_code, &net_slot);
   if (r) { lobby_error(r); return r; }
-  lb_count = lb_acked = lb_keys = lb_quiet = lb_wait = lb_heard = lb_flags = lb_go = 0;
+  lb_count = lb_acked = lb_keys = lb_quiet = lb_wait = lb_heard = lb_flags = lb_go = lb_deaf = 0;
   lb_msg[0] = UP_HELLO; lb_msg[1] = 1; lb_msg[2] = menu_local; lb_msg[3] = menu_mode;   /* version 1 */
   memcpy(lb_msg + 4, lb_chosen, 4);
   net_msg_send(RELAY, lb_msg, 8);
@@ -641,7 +645,7 @@ static uint8_t lobby(void) {
   for (;;) {
     while ((len = net_msg_recv(&from, lb_msg)) != 0) {
       if (from != RELAY) continue;
-      lb_count++; lb_heard = 1;
+      lb_count++; lb_heard = 1; lb_deaf = 0;
       switch (lb_msg[0]) {
       case DN_LINE:
         if (len < 2) break;
@@ -679,7 +683,7 @@ static uint8_t lobby(void) {
     net_status(&st);
     if (st.state == NETST_DROPPED || st.state == NETST_NOLINK) {
       lobby_leave();
-      if (st.state == NETST_DROPPED) lobby_message("ROOM CLOSED", ""); else lobby_error(9);
+      if (st.state == NETST_DROPPED) lobby_message("ROOM CLOSED", "OR CONNECTION LOST"); else lobby_error(9);
       return 0;
     }
     if (st.state == NETST_RUNNING && lb_setup && net_ready(1, &seed, &start) == 0 && seed != 0xffff) {
@@ -700,11 +704,14 @@ static uint8_t lobby(void) {
     k = lobby_keys;
     lb_held &= k;
     k &= (uint8_t)~lb_held;
+    if (lb_deaf != 255) lb_deaf++;
     if (lobby_brk) {
-      k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE) */
+      k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE: its SPACE counts */
+      lb_held |= KEY_SPACE;           /* only after it was let go, CAPS SHIFT let go first or not) */
       if (lb_brk) {
-        if (!(lb_flags & FLAG_BREAK)) { lobby_leave(); return 0; }
-        k |= KEY_BREAK;
+        if (!(lb_flags & FLAG_BREAK) || lb_deaf >= LB_DEAF) { lobby_leave(); return 0; }
+        k |= KEY_BREAK;               /* one press, sent: it acts again only after a release */
+        lb_brk = 0;
       }
     } else lb_brk = 1;
     if (k != lb_keys || lb_count != lb_acked) {

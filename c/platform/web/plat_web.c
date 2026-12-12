@@ -137,15 +137,18 @@ void flush_screen(void) {
 
 /* ---- for the tests (tools/web_match.py, tools/crossplay.py): the state as
  * the other machines' test logs give it, and the hashed frames' hashes ---- */
+extern char lobby_lines[8][31];             /* the lobby's rows (core/bomber.c) */
 EMSCRIPTEN_KEEPALIVE const char *web_state(void) {
-  static char s[192];
-  uint8_t i, nb = 0;
+  static char s[200];
+  uint8_t i, nb = 0, result = 0;              /* the lobby's row 5: 1 a result (a win, game over), 2 a void or differing ends */
+  if (strstr(lobby_lines[5], "WINS") || strstr(lobby_lines[5], "GAME OVER")) result = 1;
+  if (strstr(lobby_lines[5], "VOID") || strstr(lobby_lines[5], "DIFFER")) result = 2;
   for (i = 0; i < BOMB_SLOTS; i++) if (bombs[i].state) nb++;
   snprintf(s, sizeof(s), "frame %u title %u code %.4s active %u abort %u slot %u delay %u table %02x%02x%02x%02x hash %04x"
-           " p1x %u p1y %u p1s %u bombs %u alt %u keys %02x lead %u",
+           " p1x %u p1y %u p1s %u bombs %u alt %u keys %02x lead %u result %u",
            frame_no, title_mode, net_code[0] ? net_code : "    ", net_active, net_abort, net_slot, net_delay,
            net_table[0], net_table[1], net_table[2], net_table[3], state_hash,
-           players[0].x, players[0].y, players[0].state, nb, kbd_alt_fire, plat_keys_a(), net_active ? net_runahead_lead() : 0);
+           players[0].x, players[0].y, players[0].state, nb, kbd_alt_fire, plat_keys_a(), net_active ? net_runahead_lead() : 0, result);
   return s;
 }
 

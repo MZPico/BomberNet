@@ -307,9 +307,10 @@ if a.old or b.old:
     elif b.old:                                             # a new host, an old joiner
         code = host(a, LOCAL_A); print('room code', code, flush=True)
         old_join(b, code)
-        frames(300)
-        check(a.has('WAITING FOR PLAYERS') and not a.has('2 ZX') and b.r8('_title_mode') == 1 and not b.r8('_net_active'),
-              'the old joiner is refused (BUILD MISMATCH), the new host waits alone')
+        refused = []                                        # the old build's own screen (its shadow cells, title codes = ASCII)
+        frames(300, lambda: refused.append(1) if b'BUILD MISMATCH' in b.rd('_shadow_vram', 1000) else False)
+        check(refused and a.has('WAITING FOR PLAYERS') and not a.has('2 ZX') and b.r8('_title_mode') == 1 and not b.r8('_net_active'),
+              'the old joiner tried, was refused (its screen said BUILD MISMATCH), the new host waits alone')
     else:                                                   # an old host, a new joiner
         code = old_host(a); print('room code', code, flush=True)
         join(b, LOCAL_B, code, expect='BUILD MISMATCH')
@@ -347,7 +348,9 @@ if CANCEL:
     until(lambda: a.has('START CANCELLED'), 300, 'A: cancelled')
     frames(60)                                              # held on (about 4 s)
     check(not a.in_match() and a.has('SPACE START') and b.has('START CANCELLED'), 'the host\'s held BREAK cancels; it stays the host')
-    a.z.release('CAPS SHIFT', 'SPACE'); frames(5)
+    a.z.release('CAPS SHIFT'); frames(3); a.z.release('SPACE')   # CAPS SHIFT let go first: SPACE alone for 3 frames
+    frames(60)
+    check(not a.has('BREAK CANCELS') and not a.in_match() and a.has('SPACE START'), 'letting go of CAPS SHIFT before SPACE starts nothing')
 
 if SITOUT:
     until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')

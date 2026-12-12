@@ -707,6 +707,12 @@ for k in range(MATCHES):
     total, bad = compare(f'match {k + 1}')
     fail = fail or bad or not total or (MATCHES == 1 and any(m.r8('_title_mode') == 1 for m in everyone))
     if MATCHES > 1:
+        rd = next((m for m in everyone if m.kind in READABLE), None)   # the result as the relay tells it
+        if rd is not None:
+            res = lambda: next((x.strip() for x in lines(rd) if any(w in x for w in ('WINS', 'GAME OVER', 'VOID', 'DIFFER'))), None)
+            until(lambda: res() is not None, 1500, *everyone)
+            print(f'match {k + 1} result ({nm(rd)}): {res()}', flush=True)
+            if res() is None or 'VOID' in res() or 'DIFFER' in res(): print('FAIL: no proper result'); fail = True
         r = lines(host)
         if r: print('lobby: ' + ' | '.join(x.strip() for x in r if x.strip()), flush=True)
         if k == 0 and LEAVE and joins:

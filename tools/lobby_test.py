@@ -7,7 +7,8 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
-forfeit, breakhold, members, host, four, full, mismatch, idle, old_relay. Every match's
+forfeit, breakhold, caps, coalesce, deaf, members, host,
+four, full, mismatch, idle, old_relay. Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
@@ -16,7 +17,7 @@ state hashes are compared between the machines that played it.
                                   (tools/build_netsim.sh -DBUILD_ID=0x0604 -o build/netsim_old)
   OLD_RELAY=/path/relay.py        for old_relay: a relay without lasting rooms (v0.3.1's)
 """
-import os, subprocess, sys, threading, time, socket, tempfile
+import os, signal, subprocess, sys, threading, time, socket, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
@@ -163,6 +164,9 @@ def end_match(players, secs=120, idle=None):
     while time.time() - t < secs:
         if all(m.title() for m in players):
             for m in players: m.keys(0); m.cmd('keysb 0')
+            h = players[0]                                   # (an AWAY machine's own row 5 says AWAY instead)
+            wait(lambda: h.has('WINS THE MATCH') or h.has('VOID') or h.has('DIFFER'), 10, f'{h.name}: the result')
+            assert not (h.has('VOID') or h.has('DIFFER')), 'the match ended without a result: ' + h.rows[5].strip()
             return
         n += 1
         for m in players:
@@ -353,6 +357,55 @@ def breakhold(port):
     wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
 
 
+def caps(port):
+    """the Spectrum's BREAK (CAPS SHIFT + SPACE) cancels, CAPS SHIFT let go before SPACE: no new countdown"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+    a.tap(SPACE)
+    wait(lambda: a.has('BREAK CANCELS'), 10, 'A: the countdown')
+    a.keys(SPACE); a.brk(True)
+    wait(lambda: a.has('START CANCELLED'), 5, 'A: cancelled')
+    time.sleep(0.5)
+    a.brk(False); time.sleep(0.3); a.keys(0)               # CAPS SHIFT first, then SPACE
+    time.sleep(1.5)
+    assert a.title() and not a.has('BREAK CANCELS') and a.has('SPACE START'), 'the countdown started again: ' + a.text()
+
+
+def coalesce(port):
+    """a machine that runs late (descheduled for half a second) still sees a short BREAK"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    wait(lambda: a.has('2 PC'), 5, 'A sees B')
+    os.kill(b.p.pid, signal.SIGSTOP)
+    b.brk(True); time.sleep(0.3); b.brk(False)
+    time.sleep(0.2); os.kill(b.p.pid, signal.SIGCONT)
+    wait(lambda: not a.has('2 PC'), 5, 'B gone from A\'s list')
+
+
+def deaf(port):
+    """the relay goes silent in the countdown: BREAK still leaves the room after a few seconds"""
+    r = Relay(port + 30, RELAY_COUNTDOWN_S=30)
+    try:
+        a, b = Machine('A', port + 30), Machine('B', port + 30)
+        code = host(a); join(b, code)
+        wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+        a.tap(SPACE)
+        wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 10, 'B: the countdown')
+        os.kill(r.p.pid, signal.SIGSTOP)                    # silent, its sockets open
+        time.sleep(0.5)
+        b.brk(True); time.sleep(0.3); b.brk(False)           # BREAK goes to the relay: nothing happens
+        time.sleep(0.5)
+        assert not b.menu(), 'B left at once'
+        time.sleep(4)
+        b.brk(True); time.sleep(0.3); b.brk(False)           # nothing heard for 170 frames: BREAK leaves
+        wait(b.menu, 5, 'B on the title after BREAK with the relay silent')
+    finally:
+        try: os.kill(r.p.pid, signal.SIGCONT)
+        except OSError: pass
+        r.close()
+
+
 def members(port):
     """B leaves between matches, C joins, then B again: three play"""
     a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
@@ -457,7 +510,7 @@ def old_relay(port):
 
 
 SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'caps': caps, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay}
 
 
