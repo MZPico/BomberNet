@@ -6,7 +6,7 @@
 #include "game.h"
 
 /* A local source's keys as they are now. */
-uint8_t input_now(uint8_t source) {
+uint8_t input_now(uint8_t source) ASM_ARGS {
   switch (source) {
   case INPUT_KBD_A: return plat_keys_a();
   case INPUT_KBD_B: return plat_keys_b();
