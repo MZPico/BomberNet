@@ -238,7 +238,9 @@ when a member joins, and keeps sampling with every line. Take `r1` and `r2`
 as the two largest per-member figures, each the largest of the member's
 last 4 samples. The match delay is then `ceil((r1 + r2) / 2 / 60 ms)`,
 clamped to 1..8. That is today's `ceil(rtt / 2)` for the worst pair of
-machines. The in-match adjustment (`netplay.c`) is unchanged.
+machines. A match of one machine (two local players on it) has only `r1`:
+its delay is `ceil(r1 / 60 ms)`, clamped the same way, since its own lines
+still go to the relay and back. The in-match adjustment (`netplay.c`) is unchanged.
 
 ### Existing ops in a lasting room
 
@@ -262,7 +264,12 @@ the members' local players, so two on one machine are enough. Nobody else
 readies up. When the host starts:
 
 1. **Countdown.** The relay sends FLAGS (BREAK to the relay) to every lobby
-   member and counts down for 4 s, rewriting two rows each second:
+   member and records which members are eligible: those present when the
+   host started, not AWAY. The 4 s count starts once every eligible member
+   has acknowledged FLAGS, or after 2 s at most (a member whose window is
+   full, or that does not answer, would otherwise miss its chance to sit
+   out; one that has not acknowledged by then plays, or is lost as usual).
+   It then counts down, rewriting two rows each second:
    `MATCH STARTS IN 4` and `PRESS BREAK TO SIT OUT`. On the host's screen
    the second row reads `BREAK CANCELS`.
 2. **Sitting out.** A member's BREAK during the countdown marks it as
@@ -278,8 +285,9 @@ readies up. When the host starts:
    - the host leaving during the countdown. The next member in join order
      becomes host, and may start again.
 
-   Members who join during the countdown get no FLAGS. Their BREAK leaves
-   the room, and they play from the next match.
+   Members who join during the countdown get no FLAGS and are not
+   eligible. Their BREAK leaves the room, and they play from the next
+   match.
 4. **The start.** FLAGS goes off, and the start goes on as in the state
    machine.
 
@@ -307,8 +315,10 @@ also catch a present player who is just waiting.
 ### The gone marker (#45)
 
 **The roster.** At `start` the relay fixes the match's **roster**: each
-member in the lobby at the end of the countdown that did not sit out,
-together with the slot it plays in. The
+member that was eligible when the countdown began (present when the host
+started, not AWAY), is still present, and did not sit out, together with the
+slot it plays in. Members who joined during the countdown wait for the next
+match. The
 roster, not the slot numbers, decides everything in the match: who gets the
 input lines, whose lines count, who is gone, and whose END is awaited. A
 member who joins during the match gets a lobby slot that no present member
