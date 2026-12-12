@@ -151,7 +151,18 @@ firmware, `MSGQ` in `netdev_soft.c`) and drops any more silently. The relay
 therefore keeps at most 4 of its own messages unacknowledged per member:
 
 - every KEYS carries the number of relay messages received (mod 256);
-- the relay sends only while `sent - acked < 4`.
+- the relay sends only while `sent - acked < 4`;
+- the relay ignores an acknowledgement above what it has sent.
+
+**Counts start at 0 on each join.** Neither the card nor `netdev_soft.c`
+clears its message queue on leave (`msg_head_`/`msg_tail_`,
+`mq_head`/`mq_tail`). Lines from the previous room could therefore be read
+in the next one, and counted in its acknowledgement. The window would then
+read about 255 and stay blocked. Three rules prevent that:
+
+- the relay sends nothing to a viewer after GO;
+- the game drains the queue (NETRECV until empty) after every `net_leave`;
+- the game sets its received count to 0 on every join.
 
 For the same reason a lasting room refuses member-to-member `msg`s with
 error 10. The new game does not use them.
@@ -162,7 +173,7 @@ Up (machine to relay), byte 0 is the kind:
 |---|---|---|
 | 0x80 IDLE | `80` | the heartbeat, every 64 lobby frames (about 4 s) if nothing else went up. Always the exact line `{"op":"msg","to":127,"data":"80"}`, so the production relay can answer it without waking (see "The production relay") |
 | 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4]` | once, after `room`. `code` is the host's chosen code; zeros mean random (from joiners always zeros) |
-| 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys` is the `KEY_*` bits of `plat_keys_a()` OR'd with `input_read` of player 1's input, so a joystick host can start. Bit 0x80 is BREAK, sent only while the relay asks for it (FLAGS) |
+| 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys` is the `KEY_*` bits of `plat_keys_a()` OR'd with `input_read` of player 1's input, so a joystick host can start. Bit 0x80 is BREAK, sent only while the relay asks for it (FLAGS). The relay acts on key edges only, and whenever 0x80 is set it ignores SPACE: on the Spectrum, BREAK is CAPS SHIFT+SPACE |
 | 0x83 END | `83, frame lo, frame hi, hash lo, hash hi, mode, stage, then 4 x (wins, score lo, score hi)` (19 bytes) | once, when the match is over on this machine |
 | 0x84 FORFEIT | `84` | BREAK in a match |
 
@@ -196,6 +207,22 @@ host sees `SPACE START` and the LISTED row.
 Another member's BREAK during the countdown sits that member out. BREAK at
 any other time is handled locally: in the lobby it leaves the room. In the
 list room, UP and DOWN move and LEFT and RIGHT page.
+
+**A held BREAK.** `plat_key_char()` and `plat_break()` read the key's level
+on the ZX and the MZ, and a held ESC repeats on the PC. If one press of
+BREAK lasted across a change of meaning, it would act twice. Three cases
+would throw the player out of the room:
+
+- the host cancels, and FLAGS-off arrives a round trip later while the key
+  is still down;
+- a member sits out near the countdown's end;
+- a forfeit, which now goes straight to `lobby()` without today's 40-frame
+  MATCH LEFT box.
+
+The rule: after any FLAGS change, and on entering `lobby()` from a match,
+the game **ignores BREAK until it has seen the key released**. On the
+relay's side, edges only and "0x80 wins over SPACE" mean that a cancel
+cannot restart the countdown.
 
 A quiet lobby sends one IDLE every 4 s per machine. A change costs one LINE
 per changed row and one KEYS in reply. The first screen takes two windows,
@@ -236,13 +263,20 @@ readies up. When the host starts:
    `MATCH STARTS IN 4` and `PRESS BREAK TO SIT OUT`. On the host's screen
    the second row reads `BREAK CANCELS`.
 2. **Sitting out.** A member's BREAK during the countdown marks it as
-   sitting out this match. Its rows read `YOU SIT OUT THIS MATCH`. It stays
-   in the lobby and is not in the roster: no slot in the mask, no input
-   lines. During the match it gets lines like a member who joined late, and
-   it is in the next start again unless it sits out once more.
-3. **Cancelling.** The host's BREAK cancels the countdown. So does a
-   countdown that ends with fewer than 2 players left among the members not
-   sitting out (`NOT ENOUGH PLAYERS`).
+   sitting out this match, and its rows read `YOU SIT OUT THIS MATCH`.
+   Another BREAK during the countdown undoes that. A member sitting out
+   stays in the lobby and is not in the roster: no slot in the mask, no
+   input lines. During the match it gets lines like a member who joined
+   late. It is in the next start again unless it sits out once more.
+3. **Cancelling.** Any of these cancels the countdown:
+   - the host's BREAK;
+   - a countdown that ends with fewer than 2 players among the members not
+     sitting out (`NOT ENOUGH PLAYERS`);
+   - the host leaving during the countdown. The next member in join order
+     becomes host, and may start again.
+
+   Members who join during the countdown get no FLAGS. Their BREAK leaves
+   the room, and they play from the next match.
 4. **The start.** FLAGS goes off, and the start goes on as in the state
    machine.
 
@@ -426,11 +460,24 @@ for the relay. The first one is **LIST**, the list room. The code entry
 starts blank (`- - - -`) each time. JOIN plus SPACE with all four blank
 makes the game join `LIST`; with some letters typed, SPACE does nothing.
 
+**Protecting the reserved codes.**
+
+- The relay refuses any alias outside the room-code alphabet, so a crafted
+  HELLO cannot claim LIST or any other I/O code.
+- `netUpgrade` routes reserved codes before any lookup. LIST goes to the
+  list room; any other reserved code is refused with error 7, which does
+  not count as a failed join.
+
 **The list room** is a join like any other, so it works on every device:
 NETJOIN on the MZPico and the Unicard, the WebSocket on soft devices. The
-relay answers `room` (slot 0, `slots` 4, `bytes` 4), and the client sends
-HELLO and runs the same lobby loop. The list room never starts a match, and
-each connection gets its own view.
+relay answers `room` (slot 0, `slots` 4, `bytes` 4). The client sends HELLO
+and runs the same lobby loop. The list room never starts a match, and each
+connection gets its own view.
+
+It skips the build check, because its viewers run different builds, and it
+filters the rooms by each viewer's build instead. `NetRoom.fetch` today
+answers a join to an object without a room with error 7 and closes the
+socket. LIST is a special case that sets up its state on its first join.
 
 - **Lines.** Row 0 is `OPEN ROOMS` and `PAGE n OF m`. Rows 1-6 hold the
   rooms, 6 to a page. Row 7 is `SPACE JOIN  BREAK LEAVE`. One room per row,
@@ -454,12 +501,15 @@ each connection gets its own view.
 - **Refresh.** The list is read when the viewer connects and every 10 s
   while it is connected. The relay sends only the rows that changed. The
   highlight stays on its room while that room is still listed.
-- **Picking.** The relay checks its latest data (at most 10 s old) and
-  sends GO with the room's real code. The client copies the code into
-  `net_code`, leaves, and joins it the normal way.
+- **Picking.** The relay checks its latest data (at most 10 s old), sends
+  GO with the room's real code, and then sends that viewer nothing more.
+  The client copies the code into `net_code`, leaves, drains the queue and
+  joins the code the normal way.
 - **When the room filled up meanwhile.** The join fails with error 7. The
-  client shows `ROOM NOT FOUND OR FULL` and, because it came from the
-  list, joins LIST again.
+  client shows `ROOM NOT FOUND OR FULL` and, because it came from the list,
+  joins LIST again. This also covers the registry's lag: a join is a minor
+  event, written at most once a minute, so a room that just filled can
+  stay listed for up to a minute.
 - **Silence and idling.** A viewer silent for 30 s is dropped, and one with
   no key for 10 minutes is closed, as in a lobby.
 
@@ -473,15 +523,32 @@ created with a random code. The chosen code goes to the relay in HELLO.
 **The alias.** The relay records the chosen code as an alias of the room
 when the alias is free:
 
-- no live alias of the same game in the registry (a unique key in D1);
-- no live room under that code (`/exists` on its Durable Object, which
-  also covers classic rooms, as these never report).
+- it is within the room-code alphabet;
+- no live room has that code: `/exists` on its Durable Object, which also
+  covers classic rooms, since these never report;
+- no live alias of the same game holds it.
 
-When it is not free, the room keeps its random code, and row 0 says
+**Claiming.** The unique index on (game, alias) also holds stale rows, and
+a deploy restarts Durable Objects without reliably running their close
+handlers. Re-hosting ANNA right after a deploy would otherwise say TAKEN
+until the hourly cleanup. So a claim runs as one D1 batch:
+
+1. Delete the row holding the alias if it is stale (not updated for 11
+   minutes) or its room's `/exists` (checked just before) returned 0.
+2. Insert the alias.
+
+The unique key then decides between two live claims. When the alias is not
+free, the room keeps its random code, and row 0 says
 `ANNA TAKEN - ROOM KQZT`.
 
-**Routing a join.** A join with a code that has no live room is looked up
-as an alias:
+**Routing a join.** The order, and what each step costs:
+
+1. A reserved code is routed or refused at once.
+2. `/exists` on the room's object: one Durable Object request per join.
+3. Only if that misses, one indexed D1 read for the alias.
+
+Joins are rare next to inputs, so the extra request is negligible. Where
+the alias lookup happens:
 
 - **production:** by the front Worker, in `netUpgrade`, which both
   `mzpico.com/net` and the `api.mzpico.com` shim call. The shim gets the
@@ -499,27 +566,42 @@ as an alias:
 If two hosts claim the same alias at once, the unique key lets only one
 through.
 
-**Lifetime.** An alias lives as long as its room's registry row: deleted
-when the room closes, and ignored once the row is 11 minutes stale.
+A rare race is accepted: a random create and an alias claim for the same
+four letters within the same moment. It can leave a live room whose code
+shadows the alias. Joins then reach the random room, and the alias's host
+sees nobody arrive.
+
+**Lifetime.** An alias lives as long as its room's registry row. It is
+deleted when the room closes, ignored once the row is 11 minutes stale, and
+replaced by the next claim after that.
 
 **Private rooms.** A private room is an unlisted room (`LISTED NO`) with a
 chosen code. It is in no list, on the machine or the web, and the code is
 the password.
 
 **Guessing.** The relay limits failed joins: joins to a code that is
-neither a live room nor a live alias, LIST not counted.
+neither a live room nor a live alias. LIST and the other reserved codes do
+not count.
 
-- **The limit:** 10 per IP address per 10 minutes. After that, every join
-  from that address except LIST gets error 7 until the 10 minutes are up.
-- **What it means for a guesser:** 10 guesses in 10 minutes against
-  331,776 codes is about 115 days, on average, to hit one given room.
-- **Where the count is kept:** per data centre, with the Cache API (a
-  synthetic key from a hash of the address and the 10-minute bucket). That
-  costs no D1 or Durable Object writes, so a guesser cannot spend the free
-  tier.
-- **The reference relay** keeps the same count in memory, by client
-  address.
-- **Per connection:** an unknown code already closes the socket (`net.js`
+- **Who is counted.** An IPv4 address, or an IPv6 /64, since a guesser can
+  rotate addresses within that.
+- **The limit.** 30 failed joins per address in 10 minutes. After that,
+  only further unknown-code lookups from that address are refused (error 7)
+  until the window ends. A correct code or a live alias still joins. So a
+  meetup behind one public IPv4 or a carrier's NAT is not locked out by
+  its own typos.
+- **What it means for a guesser.** 30 guesses per 10 minutes against
+  331,776 codes takes about 38 days on average to hit one given random
+  code. A chosen code that is a dictionary word (ANNA) is far weaker. A
+  private room is only as private as its word, so `docs/setup/README.md`
+  suggests a non-word for private rooms.
+- **Where the count is kept.** Per data centre, with the Cache API (a
+  synthetic key from a hash of the address and the 10-minute bucket). This
+  costs no D1 or Durable Object writes. It is a soft limit, not atomic.
+  It does not protect the account-wide Workers request quota; it only
+  keeps a guess from costing more than a request.
+- **The reference relay** keeps the same count in memory.
+- **Per connection.** An unknown code already closes the socket (`net.js`
   does today), and the MZPico opens a new socket for each NETJOIN. So the
   address is the unit that counts.
 
@@ -552,6 +634,14 @@ The relay is a generic layer plus a module per game.
 **Kept as today:** game, build, code, `bytes`, the frame and hash history.
 
 **New:** the `kind` (classic or lasting).
+
+**Members are keyed by connection, not by slot,** in lasting rooms and in
+the list room. The slot is an attribute, and two members can hold the same
+slot number. For example, A has slot 0, B has 1 and sits out, and C has 2:
+C is dealt slot 1 for the match while B keeps lobby slot 1. Every LIST
+viewer has slot 0. Today `relay.py` keys `room.members` by slot, and
+`net.js`'s `members()` maps the attachments by slot. Both change for
+lasting rooms and LIST; classic rooms may keep the old structure.
 
 **For a lasting room:**
 
@@ -671,7 +761,7 @@ them for the tests. The defaults:
 | `RELAY_IDLE_S` | 600 | idle close; the warning comes 60 s before |
 | `RELAY_COUNTDOWN_S` | 4 | the start countdown |
 | `RELAY_LIST_S` | 10 | the list room's refresh |
-| `RELAY_JOIN_FAILS` | 10 | failed joins per address per 10 minutes |
+| `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) per 10 minutes |
 
 ### The production relay (`workers/site/net.js`)
 
@@ -699,7 +789,10 @@ its deadlines:
 - the lobby's idle warning and close;
 - the list room's 10 s refresh while it has viewers.
 
-It is never set on each input. Today's `net.js` does set it on each input:
+It is set again only when it fires, or when a deadline earlier than the
+set one appears (a countdown, ENDING). Inputs never move it, which would
+bring back the row written per input. Today's `net.js` does set it on each
+input:
 each of those is a row written, and the free plan allows 100,000 a day,
 which is about 50 minutes of 2-machine play. It is being hotfixed in
 mz-catalog to re-arm at most once a minute. In the lobby, events re-arm the
@@ -743,9 +836,13 @@ It holds nothing that identifies a person: no addresses, no names.
   written at most once a minute. A room also writes on any wake when its
   row is more than 5 minutes old, which covers long matches and lobbies
   where only keys are pressed. The row is deleted when the room closes.
-  That is some tens of rows written in a room's life.
+  That is some tens of rows written in a room's life. D1 also counts index
+  updates as rows written (three indexes, so up to about 3 per upsert),
+  which is still negligible. A join is a minor event, so a full room can
+  stay listed for up to a minute; the list room's GO → error 7 → LIST loop
+  covers it.
 - **Reads.**
-  - a join: one alias lookup;
+  - a join: one alias lookup, only when `/exists` misses;
   - a create: one alias check for the random code;
   - the list room: one indexed query every 10 s while someone is viewing;
   - the page's `GET /net/rooms?game=16974` (later): cached for 10 s with
@@ -784,9 +881,12 @@ create(slots 4) + HELLO(code or zeros), or join(code or LIST) + HELLO
 loop:
   lobby(): store LINEs, draw the 8 rows in the box each frame, apply SETUP
            and FLAGS, send KEYS / IDLE;
-           GO -> leave, join that code (from the list: on error 7, join LIST again);
+           GO -> leave, drain the queue, join that code (from the list:
+                 on error 7, join LIST again); every join: received count 0;
            st.state RUNNING after a SETUP -> net_ready for the seed -> play;
-           BREAK -> KEYS bit when FLAGS says so, else leave, title;
+           BREAK (only after a release since the last FLAGS change or
+                  since entering from a match) -> KEYS bit when FLAGS says so,
+                  else leave, title;
            DROPPED / NOLINK -> leave, ROOM CLOSED / NO CONNECTION
   run_match() with seed, mode, table and delay from SETUP, net_slot from NETSTATUS
   after it: link lost -> leave, CONNECTION LOST, title
@@ -821,11 +921,12 @@ map; the added ones are estimates.
 | added: the session loop and `lobby()` | +600 to +700 |
 | added: LINE store and drawing, SETUP, END (`frame_no`, `state_hash`, the players' wins and scores) | +350 code, +240 static |
 | added: FLAGS and the BREAK bit | +30 |
+| added: BREAK ignored until released, the queue drained after leave, the count reset | +40 |
 | added: the list room (blank entry opens LIST, GO, back to LIST after a failed pick) | +120 |
 | added: the chosen code (entry for HOST, the code in HELLO) | +50 |
 | added: the error texts (BUILD MISMATCH hint, ROOM NOT FOUND OR FULL, ROOM CLOSED, RELAY TOO OLD) | +80 |
 | added: the marker (deal, adapt, stage reset, the deathmatch end, the fallback) | +150 |
-| **net** | **about -1,370 to -1,470** |
+| **net** | **about -1,330 to -1,430** |
 
 The 48K (about 130 bytes free) and the 128K (about 20) gain room. Measure
 with `__BSS_END_tail` and the stack watermark (`STACK_MIN`), as for any
@@ -915,7 +1016,13 @@ relay settings:
   - A member's BREAK bit sits it out: it is not in the roster or the mask
     and gets no inputs, and it is in the next start.
   - The host's BREAK cancels. Too few players left after sitting out
-    cancels too.
+    cancels too, and so does the host leaving (a new host follows).
+  - A second BREAK in the countdown undoes sitting out.
+  - A BREAK held across the cancel does not restart the countdown
+    (edges only, and 0x80 wins over SPACE).
+  - Joiners during the countdown get no FLAGS.
+  - Two members holding the same slot number (one sitting out, one dealt
+    into the match) stay apart.
   - Then the slot dealing, SETUP and `start`, in that order. The mask is
     right, the seed is new, and the second match's frames start from 0.
 - **Membership**
@@ -951,14 +1058,22 @@ relay settings:
   - SPACE sends GO with the real code.
   - A room that filled up gives error 7 on the join.
   - A hidden room (`LISTED NO`) is not shown.
+  - LIST accepts any build and filters by it.
+  - Nothing reaches a viewer after GO.
+  - An acknowledgement above what was sent is ignored.
+  - Other reserved codes get error 7 and are not counted as failed joins.
 - **Aliases**
   - A chosen code is granted, and a join by the alias reaches the room.
   - An alias taken by a live alias or a live room (also a classic one) is
     refused, with the TAKEN line.
   - A random code never equals a live alias.
   - The alias is released when the room closes.
-  - After 10 failed joins from one address, joins get error 7 (LIST still
-    works) until the window ends.
+  - A stale row, or a row whose room is gone, is replaced by the next claim
+    at once.
+  - An alias outside the alphabet (LIST, ABIO) is refused.
+  - After 30 failed joins from one address, unknown codes get error 7
+    until the window ends, while a correct code and a live alias still
+    join. IPv6 addresses in one /64 count together.
 
 The same file runs against `wrangler dev` for `net.js`, which adds the D1
 table to the setup; the `vars` are shortened there.
@@ -974,7 +1089,12 @@ table to the setup; the `vars` are shortened there.
   and machines of different speeds (a 48K with tones against a browser or
   a PC). No healthy machine is marked after it.
 - A cut at frame 0 checks that F = 0.
-- `BREAK_AT` now means forfeit. `SITOUT=1` presses BREAK in the countdown.
+- `BREAK_AT` now means forfeit, with BREAK held for a second: the machine
+  must stay in the room.
+- `SITOUT=1` presses BREAK in the countdown and holds it past the
+  countdown's end; the machine must stay.
+- `CANCEL=1`: the host presses BREAK in the countdown and holds it; the
+  host must stay.
 - A run where P1 goes gone and the link is lost later checks that
   CONNECTION LOST can still be dismissed.
 - `JOIN=LIST` joins through the list room. `CODE=ANNA` hosts with a chosen
@@ -1072,7 +1192,8 @@ The owner's answers to the earlier open questions:
    leaving is a win.
 4. **Who starts.** The host alone, once 2 or more players are in; two local
    players on one machine are enough, and nobody readies up. A 4-second
-   countdown lets any member sit the match out with BREAK. This keeps #44's
+   countdown lets any member sit the match out with BREAK (a second BREAK
+   undoes it). This keeps #44's
    simplicity without dragging in a member who doesn't want to play.
 5. **Scores.** Matches won (deathmatch) and best score (co-op), per machine
    and local player, lost when the machine leaves, and not given back on
@@ -1103,15 +1224,17 @@ registry moved before the game's lobby in the step order.
 
 ## Still open
 
-1. **A member whose people are away** cannot press BREAK, so its machine
-   plays the match with idle players. Should the relay sit out, on its own,
-   a member with no key for some minutes? It knows from KEYS. The cost is a
-   setting and a rule, with no client change.
-2. **The failed-join limit is counted per data centre**, through the Cache
-   API. A guesser spread over many data centres gets 10 tries in each. That
-   is acceptable for party games, but a Durable Object counter would be
-   exact at the cost of requests.
-3. **To verify when implementing** (not decisions):
+1. **Sitting out a member who is away, automatically.** A member whose
+   people are away cannot press BREAK, so its machine plays the match with
+   idle players. "No key in the lobby for some minutes" is the wrong signal:
+   it would also catch a present player who is just waiting.
+
+   A better signal: the BomberNet module saw the member's player bytes all
+   zero through the whole previous match. It sits that member out of the
+   next match automatically, shown as `AWAY`, and any key from the member
+   clears it. The cost is a rule in the module, with no client change.
+   Should it be done?
+2. **To verify when implementing** (not decisions):
    - whether auto-answered IDLE messages count as requests;
    - whether socket attachments count as rows written;
    - that the MZ-800 build has room for `NET_UNICARD_CLASSIC`, if it is
