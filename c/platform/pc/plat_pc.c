@@ -393,7 +393,15 @@ void plat_frame_sync(void) {                    /* 60 ms */
     int32_t left = (int32_t)(next_frame - now());
     plat_frame_idle = left <= 0 ? 0 : left > 255 ? 255 : (uint8_t)left;
   }
-  while ((int32_t)(now() - next_frame) < 0) ;
+  {                                       /* the keys pressed meanwhile (core/input.c), once a tick; not the */
+    uint32_t t, held_at = 0;              /* sticks: reading one stops the interrupts for a while */
+    while ((int32_t)((t = now()) - next_frame) < 0)
+      if (t != held_at && !title_mode) {
+        held_at = t;
+        input_held[INPUT_KBD_A] |= plat_keys_a();
+        input_held[INPUT_KBD_B] |= plat_keys_b();
+      }
+  }
 #ifdef PC_TEST
   if (!title_mode) t_start = pc_time();        /* the frame's work: from here to the next sync, the next flush included */
 #endif

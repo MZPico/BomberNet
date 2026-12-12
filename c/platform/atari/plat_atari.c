@@ -280,7 +280,14 @@ void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or
   }
   t_start = 0;
 #endif
-  while ((uint8_t)(RTCLOK - last_tick) < need) tones_due();
+  while ((uint8_t)(RTCLOK - last_tick) < need) {
+    tones_due();
+    /* the sticks pressed meanwhile (core/input.c); not the keys: plat_keys_a
+     * reads them once a frame (its first call decides, fire counted in the
+     * vertical blank), a call here would make that the wait's start */
+    input_held[INPUT_JOY1] |= plat_joy(0);
+    input_held[INPUT_JOY2] |= plat_joy(1);
+  }
   tones_due();
   last_tick = RTCLOK;
 #ifdef ATARI_TEST

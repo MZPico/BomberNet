@@ -203,7 +203,7 @@ void plat_frame_sync(void) {                    /* 60 ms: 3 PAL frames, or 4,3,4
   }
   t_start = 0;
 #endif
-  while ((uint8_t)(c64_ticks - last_tick) < need) ;
+  while ((uint8_t)(c64_ticks - last_tick) < need) input_hold();   /* the keys pressed meanwhile (core/input.c) */
   last_tick = c64_ticks;
 #ifdef C64_TEST
   if (!title_mode) t_start = cycles();         /* the frame's work: from here to the next sync, the next flush included */

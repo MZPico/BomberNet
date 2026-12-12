@@ -268,7 +268,7 @@ void plat_frame_sync(void) {                    /* 60 ms: 3 TV frames at 50 Hz, 
     uint32_t el = (st_time() - sync_out_t) / (TIMER_HZ / 1000);
     plat_frame_idle = el >= FRAME_MS ? 0 : (uint8_t)(FRAME_MS - el);
   }
-  while (FRCLOCK - last_tick < need) Vsync();
+  while (FRCLOCK - last_tick < need) { Vsync(); input_hold(); }   /* the keys pressed meanwhile (core/input.c) */
   last_tick = FRCLOCK;
   sync_out_t = st_time();
 #ifdef ST_TEST

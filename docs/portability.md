@@ -23,7 +23,7 @@ speed-ups from turning into copies of the game.
      Each one keeps its C version in the shared code as the reference, and a
      machine uses it only when its `plat_config.h` asks for it
      (`PLAT_ASM_COMPOSITE`, `PLAT_ASM_HASH`, `PLAT_ASM_TEXT`,
-     `CPU_ASM_NETLINE`). Their declarations, with the compiler's calling
+     `PLAT_ASM_HOLD`, `CPU_ASM_NETLINE`). Their declarations, with the compiler's calling
      conventions, go in `c/cpu/<processor>/cpu.h`, not in the shared headers.
 3. **Only plain loops become assembly, never game rules.** Copying the
    playfield, hashing bytes, printing digits, building and reading the
@@ -53,7 +53,8 @@ speed-ups from turning into copies of the game.
 
 - `c/platform/<machine>/`: `plat_config.h`, the functions of
   `core/platform.h` (screen flush from the 40 x 25 grid of logical cells,
-  keys, joysticks, tones, frame timing), the tables from logical cells to
+  keys, joysticks, tones, frame timing: the frame sync calls `input_hold`
+  while it waits, so that a short press is not lost), the tables from logical cells to
   the machine's characters or pixels (generated, like
   `tools/make_zx_tables.py`), and a `tcp.h` for its network hardware.
 - The screen is a grid of logical cells, so a machine with a character

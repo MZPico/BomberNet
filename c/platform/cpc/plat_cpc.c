@@ -140,7 +140,7 @@ static void tones_due(void);
 static uint8_t last_tick;
 
 void plat_frame_sync(void) {               /* a game frame is three TV frames: 18 interrupts */
-  while ((uint8_t)(cpc_ticks - last_tick) < 18) tones_due();
+  while ((uint8_t)(cpc_ticks - last_tick) < 18) { tones_due(); input_hold(); }   /* (keys pressed meanwhile: core/input.c) */
   tones_due();                             /* also after a late frame, which does not wait */
   last_tick = cpc_ticks;
 }
