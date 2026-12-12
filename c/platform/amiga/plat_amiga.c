@@ -1,3 +1,4 @@
+/* (CI probe: this comment only) */
 /* Amiga: the platform layer (core/platform.h), docs/port-amiga.md. An OS
  * program: it runs from Workbench or the Shell on a screen of its own and
  * leaves the OS running (a TCP/IP stack is an OS process).
