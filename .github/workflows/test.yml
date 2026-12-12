@@ -1,9 +1,10 @@
 # The deterministic tests: no emulator in real time, nothing that depends on
 # the machine's speed. Every recording replayed (the host simulator native and
 # big-endian, the browser build in Node.js, the Spectrum and the CPC in the
-# Python emulators); network matches through the local relay (the Spectrum, 2
-# and 4 players, its stack watermark; the CPC; against BomberNet 0.2.0 both
-# ways); the relay's protocol tests (classic and lasting rooms) and the
+# Python emulators); network matches through the local relay in lasting rooms
+# (the Spectrum, 2 and 4 players, its stack watermark, matches in a row, chosen
+# codes, the list of rooms, sitting out, cancelling, AWAY, a forfeit; the CPC;
+# BomberNet 0.3.1 against it and in a classic room); the relay's protocol tests (classic and lasting rooms) and the
 # software network device.
 name: test
 
@@ -94,6 +95,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                        # the v0.3.1 tag: its relay, for RELAY TOO OLD (tools/lobby_test.py)
       - name: the relay
         run: |
           python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
@@ -113,8 +116,12 @@ jobs:
           (cd c && cc -O1 -DHOST -DNET_BINARY_INPUT -Icore -Icommon -Iplatform/host platform/host/softnet_test.c \
              common/netdev_soft.c common/ws.c platform/host/tcp_posix.c -o build/softnet_test)
           sh tools/softnet_test.sh 60
+      - name: the lasting rooms' lobby, networked machines on the PC (a relay of its own, with short time limits)
+        run: |
+          tools/build_netsim.sh
+          build/venv/bin/python tools/lobby_test.py
       - if: failure()
-        run: tail -100 build/relay.log; tail -100 build/rooms-relay.log || true
+        run: tail -100 build/relay.log; tail -100 build/rooms-relay.log || true; tail -100 build/lobby_relay_*.log || true
 
   z80:
     needs: changes
@@ -124,7 +131,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0                        # the v0.2.0 tag, for the mixed-version matches
+          fetch-depth: 0                        # the v0.3.1 tag, for the mixed-version matches
       - name: toolchain versions
         run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
       - name: builds (z88dk in Docker)
@@ -132,11 +139,11 @@ jobs:
           docker pull -q "$Z88DK_IMAGE"
           export PATH="$PWD/tools/ci/z88dk:$PATH"
           # side by side (zsdcc takes about 100 s a build), each one's output shown when it is done
-          git worktree add -q build/v020 v0.2.0
+          git worktree add -q build/v031 v0.3.1
           build() { mkdir -p "$1" && cd "$1" && cmake -DPLATFORM="$2" -DZ80_LIST=OFF "$3" > /dev/null && make > build.log 2>&1 && r=0 || r=$?; cat build.log; return $r; }
           pids=()
           for p in zx:zx zx128:zx128 cpc:cpc; do (build build/${p#*:} ${p%%:*} ../../c) & pids+=($!); done
-          (build build/v020/build/zx zx ../../c) & pids+=($!)
+          (build build/v031/build/zx zx ../../c) & pids+=($!)
           fail=0; for p in "${pids[@]}"; do wait $p || fail=1; done; exit $fail
       - name: emulators and the relay
         run: |
@@ -159,11 +166,30 @@ jobs:
           A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_NEXT=1 NEXT_TIMING=7 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
           A_BUILD=build/zx128 B_BUILD=build/zx QUIET=1 A_NEXT=1 build/venv/bin/python tools/lockstep_zx.py 200
           A_BUILD=build/zx128 B_BUILD=build/zx128 B_NEXT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
-      - name: Spectrum link gone silent mid-match, 48K, 128K and Next (both end with CONNECTION LOST in about 10 s)
+      - name: Spectrum lasting room (matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit)
+        run: |
+          relay() {                               # the relay again, with the given limits
+            pkill -f 'uvicorn relay:app' || true
+            for i in $(seq 50); do nc -z 127.0.0.1 8765 || break; sleep 0.2; done
+            (cd relay && env "$@" ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 >> ../build/relay.log 2>&1 &)
+            for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
+            nc -z 127.0.0.1 8765                  # not back: the step fails here
+          }
+          relay RELAY_COUNTDOWN_S=2
+          MATCHES=3 QUIET=1 build/venv/bin/python tools/lockstep_zx.py
+          CODE=ANNA QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
+          JOIN=LIST QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
+          SITOUT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
+          CANCEL=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
+          AWAY=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
+          BREAK_AT=40 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
+          MACHINES=4 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
+          relay
+      - name: Spectrum link gone silent mid-match, 48K, 128K and Next (A ends with CONNECTION LOST in about 10 s, B plays on)
         run: |
           # the relay with WebSocket pings 5 minutes apart for these: the emulators run slower than
           # real time, and its default (a ping every 20 s, 20 s to answer) hangs up on the silent
-          # machine before the other one's 10 s (emulated) run out; the other steps keep the default
+          # machine before its 10 s (emulated) run out; the other steps keep the default
           relay() {
             pkill -f 'uvicorn relay:app' || true
             for i in $(seq 50); do nc -z 127.0.0.1 8765 || break; sleep 0.2; done
@@ -178,10 +204,11 @@ jobs:
           relay
       - name: CPC match
         run: build/venv/bin/python tools/lockstep_cpc.py 300
-      - name: against BomberNet 0.2.0, both ways
+      - name: BomberNet 0.3.1 (two in a classic room on this relay; against this build both ways, BUILD MISMATCH)
         run: |
-          B_BUILD=build/v020/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
-          A_BUILD=build/v020/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
+          A_BUILD=build/v031/build/zx B_BUILD=build/v031/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
+          B_BUILD=build/v031/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py
+          A_BUILD=build/v031/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py
       - if: failure()
         run: tail -100 build/relay.log
 
