@@ -714,7 +714,26 @@ only. What it does need is kept where an eviction cannot lose it:
   (slot, F) and the END payloads.
 
 The next marker frame stays in memory. After a reload the relay starts
-again from F; duplicate markers are harmless.
+again from the slowest live member's highest frame minus 8 (the largest
+delay; a machine that sent frame h has run frame h - delay, so it holds
+every frame before), or from F if that is later. Starting from F could
+leave the markers far behind, 16 per input, while the waiting machines
+send nothing. Duplicate markers are harmless.
+
+Also for a reload (step 3's review):
+
+- A member the relay removes (silent, lost, leaving) has its attachment
+  overwritten before its socket is closed. A dead link never answers the
+  Close and stays among the object's sockets for minutes; without that, a
+  reload would bring it back as a member.
+- The idle time, written at most once a minute, is taken as the latest of
+  it and the members' last keys (in their attachments).
+- Silent lobby members are removed at the start of every event, before
+  the event decides anything (a join's room-full check, the host's start).
+
+A member that does not acknowledge must not grow its queue without end:
+a queued FLAGS gives way to the next one, and at most 8 relay messages
+wait per member (both relays).
 
 ### The state machine of a lasting room
 
@@ -862,27 +881,32 @@ its deadlines:
 
 It is set again only when it fires, or when a deadline earlier than the
 set one appears (a countdown, ENDING). Inputs never move it, which would
-bring back the row written per input. Today's `net.js` does set it on each
-input:
-each of those is a row written, and the free plan allows 100,000 a day,
-which is about 50 minutes of 2-machine play. It is being hotfixed in
-mz-catalog to re-arm at most once a minute. In the lobby, events re-arm the
-idle times at most once a minute.
+bring back the row written per input. The classic rooms' `net.js` did set
+it on each input: each of those is a row written, and the free plan allows
+100,000 a day, which was about 50 minutes of 2-machine play. mz-catalog
+7f1c4a2 made it re-arm at most once a minute. In the lobby, events re-arm
+the idle times at most once a minute. A deadline already due is set 250 ms
+ahead (`ALARM_MIN_MS` in `net-rooms.js`), so the decision comes close to
+its time; a deadline cannot sit in the past, since when everyone is level
+the silence check is the time of the check plus 5 s.
 
-**Rows written per match-hour:**
+**Rows written per match-hour** (as built at step 3):
 
 - about 720 silence alarms;
-- a handful of storage writes (start, gone, ENDs, back to the lobby);
-- 4 countdown alarms per start;
-- the registry's row updates.
+- per match, about 6 alarms (the FLAGS wait, the countdown's 4 seconds,
+  the start's 2 s) and about 10 storage writes (the countdown, its start,
+  the deal, `start`, each END, ENDING, back to the lobby, a gone member);
+  at 3 to 4 minutes a match, about 250 an hour;
+- the registry's row updates (step 4).
 
-That is about 800, or roughly 120 match-hours a day within 100,000 rows.
+That is about 1,000, or roughly 100 match-hours a day within 100,000 rows.
+Rows are not the binding limit, requests are (below).
 Attachments are not storage rows. Checked at step 3: Cloudflare's pricing
 counts `setAlarm()` and storage writes and deletes as rows written and
 never names `serializeAttachment()`; the WebSocket best-practices page
 describes the attachment as a copy kept with the connection (at most
 16 KiB, lost when the socket closes), and sends data that must outlive
-the socket to the Storage API. `net.js` therefore writes a member's
+the socket to the Storage API. `net-rooms.js` therefore writes a member's
 attachment on every change (in a match, once per input of that member)
 and storage only at decisions. Not measured on the account's analytics.
 
@@ -890,11 +914,14 @@ A silent lobby member is checked whenever the object wakes (any event,
 the idle warning, a start), not with an alarm of its own: that would wake
 every quiet lobby every 30 s.
 
-**Requests and duration in a match** are as today. Incoming WebSocket
-messages count 20:1 against 100,000 requests a day, about 6,000 an hour for
-2 machines, as `net.js` notes. An awake 128 MB object uses up 13,000 GB-s
-in about 28 hours. Lasting rooms add only the lobby's few messages per
-event.
+**Requests and duration in a match** are as in classic rooms, and requests
+are the binding limit. Incoming WebSocket messages count 20:1 against
+100,000 requests a day: about 17 input lines a second per machine make
+about 6,100 requests an hour for 2 machines and 12,200 for 4. Each alarm
+invocation is a request too, about 720 an hour. That is about 15
+match-hours a day with 2 machines, or about 7 with 4, as for classic rooms.
+An awake 128 MB object uses up 13,000 GB-s in about 28 hours. Lasting rooms
+add only the lobby's few messages per event.
 
 ### The registry (D1)
 

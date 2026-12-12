@@ -31,6 +31,7 @@ GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S = (float(SETTINGS[k]) for 
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S"))
 URL = sys.argv[1] if len(sys.argv) > 1 else None
 TCP = None                      # (host, port) of the relay's JSON-lines port, when we started it
+DURABLE = False                 # the relay is mz-catalog's Durable Object (found out in main)
 
 UP, DOWN, RIGHT, LEFT, SPACE, BREAK = 0x01, 0x02, 0x04, 0x08, 0x10, 0x80
 MARK = "ffffffff"
@@ -695,7 +696,7 @@ async def t_idle():
     await a.wait(lambda: a.rows[0].strip())
     a.heartbeat = a.auto_ack = False
     # the production relay checks silence when it wakes (here: the idle warning), relay.py every tick
-    d = await a.wait(lambda: a.ops("dropped"), max(SILENT_S, IDLE_S - min(60, IDLE_S / 2)) + 2)
+    d = await a.wait(lambda: a.ops("dropped"), max(SILENT_S, IDLE_S - min(60, IDLE_S / 2)) + 2 if DURABLE else SILENT_S + 2)
     check(d and d[0]["slot"] == 0, "a silent lobby member is removed")
     await a.close()
 
@@ -1072,11 +1073,137 @@ async def t_unit2():
     got[0].delete()
 
 
+class DeadPeer:
+    """A machine whose link died: it joins, says HELLO, and from then on reads nothing and answers
+    nothing, not even the relay's Close (a raw socket, so no library answers for it)."""
+    async def join(self, code):
+        import ssl, base64, urllib.parse
+        u = urllib.parse.urlparse(URL + "?game=%d&code=%s" % (GAME, code))
+        tls = u.scheme == "wss"
+        self.r, self.w = await asyncio.open_connection(u.hostname, u.port or (443 if tls else 80),
+                                                       ssl=ssl.create_default_context() if tls else None,
+                                                       server_hostname=u.hostname if tls else None)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.w.write((f"GET {u.path}?{u.query} HTTP/1.1\r\nHost: {u.netloc}\r\nUpgrade: websocket\r\n"
+                      f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        await self.r.readuntil(b"\r\n\r\n")
+        for obj in ({"op": "join", "game": GAME, "build": BUILD, "code": code},
+                    {"op": "msg", "to": 127, "data": hello().hex()}):
+            data, mask = json.dumps(obj, separators=(",", ":")).encode(), os.urandom(4)
+            self.w.write(bytes([0x81, 0x80 | len(data)]) + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(data)))
+        await self.w.drain()
+
+    def close(self):
+        self.w.transport.abort()
+
+
+async def evict(c):
+    """the production relay under wrangler dev with RELAY_TEST_EVICT=1: forget its memory, as an
+    eviction does. False when the relay has no such hook (relay.py, staging)."""
+    n = len(c.events)
+    await c.send({"op": "test-evict"})
+    return bool(await c.wait(lambda: any(isinstance(e, dict) and e.get("op") in ("test-evicted", "error")
+                                         for e in c.events[n:]), 3)) and \
+        any(isinstance(e, dict) and e.get("op") == "test-evicted" for e in c.events[n:])
+
+
+async def t_dead_member():
+    print("-- a dead member: silent, closed without an answer, and never back after a reload")
+    a, b, c = await lasting_room(3)
+    d = DeadPeer()
+    await d.join(a.code)
+    await a.wait(lambda: a.ops("members")[-1]["count"] == 4)
+    await asyncio.sleep(SILENT_S + 0.3)
+    e = await Client("E").open()                 # 3 live members (IDLE answered) and the dead one
+    r = await e.join(a.code)
+    check(r and r["op"] == "room" and r["slot"] == 3, f"a join after the dead member's silence is not refused ({r})")
+    await e.wait(lambda: e.rows[4].strip())
+    s = await start_match([a, b, c, e])
+    check(s[0] and s[0]["mask"] == 0b1111, "the start counts the live members only")
+    await play([a, b, c, e], range(3))
+    await finish([a, b, c, e], end_msg(frame=3))
+    if await evict(a):                           # the dead peer still holds its socket
+        n = len(a.ops("members"))
+        await e.close()
+        check(await a.wait(lambda: len(a.ops("members")) > n) and a.ops("members")[-1]["count"] == 3,
+              "after a reload the dead member is no member: E leaves, 3 left")
+        f = await Client("F").open()
+        r = await f.join(a.code)
+        check(r and r["op"] == "room", "and a fourth machine joins")
+        await f.close()
+    else:
+        print("     (no eviction hook: the reload part is skipped)")
+        await e.close()
+    d.close()
+    await close_all([a, b, c])
+
+
+async def t_reload():
+    print("-- a reload (eviction): windows, the idle time, markers")
+    a, b, c = await lasting_room(3)
+    if not await evict(a):
+        print("     (no eviction hook: skipped)")
+        await close_all([a, b, c])
+        return
+    n = len(a.lines)
+    await a.tap(LEFT)
+    check(await a.wait(lambda: len(a.lines) > n and "CO-OP" in a.rows[0]), "after a reload the window and the lines go on")
+    await asyncio.sleep(IDLE_S - min(60, IDLE_S / 2) - 1)
+    await b.tap(DOWN)                            # a key that changes nothing: the idle time stays unwritten
+    await evict(a)
+    await asyncio.sleep(1.5)                     # past the warning the written idle time would give
+    check("ROOM CLOSES" not in a.rows[5], "after a reload the idle time is the last key's")
+    await start_match([a, b, c])
+    await play([a, b, c], range(10))
+    await c.close()
+    await a.wait(lambda: (2, 9, MARK) in a.inputs)
+    for f in range(10, 41):                      # 31 frames on: the markers keep up
+        await play([a, b], [f])
+    await b.wait(lambda: (2, 40, MARK) in b.inputs)
+    await evict(a)
+    await a.input(41)                            # one input: its markers must reach frame 41
+    check(await b.wait(lambda: (2, 41, MARK) in b.inputs, 3), "after a reload the markers go on from near the frames played, not from F")
+    await b.input(41)
+    await play([a], range(42, 46))               # B stops: lost by the stall rule, from attachments' frames
+    d = await b.wait(lambda: b.ops("dropped"), GONE_S + 3)
+    check(d and d[0]["slot"] == 1 and await a.wait(lambda: (1, 42, MARK) in a.inputs), "after a reload the stall rule uses the frames sent")
+    await close_all([a, b])
+
+
+async def t_outbox():
+    print("-- a member that does not acknowledge: its queue stays small")
+    a, b = await lasting_room(2)
+    await b.wait(lambda: len(b.kinds(0)) == 4)
+    await asyncio.sleep(0.3)
+    b.auto_ack = False
+    await a.tap(SPACE)                           # its window fills with FLAGS and lines
+    await asyncio.sleep(0.3)
+    for _ in range(12):                          # start and cancel, again and again
+        await a.press(BREAK | SPACE); await asyncio.sleep(0.05)
+        await a.press(0); await a.tap(SPACE); await asyncio.sleep(0.05)
+    await a.press(BREAK | SPACE); await asyncio.sleep(0.05); await a.press(0)
+    n = len(b.kinds(4))
+    b.auto_ack = True
+    await b.press(0)
+    await b.wait(lambda: "MACHINE 1 STARTS" in b.rows[7] and "CANCELLED" in b.rows[5], 5)
+    await asyncio.sleep(0.5)
+    got = b.kinds(4)[n:]
+    check(len(got) <= 2 and (not got or got[-1] == bytes([4, 0])), f"queued FLAGS give way to the latest ({len(got)} after the window opened)")
+    await close_all([a, b])
+
+
 async def main():
+    global DURABLE
+    # the Durable Object refuses an unknown code as the socket opens; relay.py waits for the join
+    try:
+        async with websockets.connect(URL + "?game=%d&code=ZZZZ" % GAME) as w:
+            DURABLE = json.loads(await asyncio.wait_for(w.recv(), 1)).get("code") == 7
+    except Exception:
+        pass
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_winner_leaves, t_held_keys, t_flags_wait, t_two_marked, t_unit,
-             t_review2, t_unit2]
+             t_review2, t_unit2, t_dead_member, t_reload, t_outbox]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
     if unknown:
