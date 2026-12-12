@@ -226,6 +226,7 @@ extern uint8_t net_abort;         /* 0 none, else NETST_DESYNC / NETST_DROPPED /
 #define NET_ABORT_BREAK 7          /* BREAK pressed while waiting for the others */
 extern char net_code[5];
 uint8_t input_read(uint8_t source);
+uint8_t input_now(uint8_t source);           /* the source's keys down now (input_read: and those held) */
 void net_match_start(void);                  /* prime the first net_delay steps */
 /* Seats: player p is played on device slot net_table[p] >> 2, local player
  * (net_table[p] & 3) there; 0xff = no seat. The host builds the table in the

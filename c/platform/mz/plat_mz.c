@@ -587,6 +587,7 @@ void mz_frame_sync(uint16_t ticks) __naked {
     ld   (fsync_ticks),bc
 fsync_loop:
     call mz_tones_due       ; a tone due to end meanwhile
+    call _input_hold        ; the keys pressed meanwhile (core/input.c)
     ld   a,0x40             ; latch counter 1
     ld   (0xe007),a
     ld   a,(0xe005)

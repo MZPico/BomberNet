@@ -191,6 +191,7 @@ void present_frame(void) {
   flush_screen();
   players_colours();
   hud_colours();
+  memset(input_held, 0, sizeof input_held);   /* the keys of this frame's wait only (input.c) */
   plat_frame_sync();
 }
 

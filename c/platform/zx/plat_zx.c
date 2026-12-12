@@ -222,7 +222,7 @@ void plat_frame_sync(void) {                       /* a game frame is three TV f
     if (d > 3) { test_late++; test_lost += d - 3; }
   }
 #endif
-  while ((uint8_t)(*FRAMES_LO - last_tick) < 3) TONES_DUE();
+  while ((uint8_t)(*FRAMES_LO - last_tick) < 3) { TONES_DUE(); input_hold(); }   /* (keys pressed meanwhile: core/input.c) */
   TONES_DUE();                                     /* also after a late frame, which does not wait */
   TONE_FRAME();
   last_tick = *FRAMES_LO;

@@ -1,5 +1,6 @@
 /* Core loops in Z80 assembly, for the Z80 machines that ask for them in
- * plat_config.h (PLAT_ASM_COMPOSITE, PLAT_ASM_HASH, PLAT_ASM_TEXT). The C in
+ * plat_config.h (PLAT_ASM_COMPOSITE, PLAT_ASM_HASH, PLAT_ASM_TEXT,
+ * PLAT_ASM_HOLD). The C in
  * core/ is the reference; see docs/portability.md. No hardware access; IY is
  * not touched (the Spectrum ROM interrupt needs it). */
 #include <stdint.h>
@@ -146,6 +147,30 @@ hr_done:
     ret
   __endasm;
 }
+
+#ifdef PLAT_ASM_HOLD
+/* input_hold (core/input.c): input_held[s] |= input_now(s) for the sources
+ * 4..1. In C, sccz80 made 58 bytes of it; this is 21. */
+void input_hold(void) __naked {
+  __asm
+    ld   bc,4               ; C = the source
+ih_loop:
+    push bc                 ; kept
+    push bc                 ; the argument of input_now
+    call _input_now         ; -> L
+    pop  bc
+    pop  bc
+    ld   a,l
+    ld   hl,_input_held
+    add  hl,bc
+    or   (hl)
+    ld   (hl),a
+    dec  c
+    jr   nz,ih_loop
+    ret
+  __endasm;
+}
+#endif
 
 #ifdef PLAT_ASM_TEXT
 /* Text into the draw buffer, character by character through a mapping; they

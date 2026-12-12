@@ -34,11 +34,18 @@
 static uint8_t keydown[128];
 static uint8_t pad[2];                    /* the gamepads' key masks */
 
-EMSCRIPTEN_KEEPALIVE void web_key(int code, int down) { if (code > 0 && code < 128) keydown[code] = (uint8_t)(down != 0); }
+/* The events arrive while the game sleeps (plat_frame_sync, plat_delay): a
+ * press is kept for the next read (core/input.c), even if it is let go
+ * before the frame's sleep ends. */
+EMSCRIPTEN_KEEPALIVE void web_key(int code, int down) {
+  if (code > 0 && code < 128) keydown[code] = (uint8_t)(down != 0);
+  if (down) input_hold();
+}
 EMSCRIPTEN_KEEPALIVE void web_pad(int n, int mask) {
   if (n < 0 || n > 1) return;
   pad[n] = (uint8_t)mask;
   if (joy_type == JOY_NONE) joy_type = 1;   /* a gamepad: the JOYSTICK row offers it */
+  if (mask) input_hold();
 }
 
 /* ---- the screen ---- */

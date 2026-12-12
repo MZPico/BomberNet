@@ -272,7 +272,7 @@ void plat_frame_sync(void) {                    /* 60 ms: 3 PAL frames, or 4,3,4
     uint32_t el = (eclock() - sync_out_e) / (eclock_hz / 1000);
     plat_frame_idle = el >= FRAME_MS ? 0 : (uint8_t)(FRAME_MS - el);
   }
-  while (amiga_ticks - last_tick < need) WaitTOF();
+  while (amiga_ticks - last_tick < need) { WaitTOF(); input_hold(); }   /* the keys pressed meanwhile (core/input.c) */
   last_tick = amiga_ticks;
   sync_out_e = eclock();
 #ifdef AMIGA_TEST
