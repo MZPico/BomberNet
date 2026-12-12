@@ -59,7 +59,16 @@ class Esp01:
     BYTE_T = 3500000 * 10 // 115200
     GUARD_T = 70000                                # 20 ms
     FIFO = 2048                                    # the receive FIFO
-    EXPECT = ('api.mzpico.com', 80)                # what CIPSTART must name (the game's relay, netdev_soft.c)
+    EXPECT = ('api.mzpico.com', 80)                # what CIPSTART must name when the program has no relay field
+
+    def expect(self):
+        """The relay the program names: its net_relay_cfg (c/common/netdev_soft.c, which
+        tools/set_relay.py rewrites): BNRELAY, the host in 46 bytes, the port little-endian."""
+        mem = self.z.read(0x5b00, 0xa500, page=0)
+        i = mem.find(b'BNRELAY\0')
+        if i < 0: return self.EXPECT
+        f = mem[i + 8:i + 56]
+        return f[:46].split(b'\0')[0].decode('latin-1'), f[46] | f[47] << 8
 
     def __init__(self, z, relay):
         self.z, self.relay = z, relay
@@ -155,10 +164,10 @@ class Esp01:
             else: self.say('\r\nERROR\r\n')
         elif c.startswith('AT+CIPSTART="TCP","'):
             m = re.match(r'AT\+CIPSTART="TCP","([^"]+)",(\d+)$', c)
-            if self.relay and (not m or (m.group(1), int(m.group(2))) != self.EXPECT):
-                # sent to the local relay whatever it names, but it must name the game's relay: a
+            if self.relay and (not m or (m.group(1), int(m.group(2))) != self.expect()):
+                # sent to the local relay whatever it names, but it must name the program's relay: a
                 # command built from swapped arguments (the host's pointer as the port) fails here
-                self.bad = c; print(f'ESP: CIPSTART names {c!r}, not {self.EXPECT}', file=sys.stderr, flush=True)
+                print(f'ESP: CIPSTART names {c!r}, not {self.expect()}', file=sys.stderr, flush=True)
                 self.say('\r\nERROR\r\n'); return
             try:
                 s = socket.create_connection(self.relay if self.relay else (m.group(1), int(m.group(2))), timeout=10)

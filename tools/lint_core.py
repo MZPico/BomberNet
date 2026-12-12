@@ -9,7 +9,8 @@ broke a port before. Comments and strings are left out. Exit 1 on a find.
    marker on every definition too: zsdcc drops __smallc without a word when
    only the prototype has it, and the definition and the callers in its file
    then pass the arguments the other way round. Assembly that calls a C
-   function with arguments needs that function ASM_ARGS too."""
+   function with arguments needs that function ASM_ARGS too, and a __naked
+   function with arguments needs ASM_ARGS / TCP_ARGS or __z88dk_fastcall."""
 import glob, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -21,7 +22,7 @@ fails = 0
 MARKERS = ('ASM_ARGS', 'TCP_ARGS')
 HEADERS = [f for p in ('core', 'common', 'cpu/z80', 'platform/zx', 'platform/mz', 'platform/cpc')
            for f in sorted(glob.glob(os.path.join(ROOT, 'c', p, '*.h')))]
-PROTO = re.compile(r'\b(\w+)\s*\([^;{}()]*\)\s*(ASM_ARGS|TCP_ARGS)\s*;')
+PROTO = re.compile(r'\b(\w+)\s*\([^;{}()]*\)[^;{}()]*?\b(ASM_ARGS|TCP_ARGS)\b[^;{}()]*;')
 DEF = re.compile(r'^[ \t]*(?:static\s+)?[A-Za-z_][\w \t\*]*?\b(\w+)\s*\(([^;{}()]*)\)([^;{}()]*)\{', re.M)
 blank = lambda src: CODE.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), src)
 marked = {}
@@ -36,19 +37,41 @@ for f in FILES:
             print(f'{os.path.relpath(f, ROOT)}:{line}: {name} is declared {marked[name]}: its definition needs it too '
                   f'(zsdcc would drop __smallc and swap the arguments)')
             fails += 1
+# a __naked function with arguments reads them from the stack in assembly: it must say how they come
+# (ASM_ARGS / TCP_ARGS, or __z88dk_fastcall: the one argument in HL)
+for f in FILES:
+    code = blank(open(f, encoding='latin-1').read())
+    for m in DEF.finditer(code):
+        name, params, after = m.group(1), m.group(2).strip(), m.group(3)
+        if '__naked' in after and params not in ('', 'void') and '__z88dk_fastcall' not in after \
+                and not any(k in after for k in MARKERS):
+            line = code.count('\n', 0, m.start(1)) + 1
+            print(f'{os.path.relpath(f, ROOT)}:{line}: {name} is __naked with arguments: mark it ASM_ARGS (prototype and '
+                  f'definition) or __z88dk_fastcall')
+            fails += 1
 # assembly that calls a C function with arguments pushes them as sccz80 does: the function must be ASM_ARGS
 CALL = re.compile(r'\b(?:call|jp)\s+(?:\w+\s*,\s*)?_(\w+)')
-PARAMS = {}
+PARAMS, ALIAS, LABELS = {}, {}, set()
 for f in HEADERS + FILES:
-    for m in re.finditer(r'\b(\w+)\s*\(([^;{}()]*)\)[^;{}()]*;', blank(open(f, encoding='latin-1').read())):
+    src = open(f, encoding='latin-1').read(); code = blank(src)
+    for m in re.finditer(r'\b(\w+)\s*\(([^;{}()]*)\)[^;{}()]*[;{]', code):
         PARAMS.setdefault(m.group(1), m.group(2).strip())
+    for m in re.finditer(r'^\s*#\s*define\s+(\w+)\s+(\w+)\s*$', code, re.M):
+        ALIAS[m.group(2)] = m.group(1)                    # tcp_esp01.c: #define tcp_open command_open
+    for blk in re.finditer(r'__asm\b(.*?)__endasm', src, re.S):
+        LABELS.update(re.findall(r'^\s*_(\w+):', blk.group(1), re.M))
 for f in FILES:
     src = open(f, encoding='latin-1').read()
     for blk in re.finditer(r'__asm\b(.*?)__endasm', src, re.S):
         for m in CALL.finditer(re.sub(r';[^\n]*', '', blk.group(1))):
-            name = m.group(1)
-            if PARAMS.get(name, 'void') not in ('', 'void') and name not in marked:
-                line = src.count('\n', 0, blk.start(1) + m.start()) + 1
+            name = m.group(1); c_name = ALIAS.get(name, name)
+            line = src.count('\n', 0, blk.start(1) + m.start()) + 1
+            if name in LABELS: continue
+            if c_name not in PARAMS:
+                print(f'{os.path.relpath(f, ROOT)}:{line}: the assembly calls {name}, which has no prototype here: '
+                      f'declare it (ASM_ARGS when it takes arguments)')
+                fails += 1
+            elif PARAMS[c_name] not in ('', 'void') and c_name not in marked:
                 print(f'{os.path.relpath(f, ROOT)}:{line}: the assembly calls {name}, which takes arguments: declare it ASM_ARGS')
                 fails += 1
 for f in FILES:

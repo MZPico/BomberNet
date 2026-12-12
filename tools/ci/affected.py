@@ -70,7 +70,7 @@ def touches(path):
 # A job of no platform ('all' only) runs when everything does.
 JOBS = {
     'build': {
-        'lint': {'mz', 'zx', 'cpc'},           # tools/lint_core.py: the shared code and the Z80 platforms' (sccz80)
+        'lint': {'mz', 'zx', 'cpc'},           # tools/lint_core.py: the shared code and the Z80 platforms' (z88dk)
         'host': {'host'},
         'z80': [({'mz'}, {'name': 'MZ-800', 'platform': 'mz', 'dir': 'c', 'files': 'bomber.mzf'}),
                 ({'zx'}, {'name': 'ZX Spectrum 48K', 'platform': 'zx', 'dir': 'zx', 'files': 'bomber.tap'}),

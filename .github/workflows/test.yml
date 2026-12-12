@@ -169,6 +169,7 @@ jobs:
             for i in $(seq 50); do nc -z 127.0.0.1 8765 || break; sleep 0.2; done
             (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 "$@" >> ../build/relay.log 2>&1 &)
             for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
+            nc -z 127.0.0.1 8765                  # not back: the step fails here
           }
           relay --ws-ping-interval 300 --ws-ping-timeout 300
           CUT_AT=200 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600

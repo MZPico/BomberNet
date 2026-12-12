@@ -24,7 +24,8 @@ if '--relay' in sys.argv:
     h, _, p = sys.argv[sys.argv.index('--relay') + 1].rpartition(':')
     relay = (h, int(p))
 TRACE = '--trace' in sys.argv
-EXPECT = ('api.mzpico.com', 80)        # with --relay: what CIPSTART must name (--expect host:port)
+EXPECT = ('api.mzpico.com', 80)        # with --relay: what CIPSTART must name (--expect host:port: a build
+                                       # pointed elsewhere with tools/set_relay.py)
 if '--expect' in sys.argv:
     h, _, p = sys.argv[sys.argv.index('--expect') + 1].rpartition(':')
     EXPECT = (h, int(p))
