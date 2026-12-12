@@ -50,8 +50,11 @@ LIST_S = _setting("RELAY_LIST_S", 10)           # the list room's refresh
 JOIN_FAILS = int(_setting("RELAY_JOIN_FAILS", 30))        # failed joins per address (IPv6: per /64) ...
 JOIN_WINDOW_S = _setting("RELAY_JOIN_WINDOW_S", 600)      # ... in this window
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
-TRUST_PROXY = os.environ.get("RELAY_TRUST_PROXY") == "1"  # the address from X-Forwarded-For (behind a proxy; tests)
+TRUST_PROXY = os.environ.get("RELAY_TRUST_PROXY") == "1"  # the address from X-Forwarded-For's last entry (behind a proxy; tests)
 WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this long before the close
+AHEAD_MAX = 16                                  # an input at most this far past the member's highest frame
+                                                # (the device's window, WIN in netdev_soft.c)
+POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 SETTINGS = {"RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
             "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
@@ -90,7 +93,8 @@ class Conn:
             else: self.platform = "other"
             self.ip = ws.client.host if ws.client else ""
             if TRUST_PROXY and ws.headers.get("x-forwarded-for"):
-                self.ip = ws.headers["x-forwarded-for"].split(",")[0].strip()
+                # the rightmost entry: the one our proxy appended (the others are the client's to say)
+                self.ip = ws.headers["x-forwarded-for"].split(",")[-1].strip()
         elif writer:
             peer = writer.get_extra_info("peername")
             self.ip = peer[0] if peer else ""
@@ -116,6 +120,8 @@ class Conn:
         if self.queue is None:
             self.queue = asyncio.Queue()
             asyncio.get_running_loop().create_task(self._sender())
+        if data is not None and self.queue.qsize() >= POST_MAX:
+            data = None                              # it does not read: close it
         self.queue.put_nowait(data)
         if data is None:
             self.closed = True
@@ -232,7 +238,8 @@ async def reaper():
         for key, room in list(rooms.items()):
             if room.kind == "classic" and now - room.last > ROOM_TTL:
                 await room.broadcast({"op": "dropped", "slot": -1, "reason": "timeout"})
-                del rooms[key]
+                if rooms.get(key) is room:
+                    del rooms[key]
 
 
 async def tcp_client(reader, writer):
@@ -586,15 +593,11 @@ class BomberNet(GameModule):
             if e is not None:
                 seats.append((i, e, t & 3, end[7 + 3 * i], end[8 + 3 * i] | end[9 + 3 * i] << 8))
         if mode == 1:
+            # first the rounds: the player with 3; only when nobody has them, the sole player
+            # not gone (an opponent leaving is a win; one that left after its END is not gone)
+            top = [s for s in seats if s[3] >= self.DM_ROUNDS_TO_WIN]
             alive = [s for s in seats if not s[1].gone]
-            winner = None
-            if len(alive) == 1:
-                winner = alive[0]                                   # an opponent leaving is a win
-            elif alive:
-                best = max(s[3] for s in alive)
-                top = [s for s in alive if s[3] == best]
-                if best >= self.DM_ROUNDS_TO_WIN and len(top) == 1:
-                    winner = top[0]
+            winner = top[0] if len(top) == 1 else alive[0] if not top and len(alive) == 1 else None
             if winner is None:
                 return "MATCH OVER"
             i, e, local, _, _ = winner
@@ -681,8 +684,8 @@ class LastingRoom:
         self.members.remove(m)
         trace(f"room {self.code}: slot {m.slot} left, {len(self.members)} present")
         e = m.entry
-        if e is not None and e in self.roster and not e.gone and self.state in PLAYING:
-            self.lose(e, now, "closed")
+        if e is not None and e in self.roster and not e.gone and not e.ended and self.state in PLAYING:
+            self.lose(e, now, "closed")          # (one that sent END has finished: its END still counts)
         if not self.members:
             self.delete()
             return
@@ -727,6 +730,9 @@ class LastingRoom:
         op = msg.get("op")
         if op == "msg":
             to, data = int(msg.get("to", -1)), str(msg.get("data", ""))
+            if len(data) > 64:
+                m.post({"op": "error", "code": E_PARAM, "text": "msg too long"})
+                return
             if to != RELAY_ADDR:
                 m.post({"op": "error", "code": E_PARAM, "text": "no messages between members in a lasting room"})
                 return
@@ -912,6 +918,9 @@ class LastingRoom:
         if frame < 0 or len(raw) != self.nbytes:
             m.post({"op": "error", "code": E_PARAM, "text": "bad input"})
             return
+        if frame > e.highest + AHEAD_MAX or frame > 0xFFFF:
+            m.post({"op": "error", "code": E_PARAM, "text": "frame too far ahead"})
+            return
         data = raw.hex()
         e.highest = max(e.highest, frame)
         e.last_seen = self.last_input = now
@@ -956,7 +965,8 @@ class LastingRoom:
         marker = "ff" * self.nbytes
         for g in self.roster:
             if g.gone:
-                while g.next_marker <= upto:
+                last = min(upto, g.next_marker + AHEAD_MAX - 1)     # the rest with the next inputs
+                while g.next_marker <= last:
                     self.send_input(g.slot, g.next_marker, marker)
                     g.next_marker += 1
 
@@ -973,6 +983,7 @@ class LastingRoom:
             m.in_match = False
             m.post(self.room_msg(m))
             m.rows = [None] * ROWS
+            m.keys = 0xFF                        # a key held from the match is not a press
         elif how == "stall":                     # closed: its session's end removes it
             m.in_match = False
             m.post({"op": "dropped", "slot": m.slot})
@@ -1012,6 +1023,7 @@ class LastingRoom:
                 m.in_match = False
                 m.post(self.room_msg(m))
                 m.rows = [None] * ROWS
+                m.keys = 0xFF                    # a key held from the match is not a press
             m.entry = None
         for m in self.members:
             m.sitting_out = False
@@ -1032,7 +1044,7 @@ class LastingRoom:
             elif now >= self.cd_deadline:
                 self.end_countdown(now)
         if self.state == STARTING:
-            pending = [e for e in self.roster if not e.member.setup_sent]
+            pending = [e for e in self.roster if not e.member.setup_sent and not e.gone]
             if pending and now < self.start_by:
                 return
             for e in pending:                    # its window stayed full: lost before frame 0
@@ -1140,6 +1152,8 @@ class ListRoom:
     def remove(self, v: Viewer, now: float):
         if v in self.viewers:
             self.viewers.remove(v)
+        if not self.viewers and list_rooms.get(self.game) is self:
+            del list_rooms[self.game]
 
     def read(self, v: Viewer, now: float):
         """what the list shows: listed lasting rooms of the game and build, not full"""
@@ -1174,6 +1188,9 @@ class ListRoom:
         op = msg.get("op")
         if op == "msg":
             to, data = int(msg.get("to", -1)), str(msg.get("data", ""))
+            if len(data) > 64:
+                v.post({"op": "error", "code": E_PARAM, "text": "msg too long"})
+                return
             if to != RELAY_ADDR:
                 v.post({"op": "error", "code": E_PARAM, "text": "no messages in the list room"})
                 return
