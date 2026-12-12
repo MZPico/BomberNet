@@ -446,7 +446,10 @@ Per frame (128K dm4, means): the flush 16.5 ms to 8.6, `sim_frame_begin`
 (the timers, the status line, the composite) 7.3 to 3.3, the logic 7.3 to
 8.2 (the marks). The program grew by about 1070 bytes (48K: 6532 left).
 The explosion frames are the late ones still: their cost is the groups
-redrawn, which no bookkeeping saves.
+redrawn, which no bookkeeping saves. zsdcc miscompiled `if (c != fire_code)
+*m = fire_code;` in `blast_cell_far` (core/bomb.c): it reloaded HL with
+`&fire_code` and stored there, not in the map; keep such a write
+unconditional, or check the listing.
 
 ## 6. Risks
 

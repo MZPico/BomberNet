@@ -7,8 +7,7 @@
 ; playfield is the previous picture, so only the groups of four cells marked
 ; in dirty[].map (core/game.h; dirty_t: map, scr) are copied from the map,
 ; their bits moved to .scr; the status row is a merge. A row without marks
-; costs about 30 cycles. After dirty_all (dirty_full bit 0) composite_full,
-; and the next flush may compare everything the fast way (bit 1).
+; costs about 30 cycles.
 ; (zero page: the C runtime's caller-saved registers __rc2..)
         .set cf_m, __rc2
         .set cf_d, __rc4
@@ -18,26 +17,7 @@
         .section .text.composite_frame,"ax",@progbits
         .global composite_frame
 composite_frame:
-        lda dirty_full          ; everything marked (dirty_all): the whole copy
-        lsr
-        bcc 1f
-        lda #2                  ; and the next flush compares everything
-        sta dirty_full
-        ldx #92
-2:      lda #0                  ; .map of every row into .scr
-        sta dirty,x
-        sta dirty+1,x
-        lda #0xff
-        sta dirty+2,x
-        lda #0x03
-        sta dirty+3,x
-        dex
-        dex
-        dex
-        dex
-        bpl 2b
-        jmp composite_full
-1:      lda #0
+        lda #0
         sta cf_off
         sta cf_off+1
         ldx #0                  ; 4 * row

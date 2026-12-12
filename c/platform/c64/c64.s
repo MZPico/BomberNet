@@ -12,8 +12,7 @@
 ; scr), read and cleared, are compared with shadow_vram; draw_buf keeps them
 ; (every game frame begins with composite_frame, which brings them up to
 ; date: core/platform.h). A row without marks costs about 30 cycles, a
-; marked group about 75; after dirty_all (dirty_full bit 1) all 960 are
-; compared, 11 cycles a cell. The status line is compared and cleared.
+; marked group about 75. The status line is compared and cleared.
 ; (zero page: the C runtime's caller-saved registers __rc2..)
         .set fc_d, __rc2
         .set fc_s, __rc4
@@ -25,11 +24,7 @@
         .section .text.c64_flush_game,"ax",@progbits
         .global c64_flush_game
 c64_flush_game:
-        lda dirty_full          ; everything marked (dirty_all): all of it
-        and #2
-        beq 1f
-        jmp c64_flush_all
-1:      lda #0
+        lda #0
         sta fc_off
         sta fc_off+1
         ldx #0                  ; 4 * row
@@ -142,45 +137,6 @@ c64_flush_game:
         jmp 1b
 8:      jmp 30f
 
-; all 960 cells of rows 0-23, in eight sections of 120, absolute,x: an
-; unchanged cell costs 11 cycles; the .scr words cleared
-        .macro  cells off
-        lda draw_buf+\off,x
-        cmp shadow_vram+\off,x
-        beq 1f
-        sta shadow_vram+\off,x
-        tay
-        lda c64_game_code,y
-        sta SCREEN+\off,x
-        lda c64_game_colour,y
-        sta COLOUR+\off,x
-1:
-        .endm
-c64_flush_all:
-        lda dirty_full
-        and #1
-        sta dirty_full
-        lda #0
-        ldx #92
-2:      sta dirty+2,x
-        sta dirty+3,x
-        dex
-        dex
-        dex
-        dex
-        bpl 2b
-        ldx #119
-2:      cells 0
-        cells 120
-        cells 240
-        cells 360
-        cells 480
-        cells 600
-        cells 720
-        cells 840
-        dex
-        bmi 30f
-        jmp 2b
 30:     ldx #39                 ; the status line, cleared
 4:      ldy draw_buf+960,x
         lda #0x20

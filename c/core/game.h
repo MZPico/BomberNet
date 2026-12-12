@@ -215,8 +215,6 @@ void mark_rows(uint8_t y, uint8_t n, uint16_t bits) ASM_ARGS;   /* these groups 
                                                                     row 24, which fire reaches, is the status line's) */
 void dirty_all(void);                        /* everything (clear_buffers, clear_map, a restored state) */
 void dirty_settle(void);                     /* draw_buf's playfield is the map: the marks to .scr */
-extern uint8_t dirty_full;                   /* 3 from dirty_all on: a composite_frame or a flush that clears its bit
-                                                (0, 1) may do everything the fast way (cpu/6502/loops.s, the C64) */
 #endif
 #ifdef DIRTY_CHECK
 void dirty_check_flush(void);                /* the host's check of the marks, before its flush */
