@@ -149,8 +149,8 @@ hr_done:
 }
 
 #ifdef PLAT_ASM_HOLD
-/* input_hold (core/input.c): input_held[s] |= input_now(s) for the sources
- * 4..1. In C, sccz80 made 58 bytes of it; this is 21. */
+/* input_hold (core/input.c): input_held[s] |= input_now(s) & ~input_last[s]
+ * for the sources 4..1. */
 void input_hold(void) __naked {
   __asm
     ld   bc,4               ; C = the source
@@ -160,7 +160,12 @@ ih_loop:
     call _input_now         ; -> L
     pop  bc
     pop  bc
-    ld   a,l
+    ld   e,l                ; down now
+    ld   hl,_input_last
+    add  hl,bc
+    ld   a,(hl)
+    cpl
+    and  e                  ; and up at the last read
     ld   hl,_input_held
     add  hl,bc
     or   (hl)

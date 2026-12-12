@@ -63,7 +63,6 @@ void plat_frame_sync(void) {
     mz_frame_sync(FRAME_TICKS_VBLK);
     mz_wait_vblank();
     mz_joy1x03_measure();
-    input_held[INPUT_JOY1] = input_held[INPUT_JOY2] = 0;   /* the wait held the old measurement */
   } else {
     mz_frame_sync(net_active ? FRAME_TICKS_NET : FRAME_TICKS);
   }

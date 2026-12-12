@@ -17,32 +17,34 @@ uint8_t input_now(uint8_t source) {
 }
 
 /* The keys pressed while the frame waited for its tick: plat_frame_sync
- * calls input_hold in its wait, present_frame clears them before it. A
- * press that comes and goes between two reads is still seen by the next
- * read; a key let go is gone a frame later at most. */
+ * calls input_hold in its wait, present_frame clears them before it. Only
+ * new presses are held, keys that were up at the source's last read: a tap
+ * that comes and goes between two reads is seen by the next read, and a
+ * key held across reads and let go in the wait is gone at once (holding it
+ * would move a player a step too far now and then). */
 uint8_t input_held[INPUT_NET + 1];          /* per source (none and the network's stay 0) */
+uint8_t input_last[INPUT_NET + 1];          /* per source: the keys down at its last read */
 
 #ifndef PLAT_ASM_HOLD                       /* cpu/z80/loops.c on the Z80 machines */
 void input_hold(void) {
   static uint8_t s;                         /* (static: smaller code on the Z80) */
-  for (s = INPUT_KBD_A; s <= INPUT_JOY2; s++) input_held[s] |= input_now(s);
+  for (s = INPUT_KBD_A; s <= INPUT_JOY2; s++) input_held[s] |= input_now(s) & (uint8_t)~input_last[s];
 }
 #endif
 
 /* A local source's keys for this game frame: those down now and those
- * pressed in the wait. Fire is a press, not a level: it passes on the
- * first frame it is down and not again until released, so a press drops
- * one bomb (held, the original dropped one every two cells). Whether fire
- * was down is the level at the read, not with the held keys: a tap let go
- * in the wait passes once, and the next tap passes again. Recordings and
- * the network carry the keys after this, so replays and lockstep see the
- * same. */
+ * newly pressed in the wait. Fire is a press, not a level: it passes on
+ * the first frame it is down and not again until released, so a press
+ * drops one bomb (held, the original dropped one every two cells). Whether
+ * fire was down is the level at the last read: a tap let go in the wait
+ * passes once, and the next tap passes again. Recordings and the network
+ * carry the keys after this, so replays and lockstep see the same. */
 uint8_t input_read(uint8_t source) {
-  static uint8_t fire_was[INPUT_NET + 1], k, f;   /* per source: KEY_SPACE if fire was down at the last read */
+  static uint8_t k, f;
   k = input_now(source);                          /* (none and the network's: 0) */
-  f = fire_was[source];
-  fire_was[source] = k & KEY_SPACE;
-  return (k | input_held[source]) & (f ^ 0xff);
+  f = input_last[source];
+  input_last[source] = k;
+  return (k | input_held[source]) & ((f & KEY_SPACE) ^ 0xff);
 }
 
 void input_poll(void) {

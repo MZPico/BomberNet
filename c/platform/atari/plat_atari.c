@@ -285,8 +285,8 @@ void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or
     /* the sticks pressed meanwhile (core/input.c); not the keys: plat_keys_a
      * reads them once a frame (its first call decides, fire counted in the
      * vertical blank), a call here would make that the wait's start */
-    input_held[INPUT_JOY1] |= plat_joy(0);
-    input_held[INPUT_JOY2] |= plat_joy(1);
+    input_held[INPUT_JOY1] |= plat_joy(0) & (uint8_t)~input_last[INPUT_JOY1];
+    input_held[INPUT_JOY2] |= plat_joy(1) & (uint8_t)~input_last[INPUT_JOY2];
   }
   tones_due();
   last_tick = RTCLOK;
