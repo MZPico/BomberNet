@@ -9,6 +9,17 @@ request (`.github/workflows/build.yml`), runs the deterministic tests
 tag `v*` drafts a release with every machine's files (`release.yml`).
 Pinned tool versions: `tools/ci/toolchains.env`.
 
+A pull request runs only the jobs of the platforms it touches: a change in
+`c/platform/zx/` builds and tests the Spectrum, and plays the matches it
+takes part in; a docs-only change runs nothing; anything shared (`c/core/`,
+`c/common/`, the relay, the recordings, the workflows) runs everything.
+The rules are in `tools/ci/affected.py`, and
+`tools/ci/affected.py --explain < files` shows what a change would run.
+The label `full-ci` runs everything on a pull request; pushes to main, the
+nightly run and the release always do. Each workflow ends with one gate
+(`build result`, `test result`, `emulators result`): every job passed or
+was skipped. These three are the required checks.
+
 ## Building
 
 Z80 builds use z88dk (`sccz80`, `z88dk.zcc`, e.g. the snap package) and CMake;
