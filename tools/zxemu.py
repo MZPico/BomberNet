@@ -385,8 +385,14 @@ class ZX(zx.Spectrum):
         self.hit = True                            # the quantum ends here, pc is at the address
 
     def now(self):
-        """T-states since start (69888 per TV frame, 70908 on the 128K)."""
-        return self.frame_count * (70908 if self.bank6 else 69888) + self.ticks_since_int
+        """T-states since start (69888 per TV frame, 70908 on the 128K). A quantum
+        that ends past a TV frame's end (at the frame's end, or at a breakpoint
+        reached in the instruction that crossed it) has counted the frame
+        already, but its ticks run on until the next quantum takes the
+        interrupt: those count in the old frame."""
+        fl = 70908 if self.bank6 else 69888
+        t = self.ticks_since_int
+        return (self.frame_count - (t >= fl)) * fl + t
 
     def load(self, binary, org=ORG):
         data = open(binary, 'rb').read()
@@ -421,29 +427,34 @@ class ZX(zx.Spectrum):
         """Run until the instruction at addr is about to execute. Breakpoints
         stay set (the package cannot clear them); hits elsewhere are passed."""
         self.set_breakpoint(addr)
-        start = self.now()
-        end = start + int(max_seconds * 3500000)
+        end = self.now() + int(max_seconds * 3500000)
         while self.now() < end:
-            self.hit = False
-            self._Spectrum__run_quantum(fast_forward=True)     # returns at a breakpoint or a frame end
-            if self.hit and self.spectranet and self.pc == self.IXCALL:
-                self._sn_call()
-                continue
-            # a hit with no time gone by is the stop we started from, reported again: when the last
-            # quantum ended (a TV frame's end) just as the program reached addr, the next one begins
-            # on the breakpoint (it made tools/replay_zx.py count a flush twice: coop4 at frame 88)
-            if self.hit and self.pc == addr and self.now() > start: return
+            if self.step() == addr: return
         raise TimeoutError(f'{addr:04x} not reached, pc={self.pc:04x}')
 
     def step(self):
         """One quantum (to the next breakpoint or the end of a TV frame);
-        returns the breakpoint address, or None."""
+        returns the breakpoint address, or None.
+        A breakpoint reached past a TV frame's end is reported twice: the
+        next quantum takes the frame's interrupt first, and the handler
+        returns to the same instruction, which stops it again. That second
+        stop is the same pass (the instruction has not run yet): it is not
+        reported. (tools/zx_frametime.py and zx_keylag.py took it for the next
+        frame: from dm4's record 161 on the 48K since #68 they fed every
+        record a frame early, 224 hash mismatches.)"""
+        again, self._again = getattr(self, '_again', None), None
         self.hit = False
         self._Spectrum__run_quantum(fast_forward=True)
         if self.hit and self.spectranet and self.pc == self.IXCALL:
             self._sn_call()
             return None
-        return self.pc if self.hit else None
+        if not self.hit: return None
+        if again == (self.pc, self.sp): return None
+        if self.ticks_since_int >= (70908 if self.bank6 else 69888): self._again = (self.pc, self.sp)
+        stop = (self.pc, self.now())
+        if stop == getattr(self, '_last_stop', None): return None     # the same stop, no time gone by
+        self._last_stop = stop
+        return self.pc
 
     def press(self, *keys):
         for k in keys: self.devices.notify(KeyStroke(KEYS[k].ID, pressed=True))
