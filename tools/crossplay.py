@@ -563,10 +563,11 @@ def join_room(m, slot, code, from_list=False):
         if not until(lambda: shows(m, 'OPEN ROOMS') and shows(m, code.decode()), 1500, *everyone):
             sys.exit(f'{nm(m)}: no list with {code.decode()}: {lines(m)}')
         print(f'{nm(m)} lists: ' + ' | '.join(x.strip() for x in lines(m) if x.strip()), flush=True)
-        for _ in range(6):                                              # the highlight on the room
-            hl = m.r8('_lobby_hl'); r = lines(m)
-            if any(hl >> i & 1 and code.decode() in r[i] for i in range(8)): break
+        for _ in range(25):                                             # the highlight on the room, by its code
+            hl = m.r8('_lobby_hl'); r = lines(m)                        # (never by its place: a shared relay lists others)
+            if any(hl >> i & 1 and r[i].startswith(code.decode() + ' ') for i in range(1, 7)): break
             tap(m, 'down')
+        else: sys.exit(f'{nm(m)}: {code.decode()} never highlighted in the list')
         tap(m, 'fire')
     if not until(lambda: joined(m, slot), 1500, *everyone):
         if hasattr(m, 'z'): m.z.screenshot('build/cross_join.png')

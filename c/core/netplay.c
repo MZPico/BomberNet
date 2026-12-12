@@ -6,7 +6,7 @@
 /* ---------------- lockstep match ---------------- */
 
 uint8_t menu_net = NET_OFF;
-uint8_t net_active, net_slot, net_slots, net_waiting, net_abort;
+uint8_t net_active, net_slot, net_slots, net_waiting, net_abort, net_brk_ok;
 uint8_t net_delay = NET_DELAY_START;
 char net_code[5] = "----";
 static uint16_t net_frame;
@@ -131,7 +131,7 @@ static void wait_check(void) {
   if (net_status(&st) == 0 &&             /* (in the room again: the relay ended the match) */
       (st.state == NETST_DESYNC || st.state == NETST_DROPPED || st.state == NETST_NOLINK || st.state == NETST_INROOM))
     net_abort = st.state ? st.state : NET_ABORT_LOST;
-  else if (plat_key_char() == 0x1b) net_abort = NET_ABORT_BREAK;   /* BREAK: give up waiting */
+  else if (plat_break() && net_brk_ok) net_abort = NET_ABORT_BREAK;   /* BREAK (released once since the start): give up */
 #if defined(PLAT_CLOCK16)
   else if ((uint16_t)((uint16_t)(PLAT_CLOCK16) - w_tick) >= PLAT_CLOCK16_10S) net_abort = NET_ABORT_LOST;   /* CONNECTION LOST */
 #elif defined(PLAT_CLOCK)
