@@ -57,9 +57,11 @@ const char *const plat_kbd_a_alt_name = "CURSOR AND CR   ";
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) { (void)x; (void)y; (void)player; }
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) { (void)x; (void)n; (void)player; (void)blank; }
 
-static void command(char *l) {
+/* returns 1 for a key change: the rest waits for the next frame, so that every key state is seen
+ * by at least one frame however late this process runs (a tap must never vanish in one read) */
+static int command(char *l) {
   char *a = strtok(l, " \t\r\n"), *b = strtok(0, " \t\r\n"), *c = strtok(0, " \t\r\n");
-  if (!a) return;
+  if (!a) return 0;
   if (!strcmp(a, "keys") && b) keys_a = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "keysb") && b) keys_b = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "brk") && b) break_down = (uint8_t)atoi(b);
@@ -71,24 +73,28 @@ static void command(char *l) {
     else if (!strcmp(b, "menu_mode")) menu_mode = v;
     else if (!strcmp(b, "menu_players")) menu_players = v;
   } else if (!strcmp(a, "quit")) exit(0);
+  return !strcmp(a, "keys") || !strcmp(a, "keysb") || !strcmp(a, "brk");
 }
 
 static void read_commands(void) {
-  static char buf[512];
+  static char buf[4096];
   static size_t n;
-  ssize_t r;
+  ssize_t r = -1;
   char *nl;
-  while ((r = read(0, buf + n, sizeof(buf) - 1 - n)) > 0) {
-    n += (size_t)r;
+  int key;
+  if (n < sizeof(buf) - 1) {
+    r = read(0, buf + n, sizeof(buf) - 1 - n);
+    if (r == 0) exit(0);                        /* stdin closed: the test is over */
+    if (r > 0) n += (size_t)r;
     buf[n] = 0;
-    while ((nl = strchr(buf, '\n')) != 0) {
-      *nl = 0;
-      command(buf);
-      memmove(buf, nl + 1, n - (size_t)(nl + 1 - buf) + 1);
-      n -= (size_t)(nl + 1 - buf);
-    }
   }
-  if (r == 0) exit(0);                          /* stdin closed: the test is over */
+  while ((nl = strchr(buf, '\n')) != 0) {      /* the lines up to the first key change */
+    *nl = 0;
+    key = command(buf);
+    memmove(buf, nl + 1, n - (size_t)(nl + 1 - buf) + 1);
+    n -= (size_t)(nl + 1 - buf);
+    if (key) break;
+  }
 }
 
 static void report(void) {

@@ -55,7 +55,8 @@ lobby keeps the score.
    result and the scores. Somebody who joined while the match ran plays in
    the next one.
 
-BREAK in the lobby leaves the room for the title. BREAK in a match gives
+BREAK in the lobby leaves the room for the title (in the countdown it does
+so too once nothing has come from the relay for five seconds). BREAK in a match gives
 that match up: your machine goes back to the lobby at once and stays in the
 room for the next match.
 
@@ -128,7 +129,7 @@ Then point each machine at that PC (say 192.168.1.10):
 | ROOM NOT FOUND OR FULL | no room has that code (rooms close when everybody leaves), or four machines are in it already |
 | BUILD MISMATCH, UPDATE TO THE LATEST VERSION | the room was opened by a BomberNet whose game logic or protocol differs: every machine in a room must run the same build; get the latest version on each |
 | RELAY TOO OLD | the relay does not know lasting rooms: a relay of your own from before BomberNet 0.4.0; update it |
-| ROOM CLOSED | the room closed: nobody started a match or pressed a key for ten minutes (the lobby warns a minute before), or the relay stopped hearing from this machine |
+| ROOM CLOSED OR CONNECTION LOST | the room closed (nobody started a match or pressed a key for ten minutes; the lobby warns a minute before), or the link to the relay was lost |
 | NETWORK ERROR nn | the device refused a command; nn is its code |
 | WAITING FOR PLAYERS | the room needs two players to start |
 | MATCH RUNNING - YOU PLAY NEXT | you joined while a match runs, or gave it up: you play in the next one |
