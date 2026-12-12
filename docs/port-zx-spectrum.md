@@ -337,6 +337,16 @@ path). Two faults in its GDB server matter for scripted tests:
 - The P packet (set one register) always fails; `tools/fusex.py` writes all
   registers with G instead. An interrupt (^C) sent right after a continue
   can be lost; the driver repeats it.
+- The stop reply went out before the machine counted as trapped, so a
+  command sent at once after a stop could be dropped and the driver hung.
+- Nagle and delayed ACKs made a round trip about 60 ms; TCP_NODELAY on the
+  GDB socket brings it to 0.3 ms.
+
+`tools/fusex-bombernet.patch` has all of these, a monitor command
+`tstates` (frames since reset, T-states in the frame) for timing, and the
+emulated W5100's own TCP_NODELAY (a real one sends at once) with
+`FUSEX_W5100_TRACE=1` to trace its data:
+`git apply` it in the FuseX tree before building.
 
 `tools/fusex_match.py` needs a virtual display (`Xvfb :97 &`) and, for the
 local relay, `uvicorn --app-dir relay relay:app --port 8765`. `RELAY=real`
@@ -344,6 +354,34 @@ plays through production; `TRACE_NET=1` prints the last Spectranet calls with
 their results.
 
 Still to do for step 7: a real Spectranext (or Spectranet) on a 48K.
+
+## Frame time and key lag (December 2026, issues #34 and #35)
+
+Measured in FuseX with the patch above, and in `tools/zxemu.py`, which
+emulates contended memory too and gives the same figures frame by frame.
+
+- `tools/zx_frametime.py fusex|zxemu REC [BUILD] [OUT.csv]` replays a
+  recording and timestamps each frame's parts in T-states (flush, colours,
+  wait, sim_frame_begin, input, logic); `tools/zx_frametime_report.py` sums
+  the CSVs up. `QUIET=1` silences the tones, `NOHASH=1` drops the state hash
+  (as local play), `MACHINE=pentagon` runs without contention, `SUB=fn,...`
+  splits functions by their callees.
+- `tools/zx_keylag.py fusex|zxemu REC [BUILD]` times a key going down to the
+  player's new cell written to the screen.
+
+Findings: a frame's work is 35 to 42 ms median of the 60 ms frame, spiking
+to 60-140 ms in explosions; late frames (3 TV frames or more at the sync)
+are 7-30 % on the 48K and 2-13 % on the 128K, and cost about one TV frame
+each (the sync restarts its count). On the 48K the beeper's tones, which
+stop the CPU (a step 13 ms, a bomb 11, a death 30, a bonus 45), cause about
+70 % of them. Contention costs about 1 %. Per frame (128K, dm4): the flush
+16 ms (it compares all 960 cells), colours 2.7, `composite_frame` 5.1,
+`draw_hud` 2.3, the logic about 13. A key reaches the screen in 77-112 ms
+on average in local play (worst 144-311): waiting for the next read (0-60
+ms), the players' step every second frame (0 or 60), and 16-30 ms from the
+read to the screen; a network match adds 60 ms per frame of input delay.
+`tools/lockstep_zx.py`'s "flush and colours" figure is only the part from
+the flush to the sync, not the frame's work.
 
 ## 6. Risks
 

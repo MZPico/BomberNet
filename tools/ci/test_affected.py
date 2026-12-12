@@ -46,6 +46,7 @@ check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
 check('browser', runs(['c/platform/web/plat_web.c']), {
     'build.web', 'test.web', 'emulators.web', 'emulators.cross:web pc', 'emulators.cross:pc web'})
 check('a Spectrum tool', touches('tools/lockstep_zx.py'), {'zx'})
+check('the Spectrum timing tools', touches('tools/zx_frametime.py') | touches('tools/zx_keylag.py') | touches('tools/fusex-bombernet.patch'), {'zx'})
 check('the Next bench patch', touches('tools/ci/zesarux-uartbridge.patch'), {'zx'})
 check('cross-play', runs(['tools/crossplay.py']), cross_all)
 check('host', runs(['c/platform/host/sim.c']), {'build.host', 'test.portable', 'test.relay'})
