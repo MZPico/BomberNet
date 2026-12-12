@@ -1,204 +1,259 @@
 # Lasting rooms: the design
 
-Status: a proposal for #41 (#42-#47), for approval before any code is
-written. None of it is implemented yet. It extends the protocol in
-`docs/net-protocol.md`.
+Status: the design for #41 (#42-#47), with the owner's decisions folded in
+(see "Decisions" at the end). Nothing is implemented yet. It extends the
+protocol in `docs/net-protocol.md`.
 
 ## Goals and non-goals
 
 Goals:
 
-- A room plays several matches in a row. When a match ends, every machine
+- A room plays several matches in a row; when a match ends, every machine
   goes back to the room's lobby instead of the title (#42).
-- Machines join and leave between matches, and the seats are dealt again
-  for each match (#43).
+- Machines join and leave between matches, and the seats are dealt anew for
+  each match (#43).
 - The host starts the match. There is no fixed player count: whoever is in
-  plays, with each machine's local players, up to four players (#44).
-- A machine lost in the middle of a match no longer ends it for everybody.
-  Its players drop out in the same frame on every machine, and the others
+  plays, with their machines' local players, up to four players. A member
+  can sit a match out (#44).
+- A machine lost in the middle of a match no longer ends it for everybody:
+  its players drop out in the same frame on every machine, and the others
   play on (#45).
-- The relay drives the lobby. It sends the lines, and the machine draws them
-  and sends its keys back. The lobby code on the 8-bit machines gets
-  smaller, and the lobby's features change on the relay without new builds
-  (#46).
-- A registry of the open rooms, for a list on mzpico.com later (#47).
+- The relay drives the lobby. It sends the lines, the machine draws them and
+  sends its keys back. The lobby's features change on the relay without new
+  builds, and the 8-bit machines' lobby code gets smaller (#46).
+- Players find a room without a code being passed around:
+  - a list of the open rooms on the machine itself;
+  - host-chosen codes;
+  - private rooms;
+  - the registry behind them, which a list on mzpico.com can later use
+    (#47).
 - Old clients (0.2.0 to 0.3.1) and the MZ-800's card firmware keep working
   unchanged against the new relay.
 
 Non-goals:
 
-- Joining a match that is under way. A late joiner waits in the lobby and
-  plays from the next match.
-- Changes to the MZPico or Unicard firmware. Everything goes over the
+- **Joining a match under way.** A late joiner waits in the lobby and plays
+  from the next match.
+- **Changes to the MZPico or Unicard firmware.** Everything goes over the
   existing card commands (0xA0-0xA9).
-- The web page that lists the open rooms and its join button (#47, a later
-  step), named rooms and watching a match (#48).
-- Old and new clients in one room. The build id changes, so they meet only
-  as BUILD MISMATCH, as any two builds do today.
+- **The mzpico.com page's room list and join button** (#47). This is a later
+  step, and so are named rooms for events and watching (#48).
+- **Old and new clients in one room.** The build id changes, so they meet
+  only as BUILD MISMATCH.
 
 ## A session, as the players see it
 
 1. **Create.** Ann, on an MZ-800, sets NETWORK to HOST and presses SPACE.
-   The PLAYERS row is gone in network mode; MODE and LOCAL stay. The lobby
-   box opens under the title logo, 8 rows of 30 columns:
+   The PLAYERS row is gone in network mode; MODE and LOCAL stay. The
+   code-entry screen appears. Ann types ANNA and presses SPACE; SPACE alone
+   would keep a random code. The lobby box opens under the title logo, 8
+   rows of 30 columns:
 
    ```
-   ROOM KQZT           DEATHMATCH
+   ROOM ANNA           DEATHMATCH
    
    1 MZ-800             P1      0
    
-   
+   LISTED YES - UP DOWN
    WAITING FOR PLAYERS
    LEFT RIGHT MODE
    BREAK LEAVE
    ```
 
-2. **Join.** Bob, on a 48K Spectrum, sets JOIN and types KQZT. Both lobbies
-   now list `2 ZX SPECTRUM 48K`. Ann's last row becomes
-   `SPACE START  BREAK LEAVE`, and Bob's reads `MACHINE 1 STARTS`.
-3. **Play.** Ann presses SPACE (or fire on her joystick), and the match
-   starts on both machines with Ann as P1 and Bob as P2. The relay has
-   measured the delay, and the lobby showed it as `DELAY 120MS`.
-4. **Rematch.** A deathmatch ends with the `PLAYER 1 WINS / THE MATCH` box,
-   which waits for fire as it does today. A co-op match ends at game over
-   with no box, also as today. Both machines then return to the lobby,
-   which shows the scores: Ann `1`, Bob `0`. Ann can start the next match
-   at once.
-5. **Someone joins.** Cid opens the browser page and joins KQZT while a
-   match runs. His lobby says `MATCH RUNNING - YOU PLAY NEXT`. When the
-   match ends, all three are in the lobby, and the next start seats P1 Ann,
-   P2 Bob and P3 Cid.
+   If another room already uses ANNA, row 0 says `ANNA TAKEN - ROOM KQZT`
+   and the room keeps its random code.
+2. **Join from the list.** Bob, on a 48K Spectrum, sets JOIN and presses
+   SPACE without typing a code. The open rooms appear in the box, one per
+   line:
+
+   ```
+   OPEN ROOMS          PAGE 1 OF 1
+   ANNA  DM  1P  WAIT  MZ800
+   ```
+
+   Bob moves the highlight with UP and DOWN and presses SPACE. His machine
+   leaves the list and joins ANNA the normal way. Both lobbies now list
+   `2 ZX SPECTRUM 48K`. Ann's last row becomes `SPACE START  BREAK LEAVE`,
+   and Bob's says `MACHINE 1 STARTS`.
+3. **Start.** Ann presses SPACE (or fire on her joystick). Two players are
+   enough, and two on one machine would do too. For 4 seconds every lobby
+   counts down: `MATCH STARTS IN 4` and `PRESS BREAK TO SIT OUT`. On Ann's
+   screen the second row reads `BREAK CANCELS`. Nobody presses BREAK, so
+   the match starts with Ann as P1 and Bob as P2, at the delay the relay
+   measured (`DELAY 120MS` in the lobby).
+4. **Rematch.** A deathmatch ends with the `PLAYER 1 WINS / THE MATCH`
+   box, which waits for fire as today. A co-op match ends at game over with
+   no box, also as today. Both machines are back in the lobby, which shows
+   the scores: Ann `1`, Bob `0`.
+5. **Someone joins, someone sits out.** Cid, in the browser, types ANNA
+   while a match runs. His lobby says `MATCH RUNNING - YOU PLAY NEXT`. At
+   the next start Bob is making tea, and Cid presses BREAK during the
+   countdown. The match is Ann against Bob's idle player. Cid's lobby says
+   `YOU SIT OUT THIS MATCH`, and he plays in the next one.
 6. **Someone is lost.** Bob's Wi-Fi drops in the middle of a match. Ann's
    and Cid's screens stand still, showing the waiting sign, for about 5 s.
    Then Bob's player dies on both screens in the same frame, and they play
    on. Bob's Spectrum shows CONNECTION LOST after its own 10 s and returns
-   to the title. Bob can join KQZT again for the next match; his score
+   to the title. Bob can join again for the next match, and his score
    starts from 0.
 7. **Someone forfeits.** Cid presses BREAK during a match. His player drops
-   out as Bob's did, but his machine goes straight back to the lobby and
-   stays in the room.
-8. **The host leaves.** Ann presses BREAK in the lobby, and her machine goes
-   to the title. The member who has been in the room longest becomes the
-   host, and his last row becomes `SPACE START  BREAK LEAVE`.
-9. **Idle.** If nobody starts a match or presses a key for 9 minutes, the
-   lobby says `ROOM CLOSES IN 1 MIN`. At 10 minutes the room closes, and
-   every machine shows ROOM CLOSED and returns to the title.
+   out as Bob's did, and his machine goes straight back to the lobby.
+8. **The host leaves.** Ann presses BREAK in the lobby and goes to the
+   title. The member who has been in the room longest becomes the host, and
+   gets the start row and the LISTED row.
+9. **Private.** The host sets `LISTED NO`. The room disappears from every
+   list, and only people told the code ANNA can join it.
+10. **Idle.** If nobody starts a match or presses a key for 9 minutes, the
+    lobby says `ROOM CLOSES IN 1 MIN`. At 10 minutes the room closes, and
+    every machine shows ROOM CLOSED and returns to the title.
 
 ## Protocol changes
 
 ### Room kinds, and telling old clients from new
 
 A room is **classic** until its creator sends a relay HELLO (described
-below). A classic room behaves exactly as rooms do today: everyone readies
-up, `start` comes when all are ready, and `dropped` ends the match. Old
-clients never send HELLO, so on the new relay they get today's rooms,
-unchanged.
+below). A classic room behaves exactly as today: everyone readies up,
+`start` comes when all are ready, and `dropped` ends the match. Old clients
+never send HELLO, so on the new relay they get today's rooms, unchanged.
 
-A new client sends HELLO straight after the `room` reply. That makes the
-room **lasting**, long before anybody could type the code to join it.
+A new client sends HELLO right after the `room` reply. That makes the room
+**lasting**, long before anybody could type the code to join. HELLO is a
+message, not a URL parameter or a field in `create`, because the MZPico
+firmware builds the URL and the create line itself (`unicard_net.cpp`: game,
+build, slots, bytes, settings and nothing else). A message is the only thing
+every client can add.
 
-HELLO is a message rather than a URL parameter or a field in `create`
-because the MZPico firmware builds the URL and the create line itself
-(`unicard_net.cpp`: game, build, slots, bytes, settings and nothing else).
-A message is the only thing every client can add. The game id and build id
-keep their meaning.
-
-An old client meets a lasting room only by joining one with its code, and
-the build ids differ, so it gets error 6, which shows as BUILD MISMATCH. A
-new client joining a classic room gets the same error. Old and new clients
-never share a room, and the README's table says so ("0.4.0 plays with
-0.4.0").
+An old client meets a lasting room only by joining one with its code. The
+build ids differ, so it gets error 6, which shows as BUILD MISMATCH. A new
+client joining a classic room gets the same error. The new game shows that
+error with a hint: `BUILD MISMATCH` and `UPDATE TO THE LATEST VERSION`
+(28 characters).
 
 ### Messages to and from the relay: slot 127
 
 Both relays already carry opaque `msg`s. The address **127** means "the
-relay itself".
+relay itself":
 
-- **Up:** NETMSG with `to` = 127, which both the card and the soft device
-  write as `{"op":"msg","to":127,"data":"<hex>"}`. The relay consumes it
-  and never forwards it. An old relay looks for a member in slot 127,
-  finds none and drops the message silently (`relay.py`:
-  `to in room.members`; `net.js`: `members().get(to)`).
-- **Down:** `{"op":"msg","from":127,"data":"<hex>"}`, which NETRECV reads
-  as from = 127.
+- **Up:** NETMSG with `to` = 127, which the card and the soft device both
+  write as `{"op":"msg","to":127,"data":"<hex>"}`. The relay consumes it and
+  never forwards it. An old relay finds no member in slot 127 and drops the
+  message silently (`relay.py`: `to in room.members`; `net.js`:
+  `members().get(to)`).
+- **Down:** `{"op":"msg","from":127,"data":"<hex>"}`, which NETRECV reads as
+  from = 127.
 
-The number 127 was chosen because the firmware stores `from` as a byte from
-`strtol`, and 0xFF (-1) means "no message" in NETRECV. The lobby code of
-0.2.0 to 0.3.1 also ignores any `from` of 4 or more.
+Why 127: the firmware stores `from` as a byte from `strtol`, and 0xFF (-1)
+means "no message" in NETRECV. The lobby code of 0.2.0 to 0.3.1 also
+ignores any `from` of 4 or more.
 
 **The window.** The card queues at most 4 messages (`MSG_QUEUE` in the
 firmware, `MSGQ` in `netdev_soft.c`) and drops any more silently. The relay
-therefore keeps at most 4 of its own messages unacknowledged per member.
-Every KEYS message carries the number of relay messages received so far
-(mod 256), and the relay sends only while `sent - acked < 4`. For the same
-reason a lasting room refuses member-to-member `msg`s with error 10; the
-new game does not use them.
+therefore keeps at most 4 of its own messages unacknowledged per member:
 
-Up, from the machine to the relay (byte 0 is the kind):
+- every KEYS carries the number of relay messages received (mod 256);
+- the relay sends only while `sent - acked < 4`.
+
+For the same reason a lasting room refuses member-to-member `msg`s with
+error 10. The new game does not use them.
+
+Up (machine to relay), byte 0 is the kind:
 
 | kind | bytes | when |
 |---|---|---|
-| 0x80 IDLE | `80` | the heartbeat: every 64 lobby frames (about 4 s) if nothing else went up. It is always the exact line `{"op":"msg","to":127,"data":"80"}`, so the production relay can answer it without waking (see "The production relay") |
-| 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch)` | once, after `room` |
-| 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys` holds the `KEY_*` bits of `plat_keys_a()` OR'd with `input_read` of player 1's input, so a joystick host can start too |
+| 0x80 IDLE | `80` | the heartbeat, every 64 lobby frames (about 4 s) if nothing else went up. Always the exact line `{"op":"msg","to":127,"data":"80"}`, so the production relay can answer it without waking (see "The production relay") |
+| 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4]` | once, after `room`. `code` is the host's chosen code; zeros mean random (from joiners always zeros) |
+| 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys` is the `KEY_*` bits of `plat_keys_a()` OR'd with `input_read` of player 1's input, so a joystick host can start. Bit 0x80 is BREAK, sent only while the relay asks for it (FLAGS) |
 | 0x83 END | `83, frame lo, frame hi, hash lo, hash hi, mode, stage, then 4 x (wins, score lo, score hi)` (19 bytes) | once, when the match is over on this machine |
 | 0x84 FORFEIT | `84` | BREAK in a match |
 
-Down, from the relay to the machine. LINEs go only to members in the lobby
-state, never to a machine that is playing a match: the game does not read
-messages during a match, and lines left in the queue would be drawn late.
+Down (relay to machine). LINEs and FLAGS go only to members in the lobby
+state, never to a machine playing a match: the game does not read messages
+then, and lines left in the queue would be drawn late.
 
 | kind | bytes | meaning |
 |---|---|---|
-| 0x00 NOP | `00` | nothing to draw. It is counted and acknowledged, and the relay uses it to sample the round trip |
-| 0x01 LINE | `01, row (bits 0-2) + 0x80 for highlight, up to 30 characters` | replaces lobby row 0..7; a shorter text leaves the rest of the row blank |
-| 0x02 SETUP | `02, mode, total players 1..4, table[4], delay 1..8` | the next match, sent right before `start`. `table` is the game's existing seat table: one byte per player, `slot * 4 + local index`, or 0xFF for none |
+| 0x00 NOP | `00` | nothing to draw. Counted and acknowledged; the relay samples the round trip with it |
+| 0x01 LINE | `01, row (bits 0-2) + 0x80 for highlight, up to 30 characters` | replaces lobby row 0..7. A shorter text leaves the rest of the row blank |
+| 0x02 SETUP | `02, mode, total players 1..4, table[4], delay 1..8` | the next match, sent right before `start`. `table` is the game's existing seat table: one byte per player, `slot * 4 + local index`, 0xFF for none |
+| 0x03 GO | `03, code[4]` | leave this room and join that code the normal way (the list room) |
+| 0x04 FLAGS | `04, flags` | bit 0: BREAK goes to the relay as a KEYS bit instead of leaving the room (during the start countdown). The relay sends it at the start of the countdown and clears it at the end |
 
-**Lines.** There are 8 rows of 30 columns inside today's title box
-(`MENU_W` 34 minus the frame and a margin). The characters are those that
+**Lines.** The lobby box holds 8 rows of 30 columns (today's title box,
+`MENU_W` 34, minus the frame and a margin). The characters are those that
 `title_text` and `title_text_hl` draw on every port: `A`-`Z`, `0`-`9`,
-space and `-`. Anything else becomes a space; lowercase, `.`, `:` and the
-arrows are not available. Highlighted rows use the yellow title glyphs. The
-relay pads and centres the text, and it sends each member its own text (the
-host alone gets `SPACE START`).
+space and `-`. Anything else becomes a space. Lowercase, `.`, `/`, `:` and
+the arrows are not available. Highlighted rows use the yellow title glyphs.
+The relay pads and centres, and each member gets its own text: only the
+host sees `SPACE START` and the LISTED row.
 
-**Keys and rates.** Only the host's keys do anything for now: SPACE or fire
-starts, LEFT and RIGHT change the mode. Everyone sends keys, so the relay
-can add features later. BREAK is handled locally and never sent: in the
-lobby it leaves the room. A quiet lobby sends one IDLE every 4 s per
-machine. A change on the relay costs one LINE per changed row and one KEYS
-in reply. The first screen takes two windows, about one round trip.
+**Keys and rates.** The host's keys:
 
-**The delay.** Today the host pings the joiners. Instead, the relay now
-samples each member's round trip: the time from sending a NOP or LINE to the
-KEYS that acknowledges it. Like today's ping, this includes the machine's
-own polling. The relay sends 4 NOPs, one at a time, when a member joins, and
-keeps sampling with every line after that. Take `r1` and `r2` as the two
-largest per-member figures, each the largest of that member's last 4
-samples. The match delay is then `ceil((r1 + r2) / 2 / 60 ms)`, clamped to
-1..8. That is today's rule, `ceil(rtt / 2)`, applied to the worst pair of
-machines. The in-match adjustment (`netplay.c`) is unchanged and works from
-there.
+- SPACE or fire starts;
+- LEFT and RIGHT change the mode;
+- UP and DOWN switch LISTED;
+- during the countdown, BREAK cancels.
+
+Another member's BREAK during the countdown sits that member out. BREAK at
+any other time is handled locally: in the lobby it leaves the room. In the
+list room, UP and DOWN move and LEFT and RIGHT page.
+
+A quiet lobby sends one IDLE every 4 s per machine. A change costs one LINE
+per changed row and one KEYS in reply. The first screen takes two windows,
+about one round trip.
+
+**The delay.** The relay samples each member's round trip: the time from a
+NOP or LINE to the KEYS that acknowledges it. As with today's host ping,
+this includes the machine's own polling. It sends 4 NOPs, one at a time,
+when a member joins, and keeps sampling with every line. Take `r1` and `r2`
+as the two largest per-member figures, each the largest of the member's
+last 4 samples. The match delay is then `ceil((r1 + r2) / 2 / 60 ms)`,
+clamped to 1..8. That is today's `ceil(rtt / 2)` for the worst pair of
+machines. The in-match adjustment (`netplay.c`) is unchanged.
 
 ### Existing ops in a lasting room
 
 | op | change |
 |---|---|
-| `create` | new clients send `slots` 4 (the most machines) and empty `settings`; the mode comes with HELLO |
-| `join` | a fifth present member gets error 7 instead of becoming a spectator; watching is #48. The card passes on only the code, and 7 already means unknown or full, so the new game shows error 7 as `ROOM NOT FOUND OR FULL`. Joining while a match runs is allowed, and the member waits in the lobby |
-| `room` | the relay also sends it **outside create and join**, to put a device back into IN_ROOM. That happens at the end of every match, to a forfeiter at once, and before a start when the member's slot changes. It always carries every field: `{"op":"room","code":C,"slot":s,"slots":4,"bytes":4,"settings":""}`. The firmware, mz800emu and `netdev_soft.c` clear the code when it is missing. All three handle a `room` that arrives with no command pending: they set the state to IN_ROOM, clear `started` and the frames, take the new slot and keep the messages |
+| `create` | new clients send `slots` 4 (the most machines) and empty `settings`. The mode and the chosen code come with HELLO |
+| `join` | a fifth present member gets error 7. The card passes on only the error code, and 7 already means unknown or full, so the new game shows `ROOM NOT FOUND OR FULL`. Joining while a match runs is allowed: the member waits in the lobby |
+| `room` | the relay also sends it **outside create and join**, to put a device back into IN_ROOM. That happens at the end of every match, to a forfeiter at once, and before a start when the member's slot changes. It always carries every field: `{"op":"room","code":C,"slot":s,"slots":4,"bytes":4,"settings":""}`. The firmware, mz800emu and `netdev_soft.c` clear the code if it is missing. All three handle a `room` with no command pending: state IN_ROOM, `started` and the frames cleared, the new slot taken, the messages kept |
 | `ready` | ignored; the host starts with a key |
-| `start` | sent when the host starts: `seed` (new and random), `frame` 0, `mask` = the slots of the match's roster |
+| `start` | sent at the end of the countdown: `seed` (new, random), `frame` 0, `mask` = the slots of the match's roster |
 | `input` | relayed only to the roster members still in the match. The relay also writes the gone marker (below) |
-| `dropped` | never sent to the other members of a lasting room. It goes only to a member that the relay removes (its own slot), and as `slot: -1` to everyone when the room closes. Old devices take any `dropped` as the end of the match |
-| `desync` | as today; the relay then ends the match (see the state machine) |
+| `dropped` | never sent to the other members of a lasting room. Only to a member the relay removes (its own slot), and as `slot: -1` to everyone when the room closes. Old devices take any `dropped` as the end of the match |
+| `desync` | as today. The relay then ends the match (see the state machine) |
 | `msg` between members | refused with error 10 (see "The window") |
 | `pong` | the answer to IDLE: `{"op":"pong"}`. Both devices ignore unknown ops |
+
+### Starting, and sitting out (#44)
+
+The host may start once the lobby holds **2 or more players**: the sum of
+the members' local players, so two on one machine are enough. Nobody else
+readies up. When the host starts:
+
+1. **Countdown.** The relay sends FLAGS (BREAK to the relay) to every lobby
+   member and counts down for 4 s, rewriting two rows each second:
+   `MATCH STARTS IN 4` and `PRESS BREAK TO SIT OUT`. On the host's screen
+   the second row reads `BREAK CANCELS`.
+2. **Sitting out.** A member's BREAK during the countdown marks it as
+   sitting out this match. Its rows read `YOU SIT OUT THIS MATCH`. It stays
+   in the lobby and is not in the roster: no slot in the mask, no input
+   lines. During the match it gets lines like a member who joined late, and
+   it is in the next start again unless it sits out once more.
+3. **Cancelling.** The host's BREAK cancels the countdown. So does a
+   countdown that ends with fewer than 2 players left among the members not
+   sitting out (`NOT ENOUGH PLAYERS`).
+4. **The start.** FLAGS goes off, and the start goes on as in the state
+   machine.
+
+A member whose people are away cannot press BREAK, so its machine plays
+with idle players. See "Still open".
 
 ### The gone marker (#45)
 
 **The roster.** At `start` the relay fixes the match's **roster**: each
-member in the lobby at that moment, together with the slot it plays in. The
+member in the lobby at the end of the countdown that did not sit out,
+together with the slot it plays in. The
 roster, not the slot numbers, decides everything in the match: who gets the
 input lines, whose lines count, who is gone, and whose END is awaited. A
 member who joins during the match gets a lobby slot that no present member
@@ -362,230 +417,376 @@ The host's delay adjustment skips slots that carry the marker. When the host
 itself is gone, the others already ignore its byte 3, because 0xFF is above
 `NET_DELAY_MAX`.
 
+### Choosing a room on the machine (the list room)
+
+**Reserved codes.** Real room codes, random or chosen, use only
+`ABCDEFGHJKLMNPQRSTUVWXYZ` (no I, no O). The code entry on every machine
+offers only those letters. Any code containing I or O is therefore reserved
+for the relay. The first one is **LIST**, the list room. The code entry
+starts blank (`- - - -`) each time. JOIN plus SPACE with all four blank
+makes the game join `LIST`; with some letters typed, SPACE does nothing.
+
+**The list room** is a join like any other, so it works on every device:
+NETJOIN on the MZPico and the Unicard, the WebSocket on soft devices. The
+relay answers `room` (slot 0, `slots` 4, `bytes` 4), and the client sends
+HELLO and runs the same lobby loop. The list room never starts a match, and
+each connection gets its own view.
+
+- **Lines.** Row 0 is `OPEN ROOMS` and `PAGE n OF m`. Rows 1-6 hold the
+  rooms, 6 to a page. Row 7 is `SPACE JOIN  BREAK LEAVE`. One room per row,
+  30 columns:
+
+  ```
+  ANNA  DM  2P  WAIT  MZ800 ZX48
+  ```
+
+  The fields are: the code (the alias if one was chosen), DM or CO, the
+  players in it, WAIT (lobby) or PLAY (a match runs, so the joiner waits),
+  and the machines, abbreviated (MZ800, ZX48, ZX128, NEXT, CPC, ATARI,
+  C64, AMIGA, ST, PC, WEB) and cut at 30 columns. If there are none, the
+  row reads `NO OPEN ROOMS - HOST ONE`.
+- **What is listed:** lasting rooms that are listed, of the joiner's game
+  and build (so a pick never ends in BUILD MISMATCH), with fewer than 4
+  machines and fewer than 4 players, updated within the last 11 minutes.
+- **Keys.** UP and DOWN move the highlight; past the bottom of a page they
+  go on to the next page. LEFT and RIGHT turn pages. SPACE picks. BREAK
+  leaves for the title, handled locally as in any lobby.
+- **Refresh.** The list is read when the viewer connects and every 10 s
+  while it is connected. The relay sends only the rows that changed. The
+  highlight stays on its room while that room is still listed.
+- **Picking.** The relay checks its latest data (at most 10 s old) and
+  sends GO with the room's real code. The client copies the code into
+  `net_code`, leaves, and joins it the normal way.
+- **When the room filled up meanwhile.** The join fails with error 7. The
+  client shows `ROOM NOT FOUND OR FULL` and, because it came from the
+  list, joins LIST again.
+- **Silence and idling.** A viewer silent for 30 s is dropped, and one with
+  no key for 10 minutes is closed, as in a lobby.
+
+### Host-chosen codes and private rooms
+
+**Choosing.** HOST then SPACE opens the same entry screen JOIN uses.
+SPACE with the code blank keeps a random code; four letters choose that
+code. The MZPico builds its own create request, so the room is always
+created with a random code. The chosen code goes to the relay in HELLO.
+
+**The alias.** The relay records the chosen code as an alias of the room
+when the alias is free:
+
+- no live alias of the same game in the registry (a unique key in D1);
+- no live room under that code (`/exists` on its Durable Object, which
+  also covers classic rooms, as these never report).
+
+When it is not free, the room keeps its random code, and row 0 says
+`ANNA TAKEN - ROOM KQZT`.
+
+**Routing a join.** A join with a code that has no live room is looked up
+as an alias:
+
+- **production:** by the front Worker, in `netUpgrade`, which both
+  `mzpico.com/net` and the `api.mzpico.com` shim call. The shim gets the
+  `STATS` binding. The Worker routes the socket to the real room's object
+  and rewrites `code` to the real code, so the `room` reply carries the
+  real code (the card stores it; the game shows the lines, not the code);
+- **reference relay:** in an in-memory alias table.
+
+**Collisions.** Aliases and random codes share the same 24^4 space:
+
+- when the Worker picks a random code for a create, it rejects one that is
+  a live alias (one D1 read) as well as one with a live room;
+- an alias is never granted over a live room's code (above).
+
+If two hosts claim the same alias at once, the unique key lets only one
+through.
+
+**Lifetime.** An alias lives as long as its room's registry row: deleted
+when the room closes, and ignored once the row is 11 minutes stale.
+
+**Private rooms.** A private room is an unlisted room (`LISTED NO`) with a
+chosen code. It is in no list, on the machine or the web, and the code is
+the password.
+
+**Guessing.** The relay limits failed joins: joins to a code that is
+neither a live room nor a live alias, LIST not counted.
+
+- **The limit:** 10 per IP address per 10 minutes. After that, every join
+  from that address except LIST gets error 7 until the 10 minutes are up.
+- **What it means for a guesser:** 10 guesses in 10 minutes against
+  331,776 codes is about 115 days, on average, to hit one given room.
+- **Where the count is kept:** per data centre, with the Cache API (a
+  synthetic key from a hash of the address and the 10-minute bucket). That
+  costs no D1 or Durable Object writes, so a guesser cannot spend the free
+  tier.
+- **The reference relay** keeps the same count in memory, by client
+  address.
+- **Per connection:** an unknown code already closes the socket (`net.js`
+  does today), and the MZPico opens a new socket for each NETJOIN. So the
+  address is the unit that counts.
+
 ### Versioning
 
-- **HELLO's version byte** is the lobby protocol. The relay answers in the
-  highest version it knows, up to the client's. It starts at 1.
-- **`BUILD_ID`** changes at step 4 (the lobby) and again at step 5 (the
-  marker). The second change is cheap, and it means a step-4 build that
-  escapes CI can never meet a relay's marker. A step-4 build would deal the
-  marker out as keys 0xFF. Step-4 builds never go to staging or a release.
-- **A new client on an old relay** receives no LINE. If nothing comes
-  within 50 lobby frames (3 s) of HELLO, it shows RELAY TOO OLD and leaves.
-  Only a self-hosted `relay.py` from before this change can cause that.
-- **`docs/net-protocol.md`** gets a "Lasting rooms" section with all of the
-  above (step 2).
+- **The lobby protocol.** HELLO's version byte names it. The relay answers
+  in the highest version it knows, up to the client's. It starts at 1.
+- **`BUILD_ID`** changes at step 5 (the lobby) and again at step 6 (the
+  marker). A step-5 build would deal the marker out as keys 0xFF; with the
+  second change, one that escapes CI can never meet a marker. Step-5 builds
+  never go to staging or into a release.
+- **A new client on an old relay** gets no LINE. If nothing comes within
+  50 lobby frames (3 s) of HELLO, it shows RELAY TOO OLD and leaves. Only a
+  self-hosted `relay.py` from before this change can cause that.
+- **The protocol document.** `docs/net-protocol.md` gets a "Lasting rooms"
+  section with all of the above (step 2).
 
 ## The relay
 
+The relay is a generic layer plus a module per game.
+
+- **The generic layer:** address 127, the window, LINE, KEYS, IDLE, GO,
+  FLAGS, the countdown and sitting out, the marker, the list room, the
+  aliases and the failed-join limit.
+- **The BomberNet module** (game id 0x424E): what the lines say, SETUP,
+  END and the scores.
+
 ### Per room
 
-**Kept as today:** game, build, code, `bytes`, and the frame and hash
-history.
+**Kept as today:** game, build, code, `bytes`, the frame and hash history.
 
-**New:** the room's `kind` (classic or lasting).
+**New:** the `kind` (classic or lasting).
 
 **For a lasting room:**
 
 - **members:** socket, lobby slot, join order, machine (from `platformOf`),
   local players, last keys, sent and acknowledged counts, round-trip
-  samples, last seen, and scores per local player (deathmatch matches won,
-  co-op best score);
-- **room:** state, host (the present member who joined first), mode, idle
-  deadline, listed;
+  samples, last seen, sitting out, and scores per local player (deathmatch
+  matches won, co-op best score);
+- **room:** state, host (the present member who joined first), mode,
+  alias, listed (on by default), idle deadline, countdown;
 - **match:** seed, roster (member, slot, in-match flag, highest frame sent,
-  ended), seat table, gone (slot, F, next marker frame), END payloads, and
-  the time of the last input from anyone.
+  ended), seat table, gone (slot, F, next marker frame), END payloads, the
+  time of the last input from anyone.
 
 **What survives hibernation.** A Durable Object can be evicted during a
-stall: everyone waits and nothing arrives. Its memory goes with it. Today
-`net.js` keeps the inputs only in memory, but the marker needs none of
-them. It needs these, which are kept where an eviction does not lose them:
+stall, when everyone is waiting and nothing arrives, and its memory goes
+with it. The marker needs none of the inputs, which `net.js` keeps in memory
+only. What it does need is kept where an eviction cannot lose it:
 
-- **In each socket's attachment** (`serializeAttachment`, which survives
-  hibernation): the member's slot, in-match flag, highest frame sent, and
-  last-seen time. These are updated with the inputs.
-- **In storage**, written only at decisions: the roster, the gone map
-  (slot and F) and the END payloads.
+- **in each socket's attachment** (`serializeAttachment`, which survives
+  hibernation): the slot, the in-match flag, the highest frame sent and the
+  last-seen time;
+- **in storage**, written only at decisions: the roster, the gone map
+  (slot, F) and the END payloads.
 
 The next marker frame stays in memory. After a reload the relay starts
-again from F, and duplicates are harmless.
+again from F; duplicate markers are harmless.
 
 ### The state machine of a lasting room
 
 ```
             HELLO from creator
- CLASSIC ─────────────────────► LOBBY ◄────────────────────────────────┐
- (today)                          │ host SPACE, 2+ members              │
-                                  ▼                                     │
-                     deal slots, SETUP, start                           │
-                                  │                                     │
-                                  ▼   desync / nobody left in the match │
-                               RUNNING ───── / 60 s without input ──────┤
-                                  │ first END                           │
-                                  ▼                                     │
-                               ENDING ──── all ENDs, or 10 s ───────────┘
+ CLASSIC ─────────────────────► LOBBY ◄──────── host BREAK / < 2 players ─┐
+ (today)                          │ host SPACE, 2+ players                │
+                                  ▼                                       │
+                              COUNTDOWN 4 s ──────────────────────────────┤
+                                  │ deal slots, SETUP, start              │
+                                  ▼   desync / nobody left in the match   │
+                               RUNNING ───── / 60 s without input ────────┤
+                                  │ first END                             │
+                                  ▼                                       │
+                               ENDING ──── all ENDs, or 10 s ─────────────┘
                                          (room to each, scores, lines)
  any state: last member gone -> deleted;  LOBBY idle 10 min -> closed
 ```
 
 **LOBBY**
 
-- **Join.** The member takes the lowest slot that no present member holds
-  (at most 4 present). The relay samples its round trip and sends the
-  lines.
+- **Join.** The member takes the lowest slot no present member holds (at
+  most 4 present). The relay samples its round trip and sends the lines.
 - **Leave or socket close.** The member is removed. If it was the host, the
   next member in join order becomes host. The lines are updated.
-- **A silent member.** A member with no message and no IDLE for 30 s is
-  removed. The relay checks this whenever it wakes (any event, the idle
-  alarm, a start) rather than with an alarm of its own.
-- **The host presses SPACE with 2 or more members:**
-  1. Deal the slots: the host gets slot 0, the slot that decides the delay
-     in a match, and the others get 1 upwards in join order. A member
-     whose slot changes gets a `room`.
-  2. Seat the players in slot order, each member's local players in turn,
-     up to 4. This is today's `lobby_build_table`, moved to the relay. A
-     member left without a seat still runs the match and watches it.
-  3. Fix the roster.
-  4. Send SETUP, waiting for room in the window if needed.
-  5. Send `start` with a new seed, frame 0 and the roster's mask.
-  6. Clear the inputs and hashes, reset every roster member's last-seen
-     time, and set the alarm.
+- **Silence.** A member with no message and no IDLE for 30 s is removed.
+  This is checked whenever the relay wakes (any event, the idle alarm, a
+  start).
+- **The host's UP or DOWN** switches LISTED. The registry is told.
+- **The host's SPACE** with 2 or more players goes to COUNTDOWN.
 - **Idle.** No join, leave, key or match for 9 minutes sends the warning
   line. At 10 minutes everyone gets `dropped` -1, the sockets close, and
-  the room is deleted. In the lobby, these two times are the only deadlines
-  for the single alarm.
+  the room is deleted.
+
+**COUNTDOWN** runs as in "Starting, and sitting out". Members who join
+during it wait for the next match. At its end:
+
+1. **Deal the slots.** The host gets slot 0, the slot that decides the
+   delay in a match, and the members not sitting out get 1 and up in join
+   order. A member whose slot changes gets a `room`.
+2. **Seat the players** in slot order, each member's local players in turn,
+   up to 4. This is today's `lobby_build_table`, moved to the relay. A
+   member left without a seat still runs the match and watches it.
+3. **Fix the roster.**
+4. **Send SETUP**, waiting for room in the window if needed.
+5. **Send `start`** with a new seed, frame 0 and the roster's mask.
+6. **Reset.** Clear the inputs and hashes, reset every roster member's
+   last-seen time, and set the alarm.
 
 **RUNNING**
 
-- **Inputs and hashes** work as today among the roster members still in
-  the match. The relay ignores hashes from gone members.
-- **A joiner** waits in the lobby state and gets lines.
-- **A lost roster member** is handled as described above.
-- **Back to LOBBY**, with a line saying why and no score, when any of these
-  happens:
-  - a desync: `desync`, then `room` to everyone, line
+- Inputs and hashes work as today, among the roster members still in the
+  match. The relay ignores hashes from gone members.
+- Joiners and members sitting out wait in the lobby state and get lines.
+- A lost roster member is handled as in "The gone marker".
+- The room goes back to LOBBY, with a line saying why and no score, on any
+  of these:
+  - a desync: `desync`, then `room` to everyone, and the line
     `DESYNC - MATCH VOID`;
-  - no seated roster member is left that is not gone (a seatless watcher
-    left on its own does not keep the match going);
-  - no input arrives from anyone for 60 s.
+  - no seated roster member left that is not gone (a seatless watcher on
+    its own does not keep the match going);
+  - no input from anyone for 60 s.
 
   If no members are left at all, the room is deleted.
 
 **ENDING**
 
-- **Starts** at the first END.
-- **During it** the relay keeps forwarding input and writing markers, for
-  the machines still running their last frames.
-- **It waits** at most 10 s for END from every roster member that is not
-  gone. A straggler is treated as lost and closed.
-- **The ENDs' `frame` and `hash` must agree.** If they do not, the relay
-  counts a desync and keeps no score.
-- **Then** it adds the scores and returns to LOBBY: `room` to every member,
-  `members`, then the lines.
+- It begins at the first END.
+- The relay keeps forwarding input and writing markers while the machines
+  finish their last frames.
+- It waits at most 10 s for END from every roster member that is not gone.
+  A straggler is treated as lost and closed.
+- The ENDs' `frame` and `hash` must agree. If they differ, it counts a
+  desync and keeps no score.
+- It then adds the scores and goes back to LOBBY: `room` to every member,
+  then `members`, then the lines.
 
 The relay waits for every END because the device clears its frames on
-`room`: a machine that has not yet run the last frame would lose its keys.
+`room`. A machine that has not yet run the last frame would lose its keys.
 
-**Settings.** The time limits are relay settings with these defaults:
+**Settings.** All the time limits are relay settings: environment variables
+for `relay.py`, Worker `vars` for `net.js`, so `wrangler dev` can shorten
+them for the tests. The defaults:
 
-| setting | default |
-|---|---|
-| `RELAY_GONE_S` | 5 |
-| `RELAY_END_S` | 10 |
-| `RELAY_STALL_S` | 60 |
-| `RELAY_SILENT_S` | 30 |
-| `RELAY_IDLE_S` | 600 |
-
-They are environment variables for `relay.py`, and Worker `vars` for
-`net.js`, so `wrangler dev` can shorten them for the tests.
+| setting | default | what |
+|---|---|---|
+| `RELAY_GONE_S` | 5 | the stall that makes the lowest member gone |
+| `RELAY_END_S` | 10 | ENDING's wait |
+| `RELAY_STALL_S` | 60 | RUNNING without input, back to the lobby |
+| `RELAY_SILENT_S` | 30 | a silent lobby member or list viewer, removed |
+| `RELAY_IDLE_S` | 600 | idle close; the warning comes 60 s before |
+| `RELAY_COUNTDOWN_S` | 4 | the start countdown |
+| `RELAY_LIST_S` | 10 | the list room's refresh |
+| `RELAY_JOIN_FAILS` | 10 | failed joins per address per 10 minutes |
 
 ### The production relay (`workers/site/net.js`)
 
-`net.js` runs the same state machine in the `NetRoom` Durable Object. On
+The same state machine runs in the `NetRoom` Durable Object. The list room
+is the object named `<game>:LIST`, one for all viewers of a game. Notes for
 the free plan:
 
 **Lobbies sleep.** IDLE is a constant line, so
 `ctx.setWebSocketAutoResponse` answers it with `{"op":"pong"}` without
-waking the object. The relay reads `getWebSocketAutoResponseTimestamp` for
-the member's last-seen time when it wakes for something else.
+waking the object. When the object wakes for something else,
+`getWebSocketAutoResponseTimestamp` gives each member's last-seen time.
 
 - **Duration:** a quiet lobby costs none.
-- **Requests:** Cloudflare's pricing does not say whether an auto-answered
-  message counts as a request. If it does, IDLE costs at most 900 messages
-  an hour per machine, which is 45 requests at the 20:1 rate.
+- **Requests:** the pricing does not say whether an auto-answered message
+  counts as a request. If it does, IDLE costs at most 900 messages an hour
+  per machine, which is 45 requests at the 20:1 rate.
 
-**Alarms are armed only at state changes, plus a bounded number in a
-match.**
+**One alarm.** The object's single alarm is always set to the earliest of
+its deadlines:
 
-- **Lobby:** the 9 and 10 minute idle times. Each event re-arms them, but
-  at most once a minute.
-- **Match:** the silence alarm, about every 5 s.
-- **Never on each input.** Today's `net.js` re-arms on every input. Each
-  re-arm is a row written, and the free plan allows 100,000 rows a day,
-  which is about 50 minutes of 2-machine play. That is being hotfixed in
-  mz-catalog to re-arm at most once a minute.
+- the silence check;
+- the countdown's seconds;
+- ENDING's 10 s;
+- the 60 s without input;
+- the lobby's idle warning and close;
+- the list room's 10 s refresh while it has viewers.
+
+It is never set on each input. Today's `net.js` does set it on each input:
+each of those is a row written, and the free plan allows 100,000 a day,
+which is about 50 minutes of 2-machine play. It is being hotfixed in
+mz-catalog to re-arm at most once a minute. In the lobby, events re-arm the
+idle times at most once a minute.
 
 **Rows written per match-hour:**
 
 - about 720 silence alarms;
 - a handful of storage writes (start, gone, ENDs, back to the lobby);
-- the registry reports.
+- 4 countdown alarms per start;
+- the registry's row updates.
 
-That is about 750 an hour, or roughly 130 match-hours a day within 100,000
-rows. Attachments are not storage rows; this needs to be confirmed when
-implementing.
+That is about 800, or roughly 120 match-hours a day within 100,000 rows.
+Attachments are not storage rows; to be confirmed when implementing.
 
 **Requests and duration in a match** are as today. Incoming WebSocket
-messages count 20:1 against the 100,000 requests a day: about 6,000 an hour
-for 2 machines, as `net.js` notes. An awake 128 MB object uses 13,000 GB-s
+messages count 20:1 against 100,000 requests a day, about 6,000 an hour for
+2 machines, as `net.js` notes. An awake 128 MB object uses up 13,000 GB-s
 in about 28 hours. Lasting rooms add only the lobby's few messages per
 event.
 
-### The registry (#47, a sketch)
+### The registry (D1)
 
-The registry is one more Durable Object class, `NetIndex`: a single
-instance (`idFromName('index')`), migration `v2-netindex`, SQLite-backed
-like `NetRoom`.
+The registry is a table in the `STATS` database the relay already writes:
 
-- **Stored per lasting room:** game, build, code, state (lobby or playing),
-  the host's machine, the machines in the room, free seats, whether it is
-  listed, and the time of the last report. Nothing that identifies a
-  person.
-- **Reports.** A room reports on events: becoming lasting, a join or
-  leave, a match starting or ending, closing. Minor events are reported
-  at most once a minute. A room also re-reports on any wake when its last
-  report is more than 5 minutes old; that covers long matches and lobbies
-  where only keys are pressed. Each report is one `fetch` to the index,
-  which handles it in milliseconds. A room's life is some tens of reports.
-- **Expiry.** An entry not updated for 11 minutes is dropped: hidden when
-  read, and removed by an alarm every 15 minutes.
-- **Reading.** `GET /net/rooms?game=16974` on the front Worker returns the
-  listed lobby entries as JSON, cached for 10 s with the Cache API. That
-  makes a few thousand index requests a day at most, however many people
-  watch the page. The page filters by the build it runs.
+```sql
+CREATE TABLE net_rooms (
+  game INTEGER, code TEXT, alias TEXT, build INTEGER,
+  state TEXT,                   -- lobby | playing
+  host TEXT, machines TEXT,     -- the platform ids, in join order
+  players INTEGER, listed INTEGER, updated INTEGER,
+  PRIMARY KEY (game, code));
+CREATE UNIQUE INDEX net_rooms_alias ON net_rooms (game, alias);
+CREATE INDEX net_rooms_list ON net_rooms (game, build, listed, updated);
+```
 
-The alternative is a `net_rooms` table in the D1 database `STATS` that the
-relay already writes to: an upsert per report and a SELECT per cached read,
-within D1's free limits, with no new class.
+It holds nothing that identifies a person: no addresses, no names.
+
+- **Writes.** A room upserts its row on events: becoming lasting, a join or
+  leave, LISTED switched, a match starting or ending. Minor events are
+  written at most once a minute. A room also writes on any wake when its
+  row is more than 5 minutes old, which covers long matches and lobbies
+  where only keys are pressed. The row is deleted when the room closes.
+  That is some tens of rows written in a room's life.
+- **Reads.**
+  - a join: one alias lookup;
+  - a create: one alias check for the random code;
+  - the list room: one indexed query every 10 s while someone is viewing;
+  - the page's `GET /net/rooms?game=16974` (later): cached for 10 s with
+    the Cache API.
+- **Expiry.** Every query filters out rows not updated for 11 minutes. A
+  create deletes such rows, at most once an hour, for rooms that died
+  without closing.
+- **Free-plan budget.** D1 allows 100,000 rows written and 5 million rows
+  read a day. These figures stay far below both.
 
 ## The game's changes
 
 ### Core (`c/core/bomber.c`, `netplay.c`, `player.c`)
 
-**The title.** In network mode the PLAYERS row is hidden. MODE, LOCAL and
-the code entry (`lobby_enter_code`) stay. Error 7 reads
-`ROOM NOT FOUND OR FULL`.
+**The title.** In network mode the PLAYERS row is hidden; MODE and LOCAL
+stay. HOST and JOIN both lead to the code entry (`lobby_enter_code`), which
+now starts blank:
+
+- HOST: SPACE with the code blank means a random code; four letters are
+  the chosen code.
+- JOIN: SPACE with the code blank opens LIST.
+
+The error texts:
+
+| error | first line | second line |
+|---|---|---|
+| 7 | `ROOM NOT FOUND OR FULL` | |
+| 6 | `BUILD MISMATCH` | `UPDATE TO THE LATEST VERSION` |
+
+ROOM CLOSED and RELAY TOO OLD are new too.
 
 **A room session replaces `net_lobby`:**
 
 ```
-create(slots 4) or join(code); HELLO
+create(slots 4) + HELLO(code or zeros), or join(code or LIST) + HELLO
 loop:
-  lobby(): store LINEs, draw the 8 rows in the box each frame, apply SETUP,
-           send KEYS / IDLE;
+  lobby(): store LINEs, draw the 8 rows in the box each frame, apply SETUP
+           and FLAGS, send KEYS / IDLE;
+           GO -> leave, join that code (from the list: on error 7, join LIST again);
            st.state RUNNING after a SETUP -> net_ready for the seed -> play;
-           BREAK -> leave, title;
+           BREAK -> KEYS bit when FLAGS says so, else leave, title;
            DROPPED / NOLINK -> leave, ROOM CLOSED / NO CONNECTION
   run_match() with seed, mode, table and delay from SETUP, net_slot from NETSTATUS
   after it: link lost -> leave, CONNECTION LOST, title
@@ -598,21 +799,19 @@ loop:
 a match as "ended by the relay", not as a lost link.
 
 **The lobby screen.** `title_frame` → `title_menu` → `draw_title_box`
-clears the box every frame and draws the blinking PUSH SPACE and the
-SELECT/CHANGE rows. The lines therefore need a store: 8 x 30 = 240 bytes of
-static memory, drawn into the box every frame with `title_text` or
-`title_text_hl`. The store replaces `lobby_box`'s three lines.
+clears the box every frame, and draws the blinking PUSH SPACE and the
+SELECT/CHANGE rows. The lines therefore need a store: 8 x 30 = 240 static
+bytes, drawn into the box each frame with `title_text` or `title_text_hl`.
+It replaces `lobby_box`'s three lines. A smaller alternative is a lobby
+frame without `title_menu`: the rows under the box (20-23) are cleared
+once, and the title's walking enemies must never cross the box. Try that
+at step 5 if the 128K needs the 240 bytes.
 
-A smaller alternative is a lobby frame without `title_menu`. That needs
-the rows under the box (20-23) cleared once, and a check that the title's
-walking enemies never cross the box. It can be tried at step 4 if the 128K
-needs the 240 bytes.
+**The marker.** It is handled in the agreed-frame deal, `adapt_window`,
+`players_stage_reset`, the deathmatch's last-player end and the
+`show_message` fallback, as in "The gone marker".
 
-**The marker** is handled in the agreed-frame deal, `adapt_window`,
-`players_stage_reset`, the deathmatch's last-player end, and the
-`show_message` fallback, as described above.
-
-**Size on the Z80 (sccz80).** The removed figures come from the current 48K
+**Size on the Z80 (sccz80).** The removed sizes come from the current 48K
 map; the added ones are estimates.
 
 | | bytes |
@@ -621,215 +820,299 @@ map; the added ones are estimates.
 | removed: the lobby's statics (`l2`, `l3`, `lobby_extra`, `lobby_t`, `settings`) and strings | about -250 |
 | added: the session loop and `lobby()` | +600 to +700 |
 | added: LINE store and drawing, SETUP, END (`frame_no`, `state_hash`, the players' wins and scores) | +350 code, +240 static |
+| added: FLAGS and the BREAK bit | +30 |
+| added: the list room (blank entry opens LIST, GO, back to LIST after a failed pick) | +120 |
+| added: the chosen code (entry for HOST, the code in HELLO) | +50 |
+| added: the error texts (BUILD MISMATCH hint, ROOM NOT FOUND OR FULL, ROOM CLOSED, RELAY TOO OLD) | +80 |
 | added: the marker (deal, adapt, stage reset, the deathmatch end, the fallback) | +150 |
-| **net** | **about -1,650 to -1,750** |
+| **net** | **about -1,370 to -1,470** |
 
 The 48K (about 130 bytes free) and the 128K (about 20) gain room. Measure
-it with `__BSS_END_tail` and the stack watermark (`STACK_MIN`), as for any
+with `__BSS_END_tail` and the stack watermark (`STACK_MIN`), as for any
 core change. The lobby used to be the stack's peak, and its new buffers
 are static.
 
 ### `netdev_soft.c` and `ws.c`
 
-No change. They already handle a `room` outside create and join, any
-`from`, and the marker as ordinary input, and `net_msg_send(127, …)` writes
-`"to":127`. Step 4 must check that the IDLE line they write is byte for
-byte the auto-response string; `put_u` and the lowercase `put_hex` produce
-it.
+No change. They already handle:
+
+- a `room` outside create and join;
+- any `from`;
+- the marker as ordinary input;
+- a join to LIST or to an alias, which is just a code.
+
+`net_msg_send(127, …)` writes `"to":127`. Step 5 checks that the IDLE line
+they write is byte for byte the auto-response string; `put_u` and the
+lowercase `put_hex` produce it.
 
 ### `netdev_card.c`, the MZPico and the Unicard firmware
 
 No change. `net_poll` reads `net_slots * 4` bytes, and `net_slots` is 4 in
 a lasting room.
 
-These were checked in `MZPico-firmware/src/mz_devices/unicard_net.cpp`
-(`handleLine`, `exec`) and in mz800emu's `unimgr_net.c`:
+Checked in `MZPico-firmware/src/mz_devices/unicard_net.cpp` (`handleLine`,
+`exec`) and mz800emu's `unimgr_net.c`:
 
-- a `room` with no command pending;
+- a `room` with nothing pending;
 - `from` 127 and `to` 127;
-- markers stored as ordinary input.
+- markers as ordinary input;
+- NETJOIN with any 4-letter code.
 
-The STM32 Unicard firmware (`emu_NET.c`) is out of reach. It is assumed to
-follow the same protocol document (see the open questions).
+**The STM32 Unicard firmware** (`emu_NET.c`) is out of reach. It is checked
+in the 0.4.0 tester call: a `room` outside create/join, and `from` 127. If
+it fails, MZ-800s with a Unicard fall back to classic rooms:
+
+- `net_detect` already reads the REVD subtype. A device with the NET bit
+  whose subtype is not `M` is a Unicard.
+- The MZ-800 build then gets a switch, `NET_UNICARD_CLASSIC` in its
+  `plat_config.h`. With it, the build keeps 0.3.1's classic lobby
+  (`net_lobby` and its helpers, about 3 KB, in the MZ-800 build only) and
+  uses it whenever it detects a Unicard.
+- Such a Unicard creates and joins classic rooms. It plays with other
+  0.4.0 MZ-800s on a Unicard, through a self-hosted `relay.py`, which is
+  the only relay a Unicard reaches anyway.
+- A lasting-room client that joins such a room sends a HELLO the classic
+  room ignores, and it shows RELAY TOO OLD.
+
+The MZ-800's memory has room for the 3 KB; this is confirmed when the
+switch is built. Without the switch, the build is as above.
 
 ## Compatibility
 
 | client \ relay | old relay (today) | new relay |
 |---|---|---|
-| 0.2.0-0.3.1, soft devices | today | today: a classic room on the same code path; `test_relay.py` passes unchanged |
+| 0.2.0-0.3.1, soft devices | today | today: a classic room, on the same code path; `test_relay.py` passes unchanged |
 | MZ-800 card firmware, old game | today | today (classic) |
-| MZ-800 card firmware, new game | RELAY TOO OLD | lasting rooms, no firmware change |
-| new game, soft devices | RELAY TOO OLD | lasting rooms |
-| old and new in one room | BUILD MISMATCH | BUILD MISMATCH, either way round |
-| Unicard (STM32) via `relay.py` TCP | today | old game: today; new game: expected to work, untested |
+| MZ-800 MZPico, new game | RELAY TOO OLD | lasting rooms, list, aliases; no firmware change |
+| new game, soft devices | RELAY TOO OLD | lasting rooms, list, aliases |
+| old and new in one room | BUILD MISMATCH | BUILD MISMATCH, either way round; the new game says UPDATE TO THE LATEST VERSION |
+| Unicard (STM32) via `relay.py` TCP | today | old game: today; new game: lasting rooms if the tester call passes, else classic rooms among Unicards |
 
-**The rollout order.** The production relay is deployed (step 3) before any
-new client is released (step 5). That leaves RELAY TOO OLD to self-hosted
-relays only.
+**The rollout order.** The production relay and the registry are deployed
+(steps 3 and 4) before any new client is released (step 6). That leaves
+RELAY TOO OLD to self-hosted relays.
 
-**Old builds in the browser.** The 0.4.0 browser build cannot play with
-0.3.x tapes and disks. The 0.3.1 web build should stay reachable for a
-while, for example as a link on the BomberNet page (see the open questions).
+**The 0.3.1 browser build** stays at `mzpico.com/bombernet/0.3.1/` until
+0.5.0. The BomberNet page gets a "Playing an older version?" link to it, so
+0.3.x tapes and disks can still meet a browser.
 
 ## Test plan
 
-**`relay/test_relay.py`**
+**`relay/test_relay.py`.** Every existing case stays as it is, for classic
+rooms on the new relay. New cases, with the limits shortened through the
+relay settings:
 
-Every existing case stays as it is, covering classic rooms on the new
-relay. New cases, with the limits shortened through the relay settings:
+- **Room kinds and the lobby protocol**
+  - HELLO makes the room lasting; without HELLO it stays classic.
+  - Lines: never more than 4 unacknowledged; acknowledged by KEYS; no LINE
+    or FLAGS reaches a member in a match.
+  - A `msg` between members gets error 10.
+  - An unsolicited `room` carries every field.
+- **Starting**
+  - The host's start needs 2 players. Two local players on one machine are
+    enough.
+  - The countdown sends FLAGS and 4 row updates.
+  - A member's BREAK bit sits it out: it is not in the roster or the mask
+    and gets no inputs, and it is in the next start.
+  - The host's BREAK cancels. Too few players left after sitting out
+    cancels too.
+  - Then the slot dealing, SETUP and `start`, in that order. The mask is
+    right, the seed is new, and the second match's frames start from 0.
+- **Membership**
+  - Joining in LOBBY, COUNTDOWN and RUNNING: no inputs until the next
+    match. A rejoiner given a gone slot causes no clash.
+  - Leaving in the lobby passes the host on.
+  - A fifth member gets error 7.
+- **The gone marker**
+  - Socket close, FORFEIT (with an immediate `room`) and the stall rule
+    each give markers from F. A member that never sent anything gets F = 0.
+  - These are never marked:
+    - the waiting members;
+    - a member one frame behind a healthy one;
+    - a member late after a long gap without input (a simulated bonus
+      count with a 2 s skew);
+    - C after A's markers.
 
-- HELLO makes the room lasting; no HELLO keeps it classic.
-- The lines: never more than 4 unacknowledged, and acknowledged by KEYS.
-- No LINE reaches a member in a match.
-- Member-to-member `msg` gets error 10.
-- An unsolicited `room` carries every field.
-- Host SPACE gives the slot dealing, then SETUP, then `start`, in that
-  order. The mask is right, the seed is new, and the second match's frames
-  start from 0.
-- Joining in LOBBY and in RUNNING: no inputs until the next match. A
-  rejoiner given a gone slot causes no clash.
-- Leaving in the lobby passes the host on.
-- A fifth member gets error 7.
-- Socket close, FORFEIT (which brings an immediate `room`) and the stall
-  rule each produce markers from F. A member that never sent anything gets
-  F = 0.
-- These are never marked: the waiting members; a member that is one frame
-  behind a healthy one; a member that is late after a long gap without
-  input (a simulated bonus count with a 2 s skew); C after A's markers.
-  A stall of everyone marks nobody.
-- A forfeiter's KEYS keep it in the room beyond 30 s.
-- A JSON member and a binary member see the same frames and data.
-- A member that is gone or has forfeited gets no further input lines.
-- Matching ENDs add the score and send `room` to each member. Differing
-  ENDs give no score. A missing END is closed after the wait.
-- Inputs and markers keep flowing in ENDING.
-- `desync`, an empty roster, and 60 s without input each return the room
-  to the lobby.
-- The idle warning and the close.
-- IDLE gets `pong`.
+    A stall of everyone marks nobody.
+  - A JSON member and a binary member see the same frames and data.
+  - Gone and forfeited members get no more input lines.
+  - A forfeiter's KEYS keep it in the room beyond 30 s.
+- **Ending and closing**
+  - ENDs that agree add the score and bring `room` to each member. ENDs
+    that disagree give no score. A missing END is closed after the wait.
+  - Inputs and markers keep flowing in ENDING.
+  - `desync`, an empty roster and 60 s without input each go back to the
+    lobby.
+  - The idle warning and close. IDLE gets `pong`.
+- **The list room**
+  - LIST shows only listed lasting rooms of the same game and build that
+    are not full. It pages past 6 rooms.
+  - A refresh sends only the changed rows.
+  - SPACE sends GO with the real code.
+  - A room that filled up gives error 7 on the join.
+  - A hidden room (`LISTED NO`) is not shown.
+- **Aliases**
+  - A chosen code is granted, and a join by the alias reaches the room.
+  - An alias taken by a live alias or a live room (also a classic one) is
+    refused, with the TAKEN line.
+  - A random code never equals a live alias.
+  - The alias is released when the room closes.
+  - After 10 failed joins from one address, joins get error 7 (LIST still
+    works) until the window ends.
 
-The same file runs against `wrangler dev` for `net.js`, with its `vars`
-shortened. The test file already supports that URL scheme.
+The same file runs against `wrangler dev` for `net.js`, which adds the D1
+table to the setup; the `vars` are shortened there.
 
 **Emulator matches in Python**
 
 - `tools/lockstep_zx.py` and `tools/lockstep_test.py` (the MZ-800 with its
   emulated card) get `MATCHES=3`: three matches in a row, with the hashes
-  compared in each.
+  compared in each. The start goes through the countdown.
 - `CUT_AT` now expects the other machine to play on, with the gone player
-  dying in the same frame on both, and a stall shorter than its 10 s.
-- Both `CUT_AT` and `MATCHES` include a co-op stage clear, with its bonus
-  count and the machines at different speeds (48K with tones against a
-  browser or a PC). No healthy machine may be marked gone after it.
-- A cut at frame 0 checks F = 0.
-- `BREAK_AT` means forfeit.
-- A run where P1 is gone and the link is lost later checks that CONNECTION
-  LOST can still be dismissed.
+  dying in the same frame on both and a stall shorter than its 10 s.
+- `CUT_AT` and `MATCHES` both include a co-op stage clear, its bonus count
+  and machines of different speeds (a 48K with tones against a browser or
+  a PC). No healthy machine is marked after it.
+- A cut at frame 0 checks that F = 0.
+- `BREAK_AT` now means forfeit. `SITOUT=1` presses BREAK in the countdown.
+- A run where P1 goes gone and the link is lost later checks that
+  CONNECTION LOST can still be dismissed.
+- `JOIN=LIST` joins through the list room. `CODE=ANNA` hosts with a chosen
+  code, and the joiner uses it.
 - The 4-player CI runs keep `STACK_MIN=150` / `100`, and
   `tools/check_sizes.py` keeps its limits.
 
 **Cross-play**
 
-- `tools/crossplay.py` grows to three machines (mz, zx, web), to cover
-  joining and leaving between matches and a machine lost in the middle of a
-  match.
+- `tools/crossplay.py` grows to three machines (mz, zx, web): joining and
+  leaving between matches, a machine lost mid-match, the list room from
+  the MZ-800 (NETJOIN to LIST), and a chosen code.
 - `tools/browser_match.mjs` plays two matches in a row.
 
 **Compatibility**
 
-- `lockstep_zx.py` with `A_BUILD` and `B_BUILD` of 0.3.1, against the new
-  relay, behaves as today.
-- 0.3.1 against the new build gives BUILD MISMATCH.
+- `lockstep_zx.py` with 0.3.1's `A_BUILD`/`B_BUILD`, against the new relay,
+  behaves as today.
+- 0.3.1 against the new build gives BUILD MISMATCH; the new side shows the
+  update hint.
 - The new build against `relay.py` from v0.3.1 gives RELAY TOO OLD.
 
-**Real machines** (the "done when" of #41): an MZ-800 with an MZPico, a 48K
-Spectrum and the browser, first on the staging relay and then on mzpico.com.
-The session covers several matches, a join, a leave and a pulled cable.
+**Real machines** (the "done when" of #41), on the staging relay and then
+on mzpico.com:
+
+- an MZ-800 with an MZPico, a 48K Spectrum and the browser: several
+  matches, a join from the list, a join by a chosen code, a leave and a
+  pulled cable;
+- a Unicard, in the 0.4.0 tester call.
 
 ## Steps, one PR each
 
-1. **This document.** No code.
-2. **The protocol and the reference relay.**
+1. **This document.**
+2. **The protocol and the reference relay.** No game change; CI's existing
+   tests prove the old behaviour.
    - The "Lasting rooms" section in `docs/net-protocol.md`.
-   - Lasting rooms in `relay/relay.py`, with the settings.
+   - `relay/relay.py`: lasting rooms, the countdown and sitting out, the
+     list room, aliases and the failed-join limit (in memory), the
+     settings.
    - The new `test_relay.py` cases.
-
-   There is no game change. CI's existing tests show that the old behaviour
-   holds.
-3. **The production relay** (mz-catalog).
-   - The same changes in `net.js`.
-   - The auto-response, the alarm rule and the attachments.
-
-   It is tested with `test_relay.py` against `wrangler dev`, then on
-   staging, then deployed. Old clients are not affected.
-4. **The game's lobby.**
-   - The room session, the LINE store, SETUP, KEYS and END.
-   - The return to the lobby after a match.
-   - The title's PLAYERS row and the error 7 text.
+3. **The production relay, rooms** (mz-catalog).
+   - `net.js`: lasting rooms, the countdown, the marker, the auto-response,
+     the single alarm and the attachments.
+   - Tested with `test_relay.py` against `wrangler dev`, then staging, then
+     deployed. Old clients are unaffected.
+4. **The production relay, the registry** (mz-catalog).
+   - The `net_rooms` table and the rooms' writes.
+   - The `<game>:LIST` room.
+   - Aliases: granted by the room, looked up in `netUpgrade` for both entry
+     points (the shim gets `STATS`), and checked against random codes.
+   - The failed-join limit with the Cache API.
+   - `GET /net/rooms`.
+   - Tested the same way. This step comes before the game's lobby, because
+     the list and the chosen codes need it.
+5. **The game's lobby.** Tested with `MATCHES=3`, `JOIN=LIST`, `CODE=`,
+   `SITOUT=1`, joins and leaves between matches, and the sizes. These
+   builds stay in CI. This step frees the memory step 6 uses.
+   - The room session, the LINE store, SETUP, KEYS, END, FLAGS and the
+     BREAK bit.
+   - Back to the lobby after a match.
+   - The blank code entry for HOST and JOIN, the list room client (GO), and
+     the chosen code in HELLO.
+   - The title's PLAYERS row and the error texts.
    - The `BUILD_ID` change.
-   - `docs/setup/README.md`: the lobby, and the messages ROOM NOT FOUND OR
-     FULL, ROOM CLOSED and RELAY TOO OLD.
-
-   It is tested with `MATCHES=3`, joins and leaves between matches, and the
-   sizes. These builds stay in CI only. This step frees the memory that
-   step 5 uses.
-5. **The marker in the game.**
-   - The agreed-frame deal, the delay adjustment and the stage reset.
-   - The deathmatch's last-player end and the `show_message` fallback.
-   - FORFEIT on BREAK.
+   - `docs/setup/README.md`: the lobby, the list, chosen codes, private
+     rooms, sitting out, and the new messages.
+6. **The marker in the game. Release 0.4.0.**
+   - The agreed-frame deal, the delay adjustment, the stage reset, the
+     deathmatch's last-player end, the `show_message` fallback, and
+     FORFEIT on BREAK.
    - `BUILD_ID` changes again.
-
-   It is tested with `CUT_AT`, `BREAK_AT`, three-machine cross-play and the
-   real machines. This is the 0.4.0 release, with the 0.3.1 web build kept
-   reachable.
-6. **The registry** (mz-catalog): `NetIndex` or the D1 table, the rooms'
-   reports, and `GET /net/rooms`.
+   - Tested with `CUT_AT`, `BREAK_AT`, the co-op stage clear, three-machine
+     cross-play and the real machines.
+   - Released as 0.4.0 together with the tester call, which includes the
+     Unicard check. If that check fails, a follow-up PR adds
+     `NET_UNICARD_CLASSIC`.
+   - At the release, in mz-catalog: the 0.3.1 web build at
+     `/bombernet/0.3.1/` and the "Playing an older version?" link.
 7. **Later, separately:** the open-rooms list and the join button on the
    BomberNet page (#47), then #48.
 
-## Open questions for the owner
+## Decisions
 
-1. **BREAK in a match.** I propose that it forfeits: the machine's players
-   drop out, and the machine returns to the room's lobby at once. The
-   alternative is to leave the room, as BREAK does in the lobby.
-2. **A lost or forfeiting player.** I propose that the player dies at F and
-   is out for the rest of the match. #45 also allows "stands still", which
-   would leave a deathmatch round to be won by bombing a statue.
-3. **A deathmatch with one player left.** The survivor takes the current
-   round (`round_winner` already gives it), and I propose that at the next
-   round start the one left wins the match, which counts in the room's
-   score. The alternative is to end the match with no winner and no score.
-4. **Who can start.** I propose the host, once two or more machines are in.
-   Should two local players on one machine also be enough? Should the
-   others have to press READY as well, or is the host enough, as #44 says?
-5. **Scores.** I propose matches won per player in a deathmatch and the best
-   score in co-op, per machine and local player, lost when the machine
-   leaves. Should a machine that rejoins get its score back? Nothing
-   identifies it beyond the machine type.
-6. **Listing.** Should lasting rooms be listed on mzpico.com by default,
-   with a host key in the lobby to hide the room? Listing makes the code
-   public.
-7. **The registry.** A `NetIndex` Durable Object or a D1 table in `STATS`?
-8. **The limits.**
-   - A member is gone when it is the lowest and everyone ahead of it has
-     stalled for 5 s. The 5 s must stay above the worst skew between
-     machines after a co-op bonus count.
-   - ENDING waits 10 s.
-   - RUNNING returns to the lobby after 60 s without input.
-   - A silent lobby member is removed after 30 s.
-   - An idle room closes at 10 minutes, with a warning at 9.
-   - IDLE goes every 4 s.
-9. **A full room.** I propose that a fifth machine is refused, shown as
-   ROOM NOT FOUND OR FULL. Today it becomes a spectator, which the game does
-   not handle well.
-10. **Build ids.** 0.4.0 does not play with 0.3.x in either direction, and
-    does not keep 0.3.x's lobby. How long should the 0.3.1 web build stay
-    reachable, and where?
-11. **The Unicard (STM32).** Its NET firmware is out of reach. Can someone
-    with a Unicard confirm that it handles a `room` line outside
-    create/join and `from` 127, as the MZPico does?
-12. **A game-specific relay.** The relay would have a generic layer
-    (address 127, the window, LINE, KEYS, IDLE, the marker, start by key)
-    and a BomberNet module for game id 0x424E (the content of the lines,
-    SETUP, END and the scores). Is that split acceptable for a relay that
-    was meant to be game-independent?
+The owner's answers to the earlier open questions:
+
+1. **BREAK in a match forfeits.** The machine's players drop out, and the
+   machine returns to the lobby at once. BREAK in the lobby leaves the room.
+   A machine that loses interest keeps its place for the next match.
+2. **A lost or forfeiting player dies at frame F** and is out for the rest
+   of the match. "Standing still" would leave a deathmatch round to be won
+   by bombing a statue.
+3. **Deathmatch with one player left.** The survivor takes the round and,
+   at the next round start, wins the match through the existing box, which
+   counts in the room's score. This reuses existing code, and an opponent
+   leaving is a win.
+4. **Who starts.** The host alone, once 2 or more players are in; two local
+   players on one machine are enough, and nobody readies up. A 4-second
+   countdown lets any member sit the match out with BREAK. This keeps #44's
+   simplicity without dragging in a member who doesn't want to play.
+5. **Scores.** Matches won (deathmatch) and best score (co-op), per machine
+   and local player, lost when the machine leaves, and not given back on
+   rejoin. There is no identity to give them back to.
+6. **Listing.** Lasting rooms are listed by default, and the host hides one
+   with LISTED in the lobby. A hidden room with a chosen code is a private
+   room.
+7. **The registry is a D1 table in `STATS`.** It needs no new Durable
+   Object class, the relay already writes there, and the alias needs a
+   unique key, which D1 gives.
+8. **The limits are as proposed**, and all are relay settings (see
+   Settings). The 5 s for gone stays above the worst co-op bonus skew.
+9. **A fifth machine is refused** with ROOM NOT FOUND OR FULL. Watching is
+   #48.
+10. **The `BUILD_ID` change in 0.4.0 is accepted.**
+    - The 0.3.1 browser build stays at `/bombernet/0.3.1/` until 0.5.0,
+      with a "Playing an older version?" link.
+    - BUILD MISMATCH adds `UPDATE TO THE LATEST VERSION`.
+11. **The STM32 Unicard** is checked in the 0.4.0 tester call. If it fails,
+    MZ-800s with a Unicard fall back to classic rooms (see the
+    `netdev_card.c` section).
+12. **The relay is a generic layer plus a BomberNet module** for game id
+    0x424E. This is accepted.
+
+New since the first version: choosing a room on the machine (the list
+room), host-chosen codes, private rooms, and the failed-join limit. The
+registry moved before the game's lobby in the step order.
+
+## Still open
+
+1. **A member whose people are away** cannot press BREAK, so its machine
+   plays the match with idle players. Should the relay sit out, on its own,
+   a member with no key for some minutes? It knows from KEYS. The cost is a
+   setting and a rule, with no client change.
+2. **The failed-join limit is counted per data centre**, through the Cache
+   API. A guesser spread over many data centres gets 10 tries in each. That
+   is acceptable for party games, but a Durable Object counter would be
+   exact at the cost of requests.
+3. **To verify when implementing** (not decisions):
+   - whether auto-answered IDLE messages count as requests;
+   - whether socket attachments count as rows written;
+   - that the MZ-800 build has room for `NET_UNICARD_CLASSIC`, if it is
+     needed.
