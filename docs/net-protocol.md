@@ -270,6 +270,7 @@ leaves the room. Any key clears AWAY.
 | `start` | at the end of the countdown, to the match's roster only: a new `seed`, `frame` 0, `mask` = the roster's slots |
 | `input` | relayed only to the roster members still in the match; the relay also writes the gone marker. A frame more than 16 past the member's highest so far, or above 65535, is refused (error 10): the devices hold 16 frames |
 | `dropped` | only to a member the relay removes (its own slot: silent, lost, a missing END), and `slot: -1` to everyone when the room closes (idle) |
+| `hash` | as today among the players, for a frame the member has sent input for and within the last 256 frames hashed; others are ignored |
 | `desync` | as today, to the players; then the room goes back to the lobby |
 | `pong` | the answer to IDLE: `{"op":"pong"}` |
 
@@ -434,7 +435,12 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
-| `RELAY_TRUST_PROXY` | off | `relay.py` only: `1` takes the address from the last entry of `X-Forwarded-For`, the one the proxy appended (behind a proxy; the tests) |
+
+Behind a proxy, `relay.py` counts failed joins against the client's address
+as uvicorn gives it: uvicorn believes `X-Forwarded-For` only from the
+addresses in `--forwarded-allow-ips` (or `FORWARDED_ALLOW_IPS`; default
+127.0.0.1) and takes the header's rightmost address that is not one of them.
+From any other peer the socket's address counts, whatever the header says.
 
 ## Frame budget
 

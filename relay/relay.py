@@ -20,8 +20,10 @@ reserved for the relay.
 
 Settings (environment variables, for the tests mostly): RELAY_GONE_S,
 RELAY_END_S, RELAY_STALL_S, RELAY_SILENT_S, RELAY_IDLE_S, RELAY_COUNTDOWN_S,
-RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_TICK_S and
-RELAY_TRUST_PROXY (see SETTINGS below and the protocol document).
+RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S and RELAY_TICK_S (see
+SETTINGS below and the protocol document). Behind a proxy, give uvicorn
+--forwarded-allow-ips with the proxy's address (127.0.0.1 is its default):
+the failed-join limit counts the client's address from X-Forwarded-For then.
 """
 import asyncio, ipaddress, json, math, os, random, time, traceback
 from collections import deque
@@ -50,7 +52,7 @@ LIST_S = _setting("RELAY_LIST_S", 10)           # the list room's refresh
 JOIN_FAILS = int(_setting("RELAY_JOIN_FAILS", 30))        # failed joins per address (IPv6: per /64) ...
 JOIN_WINDOW_S = _setting("RELAY_JOIN_WINDOW_S", 600)      # ... in this window
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
-TRUST_PROXY = os.environ.get("RELAY_TRUST_PROXY") == "1"  # the address from X-Forwarded-For's last entry (behind a proxy; tests)
+SEND_TIMEOUT_S = 10.0                           # a send that takes longer: the peer does not read, it is cut off
 WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this long before the close
 AHEAD_MAX = 16                                  # an input at most this far past the member's highest frame
                                                 # (the device's window, WIN in netdev_soft.c)
@@ -91,10 +93,10 @@ class Conn:
             elif ua.startswith("MZPico"): self.platform = "mz-800"
             elif ua.startswith("Mozilla"): self.platform = "browser" if self.binary else "mz-800-emulator"
             else: self.platform = "other"
+            # behind a proxy, uvicorn has put the client's address here already: it believes
+            # X-Forwarded-For only from --forwarded-allow-ips (default 127.0.0.1), and takes
+            # the header's rightmost address that is not such a proxy
             self.ip = ws.client.host if ws.client else ""
-            if TRUST_PROXY and ws.headers.get("x-forwarded-for"):
-                # the rightmost entry: the one our proxy appended (the others are the client's to say)
-                self.ip = ws.headers["x-forwarded-for"].split(",")[-1].strip()
         elif writer:
             peer = writer.get_extra_info("peername")
             self.ip = peer[0] if peer else ""
@@ -121,7 +123,9 @@ class Conn:
             self.queue = asyncio.Queue()
             asyncio.get_running_loop().create_task(self._sender())
         if data is not None and self.queue.qsize() >= POST_MAX:
-            data = None                              # it does not read: close it
+            self.closed = True                       # it does not read: cut it off now, not behind the queue
+            asyncio.get_running_loop().create_task(self.abort())
+            return
         self.queue.put_nowait(data)
         if data is None:
             self.closed = True
@@ -133,8 +137,12 @@ class Conn:
                 await self.close()
                 return
             try:
-                if isinstance(data, bytes): await self.send_bytes(data)
-                else: await self.send(data)
+                send = self.send_bytes(data) if isinstance(data, bytes) else self.send(data)
+                await asyncio.wait_for(send, SEND_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                self.closed = True                   # a send stuck (TCP: drain): the peer does not read
+                await self.abort()
+                return
             except Exception:
                 pass
 
@@ -153,6 +161,16 @@ class Conn:
         if not line:
             raise ConnectionError("eof")
         return line.decode(errors="replace").strip()
+
+    async def abort(self):
+        """cut the connection off without waiting for the peer"""
+        try:
+            if self.ws:
+                await asyncio.wait_for(self.ws.close(), 2)
+            else:
+                self.writer.transport.abort()
+        except Exception:
+            pass
 
     async def close(self):
         try:
@@ -191,6 +209,7 @@ class Room:
         self.inputs: dict[int, dict[int, str]] = {}   # frame -> slot -> hex
         self.hashes: dict[int, dict[int, int]] = {}
         self.last = time.monotonic()
+        self.creator: Member | None = None        # only it may make the room lasting
 
     def touch(self):
         self.last = time.monotonic()
@@ -498,6 +517,7 @@ class Entry:
 class GameModule:
     """What the lines say, for any game: the generic lobby."""
     watches_away = False
+    END_LEN = 5                      # END: 83, frame lo, hi, hash lo, hi
 
     def mode_name(self, mode: int) -> str:
         return f"MODE {mode}"
@@ -568,6 +588,7 @@ class BomberNet(GameModule):
     GAME = 0x424E
     DM_ROUNDS_TO_WIN = 3             # c/core/game.h
     watches_away = True
+    END_LEN = 19                     # + mode, stage, 4 x (wins, score lo, score hi)
 
     def mode_name(self, mode: int) -> str:
         return "DEATHMATCH" if mode == 1 else "CO-OP"
@@ -640,8 +661,8 @@ class LastingRoom:
         self.seed = 0
         self.roster: list[Entry] = []
         self.table, self.total, self.delay = [0xFF] * 4, 0, 3
-        self.inputs: dict[int, dict[int, str]] = {}
-        self.hashes: dict[int, dict[int, int]] = {}
+        self.hashes: dict[int, dict[int, int]] = {}   # frame -> slot -> hash, the last HISTORY frames
+        self.hash_high = -1
         self.last_input = now
         self.end_by = 0.0
 
@@ -880,8 +901,8 @@ class LastingRoom:
             seed = random.randint(1, 0xFFFF)
         self.seed = seed
         mask = sum(1 << e.slot for e in self.roster)
-        self.inputs.clear()
         self.hashes.clear()
+        self.hash_high = -1
         self.last_input = now
         for e in self.roster:
             e.last_seen = now
@@ -926,9 +947,6 @@ class LastingRoom:
         e.last_seen = self.last_input = now
         if not e.nonzero and self.module.players_nonzero(raw):
             e.nonzero = True
-        self.inputs.setdefault(frame, {})[e.slot] = data
-        for f in [f for f in self.inputs if f < frame - HISTORY]:
-            del self.inputs[f]
         self.send_input(e.slot, frame, data, exclude=e)
         self.advance_markers()
 
@@ -937,10 +955,15 @@ class LastingRoom:
         if e is None:
             return
         frame, h = int(msg.get("frame", -1)), int(msg.get("hash", 0)) & 0xFFFF
+        # a frame the member has run (its input went first), within the kept history
+        if frame < 0 or frame > e.highest or frame < self.hash_high - HISTORY:
+            return
         hs = self.hashes.setdefault(frame, {})
         hs[e.slot] = h
-        for f in [f for f in self.hashes if f < frame - HISTORY]:
-            del self.hashes[f]
+        if frame > self.hash_high:
+            self.hash_high = frame
+            for f in [f for f in self.hashes if f < frame - HISTORY]:
+                del self.hashes[f]
         if len(set(hs.values())) > 1:
             for x in self.roster:
                 if not x.gone and x.member.in_match:
@@ -948,8 +971,11 @@ class LastingRoom:
             self.back_to_lobby(now, "DESYNC - MATCH VOID")
 
     def on_end(self, m: LMember, b: bytes, now: float):
+        if self.state == ENDING and now >= self.end_by:
+            self.step(now)                       # the wait is over: a late END does not count
+            return
         e = self.entry_of(m)
-        if e is None or e.ended or len(b) < 5:
+        if e is None or e.ended or len(b) < self.module.END_LEN:
             return
         e.ended, e.end = True, bytes(b)
         if self.state == RUNNING:
@@ -1005,6 +1031,9 @@ class LastingRoom:
                 self.lose(e, now, "stall")
 
     def finish(self, now: float):
+        if not any(e.seated and not e.gone for e in self.roster):
+            self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID")   # a watcher's END alone scores nothing
+            return
         ends = [e.end for e in self.roster if not e.gone and e.end]
         if ends and all(x[1:5] == ends[0][1:5] for x in ends):
             note = self.module.score(self, ends[0])
@@ -1101,8 +1130,9 @@ class LastingRoom:
 
 def to_lasting(room: Room, me: Member | None, ws: Conn, b: bytes, now: float):
     """the creator's HELLO, alone in a fresh classic room, makes it lasting"""
-    if (b[0] != UP_HELLO or len(b) < 4 or me is None or me.slot != 0 or room.running or room.spectators
-            or list(room.members.values()) != [me]):
+    if (b[0] != UP_HELLO or len(b) < 4 or me is None or me is not room.creator or room.running
+            or room.spectators or list(room.members.values()) != [me]
+            or rooms.get((room.game, room.code)) is not room):      # (a room the reaper removed stays gone)
         return None
     r = LastingRoom(room.game, room.build, room.code, room.nbytes, now)
     rooms[(room.game, room.code)] = r
@@ -1185,6 +1215,8 @@ class ListRoom:
 
     def on_message(self, v: Viewer, msg: dict, now: float):
         v.last_seen = now
+        if v.go:
+            return                               # after GO nothing goes to it, not even a pong
         op = msg.get("op")
         if op == "msg":
             to, data = int(msg.get("to", -1)), str(msg.get("data", ""))
@@ -1325,6 +1357,7 @@ async def session(ws: Conn):
                 rooms[(game, code)] = room
                 me = Member(ws, 0)
                 room.members[0] = me
+                room.creator = me
                 await ws.send(json.dumps({"op": "room", "code": code, "slot": 0, "slots": slots, "bytes": nbytes, "settings": room.settings}))
                 await room.broadcast({"op": "members", "count": 1, "ready": 0})
 

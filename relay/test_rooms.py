@@ -9,7 +9,7 @@ Usage:
   test_rooms.py                       starts relay.py with the short settings
                                       below on a free port, tests it, stops it
   test_rooms.py ws://HOST:PORT/net    a relay already running with SETTINGS
-                                      (and RELAY_TRUST_PROXY=1)
+                                      (uvicorn believes X-Forwarded-For from 127.0.0.1)
 Exit status: the number of failures.
 """
 import asyncio, json, os, random, socket, subprocess, sys, time
@@ -20,7 +20,7 @@ GAME, BUILD = 0x424E, 0x0101
 # (the 2 s co-op skew stays under RELAY_GONE_S)
 SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
             "RELAY_IDLE_S": "8", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
-            "RELAY_JOIN_WINDOW_S": "4", "RELAY_TICK_S": "0.1", "RELAY_TRUST_PROXY": "1"}
+            "RELAY_JOIN_WINDOW_S": "4", "RELAY_TICK_S": "0.1"}
 GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S = (float(SETTINGS[k]) for k in (
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S"))
 URL = sys.argv[1] if len(sys.argv) > 1 else None
@@ -172,6 +172,8 @@ class Client:
         self.code = r["code"]
         if lasting:
             await self.up(hello(local, mode, code))
+            if not await self.wait(lambda: self.kinds(1)):          # the room is lasting once lines come
+                raise RuntimeError(f"{self.name}: no lobby line after HELLO")
         return r
 
     async def join(self, code, build=BUILD, local=1, lasting=True):
@@ -411,7 +413,7 @@ async def t_cancel():
     await a.tap(SPACE)
     await a.wait(lambda: a.kinds(4))
     await a.press(BREAK | SPACE)                 # the host's BREAK (CAPS SHIFT + SPACE) cancels
-    check(await a.wait(lambda: a.kinds(4)[-1] == bytes([4, 0])) and "START CANCELLED" in a.rows[5], "the host's BREAK cancels")
+    check(await a.wait(lambda: a.kinds(4)[-1] == bytes([4, 0]) and "START CANCELLED" in a.rows[5]), "the host's BREAK cancels")
     await a.press(SPACE)                         # BREAK released, SPACE still held: no edge
     await asyncio.sleep(COUNTDOWN_S + 0.5)
     check(len(a.kinds(4)) == 2 and not a.ops("start"), "a BREAK held across the cancel does not restart the countdown")
@@ -634,7 +636,17 @@ async def t_ending():
 
     a, b = await lasting_room(2)
     await start_match([a, b])
-    await a.send({"op": "hash", "frame": 4, "hash": 1}); await b.send({"op": "hash", "frame": 4, "hash": 2})
+    await play([a, b], range(4))
+    await a.send({"op": "hash", "frame": 9, "hash": 1}); await b.send({"op": "hash", "frame": 9, "hash": 2})
+    await a.send({"op": "hash", "frame": 70000, "hash": 1}); await b.send({"op": "hash", "frame": 70000, "hash": 2})
+    await asyncio.sleep(0.5)
+    check(not a.ops("desync"), "hashes for frames a member has not sent input for are ignored")
+    await play([a, b], range(4, 300))
+    await a.send({"op": "hash", "frame": 299, "hash": 5}); await b.send({"op": "hash", "frame": 299, "hash": 5})
+    await a.send({"op": "hash", "frame": 10, "hash": 1}); await b.send({"op": "hash", "frame": 10, "hash": 2})
+    await asyncio.sleep(0.5)
+    check(not a.ops("desync"), "a hash older than the kept 256 frames is ignored")
+    await a.send({"op": "hash", "frame": 100, "hash": 1}); await b.send({"op": "hash", "frame": 100, "hash": 2})
     check(await a.wait_op("desync") and await a.wait(lambda: len(a.ops("room")) == 2 and "DESYNC - MATCH VOID" in a.rows[5]),
           "desync: back to the lobby")
     await start_match([a, b])
@@ -722,10 +734,12 @@ async def t_list():
     g = await v.wait(lambda: v.kinds(3))
     await joiners[2].join(full.code, build=build)  # ... and full before the join
     check(g and g[0] == b"\x03" + full.code.encode(), "SPACE sends GO with the room's real code")
-    n = v.recv
+    await asyncio.sleep(0.3)
+    n = len(v.events)
     await hosts[1].tap(LEFT)
+    await v.up(b"\x80")                         # an IDLE: not even a pong comes back
     await asyncio.sleep(1.5)
-    check(v.recv == n, "nothing reaches a viewer after GO")
+    check(len(v.events) == n, f"nothing reaches a viewer after GO ({v.events[n:]})")
     await v.close()
     v2 = await Client("V2").open()
     r = await v2.join(full.code, build=build)
@@ -938,11 +952,110 @@ async def t_unit():
     check(not relay.list_rooms, "a list room goes with its last viewer")
 
 
+async def t_review2():
+    print("-- the creator alone converts; a watcher's END; a short END")
+    a, b, c = await open_clients(3)
+    await a.create(lasting=False)
+    await b.join(a.code, lasting=False)
+    await a.close()                              # the creator goes; B stays in the classic room
+    await c.join(a.code, lasting=False)          # C gets slot 0 ...
+    await b.close()
+    await asyncio.sleep(0.3)
+    await c.up(hello())                          # ... and, alone, is not the creator
+    await asyncio.sleep(1)
+    check(c.ops("room")[0]["slot"] == 0 and not c.relay, "only the room's creator makes it lasting")
+    await c.close()
+
+    a, b, w = await lasting_room(3, locals_=[3, 1, 1])
+    await start_match([a, b, w])
+    check(a.kinds(2)[-1][3:7] == bytes([0, 1, 2, 4]), "W is a seatless watcher")
+    await play([a, b, w], range(3))
+    a.auto_ack = b.auto_ack = False
+    await w.up(end_msg(frame=3))                 # only the watcher ends; the seated never do
+    ok = await w.wait(lambda: "NOBODY LEFT - MATCH VOID" in w.rows[5], END_S + 3)
+    check(ok, f"only a watcher's END: the match is void ({w.rows[5].strip()!r}, {w.rows[1].strip()!r})")
+    await close_all([a, b, w])
+
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await play([a, b], range(3))
+    await a.up(end_msg(frame=3)[:5])             # too short for BomberNet: not an END
+    await a.up(end_msg(frame=3))
+    await b.up(end_msg(frame=3))
+    check(await a.wait(lambda: "PLAYER 1 WINS" in a.rows[5]) and a.rows[1].endswith(" 1"),
+          "a short END does not count; the complete one does")
+    await close_all([a, b])
+
+
+async def t_unit2():
+    """in-process: a stuck peer, a late END, a removed room"""
+    print("-- in-process: stuck sends, a late END, the reaper's room")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import relay
+
+    class Transport:
+        aborted = False
+        def abort(self): self.aborted = True
+
+    class Writer:
+        def __init__(self): self.transport = Transport()
+        def get_extra_info(self, k): return ("127.0.0.1", 1)
+        def write(self, b): pass
+        async def drain(self): await asyncio.sleep(3600)
+        def close(self): pass
+    relay.SEND_TIMEOUT_S = 0.3
+    c = relay.Conn(writer=Writer())
+    c.post({"op": "pong"})
+    await asyncio.sleep(0.6)
+    check(c.writer.transport.aborted and c.closed, "a send stuck in drain: cut off after the timeout")
+    relay.SEND_TIMEOUT_S = 100
+    c = relay.Conn(writer=Writer())
+    for _ in range(relay.POST_MAX + 2):
+        c.post({"op": "pong"})
+    await asyncio.sleep(0.1)
+    check(c.writer.transport.aborted and c.closed, "past the queue's limit: cut off at once")
+
+    class Fake:
+        binary, closed, platform, ip = False, False, "browser", ""
+        def __init__(self): self.out = []
+        def post(self, data): self.out.append(data)
+    now = time.monotonic()
+    r = relay.LastingRoom(GAME, 1, "QQQQ", 4, now)
+    relay.rooms[(GAME, "QQQQ")] = r
+    ma, mb = r.add(Fake(), now), r.add(Fake(), now)
+    for m in (ma, mb):
+        m.hello, m.local, m.scores, m.eligible = True, 1, [0], True
+    r.state = relay.COUNTDOWN
+    r.end_countdown(now)
+    r.refresh(now)                               # SETUP goes out ...
+    r.refresh(now)                               # ... then start
+    check(r.state == relay.RUNNING, "(a match running in-process)")
+    r.on_end(ma, end_msg(frame=9), now)
+    r.on_end(mb, end_msg(frame=9, h=0x9999), r.end_by + 0.01)    # after the wait, before the tick
+    check(r.note == "PLAYER 1 WINS THE MATCH" and ma.scores == [1], f"a late END does not count ({r.note})")
+    r.delete()
+
+    room = relay.Room(GAME, 1, 4, 4, "", "RRRR")
+    me = relay.Member(Fake(), 0)
+    room.members[0] = me
+    room.creator = me
+    check(relay.to_lasting(room, me, me.ws, hello(), now) is None, "a room no longer registered (reaped) is not converted")
+    relay.rooms[(GAME, "RRRR")] = room
+    got = relay.to_lasting(room, me, me.ws, hello(), now)
+    check(got is not None, "(the same room, registered, is)")
+    got[0].delete()
+
+
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
-             t_frame_limits, t_winner_leaves, t_held_keys, t_flags_wait, t_two_marked, t_unit]
+             t_frame_limits, t_winner_leaves, t_held_keys, t_flags_wait, t_two_marked, t_unit,
+             t_review2, t_unit2]
     only = os.environ.get("ONLY")
+    unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
+    if unknown:
+        check(False, f"ONLY names no such test: {sorted(unknown)}")
+        return
     for t in tests:
         if only and t.__name__ not in only.split(","):
             continue
