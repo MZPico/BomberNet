@@ -42,8 +42,9 @@ extern const char *const plat_kbd_a_alt_name;      /* key set A with the alterna
 /* ---- time and sound ---- */
 void plat_init(void);                          /* once at start: timers */
 void plat_frame_sync(void);                    /* wait until FRAME_MS passed since the last call; call input_hold() while waiting */
-void input_hold(void);                         /* (core/input.c) the keys down now: kept for the next input_read
-                                                  in input_held (game.h), which present_frame clears */
+void input_hold(void);                         /* (core/input.c) the keys newly down since each source's last read:
+                                                  kept for the next input_read in input_held (game.h), which
+                                                  present_frame clears */
 void plat_tone(uint16_t ratio, uint8_t len);   /* short tone; ratio as the MZ monitor's divider */
 void plat_delay(void);
 
