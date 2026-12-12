@@ -3,9 +3,9 @@
 # night (a new runner image, browser or package breaks things with no commit
 # of ours). An emulator in real time on a shared machine can stumble, so each
 # test gets a second chance (tools/ci/retry.sh) and the run's summary lists
-# what passed. The deterministic ones (the MZ-800's replays and its matches
-# with the Python emulators) are required checks; the real-time ones become
-# required once they have shown they do not fail on their own.
+# what passed. The gate at the end, "emulators result", is the required
+# check, so the real-time jobs are required too (#32): a flaky one blocks a
+# merge until it is re-run.
 name: emulators
 
 on:
@@ -29,7 +29,27 @@ env:
   AMIGA_DISPLAY2: ':98'
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.c.outputs.code }}
+    steps:
+      - id: c                                   # a pull request that changes only docs skips the jobs below;
+        env:                                    # a push, the nightly run, a manual one and the release run them all
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')   # a renamed file: both names
+          echo "$files"
+          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' <<< "$files"; then code=true; else code=false; fi
+          echo "code: $code"; echo "code=$code" >> "$GITHUB_OUTPUT"
+
   pc:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: PC in DOSBox-X
     runs-on: ubuntu-24.04
     steps:
@@ -93,6 +113,8 @@ jobs:
           retention-days: 7
 
   web:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: browser in Chrome
     runs-on: ubuntu-24.04
     steps:
@@ -127,6 +149,8 @@ jobs:
         run: tail -50 build/relay.log || true; tail -30 build/chromium.log || true
 
   st:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Atari ST in Hatari
     runs-on: ubuntu-24.04
     steps:
@@ -169,6 +193,8 @@ jobs:
         run: tail -50 build/relay.log || true; tail -30 build/st/hatari.log || true
 
   amiga:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Amiga in FS-UAE
     runs-on: ubuntu-24.04
     env:
@@ -197,6 +223,8 @@ jobs:
         run: tail -50 build/relay.log || true; tail -30 build/amiga/fsuae.log || true
 
   c64:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: C64 in VICE
     runs-on: ubuntu-24.04
     steps:
@@ -257,6 +285,8 @@ jobs:
           timeout 20 ~/vice-dist/bin/x64sc +logcolorize -default -sounddev dummy -limitcycles 2000000 2>&1 | tail -40 || true
 
   atari:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Atari XL/XE in atari800
     runs-on: ubuntu-24.04
     steps:
@@ -292,6 +322,8 @@ jobs:
           retention-days: 7
 
   cross:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: cross-play, ${{ matrix.pair }}
     runs-on: ubuntu-24.04
     strategy:
@@ -341,6 +373,8 @@ jobs:
         run: tail -50 build/relay.log || true; tail -30 build/chromium.log || true
 
   mz:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: MZ-800 in mz800emu, ${{ matrix.test }}
     runs-on: ubuntu-24.04
     strategy:
@@ -419,3 +453,14 @@ jobs:
       - if: failure()
         run: tail -n 50 build/relay.log build/mz800emu.log || true
 
+  result:
+    name: emulators result
+    if: always()                                # the one check branch protection requires: every job passed or was skipped
+    needs: [changes, pc, web, st, amiga, c64, atari, cross, mz]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null

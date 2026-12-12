@@ -20,13 +20,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.c.outputs.code }}
+    steps:
+      - id: c                                   # a pull request that changes only docs skips the jobs below;
+        env:                                    # a push, the nightly run, a manual one and the release run them all
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')   # a renamed file: both names
+          echo "$files"
+          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' <<< "$files"; then code=true; else code=false; fi
+          echo "code: $code"; echo "code=$code" >> "$GITHUB_OUTPUT"
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/lint_core.py
 
   host:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: host simulator
     runs-on: ubuntu-24.04
     steps:
@@ -34,6 +56,8 @@ jobs:
       - run: tools/build_host.sh
 
   z80:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     strategy:
@@ -66,6 +90,8 @@ jobs:
           retention-days: 14
 
   mos:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     strategy:
@@ -103,6 +129,8 @@ jobs:
           retention-days: 14
 
   amiga:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Amiga
     runs-on: ubuntu-24.04
     steps:
@@ -124,6 +152,8 @@ jobs:
           retention-days: 14
 
   st:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Atari ST
     runs-on: ubuntu-24.04
     steps:
@@ -144,6 +174,8 @@ jobs:
           retention-days: 14
 
   pc:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: IBM PC (DOS)
     runs-on: ubuntu-24.04
     steps:
@@ -174,6 +206,8 @@ jobs:
           retention-days: 14
 
   web:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: browser (WebAssembly)
     runs-on: ubuntu-24.04
     steps:
@@ -200,3 +234,15 @@ jobs:
             build/web/bombernet.js
             build/web/bombernet.wasm
           retention-days: 14
+
+  result:
+    name: build result
+    if: always()                                # the one check branch protection requires: every job passed or was skipped
+    needs: [changes, lint, host, z80, mos, amiga, st, pc, web]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null
