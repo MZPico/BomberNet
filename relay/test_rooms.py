@@ -71,6 +71,8 @@ class Client:
         self.keys = 0
         self.auto_ack = True
         self.slow_ack = 0            # > 0: relay messages other than NOP are acknowledged this much later
+        self.slow_nop = 0            # > 0: NOPs are acknowledged this much later
+        self.hold_nop = False        # a NOP is acknowledged only with the next message
         self.heartbeat = True
         self.in_match = False
         self.violations = []         # relay messages that came during a match
@@ -130,8 +132,10 @@ class Client:
                             self.hl[b[1] & 7] = bool(b[1] & 0x80)
                             self.lines.append((b[1] & 7, b[2:].decode()))
                         if self.auto_ack and not self.in_match:
-                            if self.slow_ack and b[0] != 0:   # a slow link: the lines' bytes take a while
-                                asyncio.create_task(self._ack_later(self.slow_ack))
+                            if self.hold_nop and b[0] == 0:   # a NOP waits for the next message's KEYS
+                                pass
+                            elif (self.slow_ack and b[0] != 0) or (self.slow_nop and b[0] == 0):
+                                asyncio.create_task(self._ack_later(self.slow_ack if b[0] else self.slow_nop))
                             else:
                                 await self.up(bytes([0x82, self.keys, self.recv & 0xFF]))
                     elif op == "start":
@@ -148,6 +152,8 @@ class Client:
 
     async def _ack_later(self, seconds):
         await asyncio.sleep(seconds)
+        if self.in_match:                        # (no KEYS in a match)
+            return
         try:
             await self.up(bytes([0x82, self.keys, self.recv & 0xFF]))
         except websockets.exceptions.ConnectionClosed:
@@ -1225,6 +1231,43 @@ async def t_delay():
     s = await start_match([a, b])
     delay = a.kinds(2)[-1][7] if a.kinds(2) else None
     check(s[0] and delay is not None and delay <= 2, f"SETUP's delay stays low ({delay}; line bursts alone would give 5 or more)")
+    await close_all([a, b])
+
+    a = await Client("A").open()                 # the other way round: NOPs slow, lines at once
+    await a.create()
+    b = await Client("B").open()
+    b.slow_nop = 0.4
+    await b.join(a.code)
+    await b.wait(lambda: len(b.kinds(0)) == 4 and "MACHINE 1 STARTS" in b.rows[7], 8)
+    await asyncio.sleep(0.8)
+    await start_match([a, b])
+    delay = a.kinds(2)[-1][7] if a.kinds(2) else None
+    check(delay is not None and delay >= 3, f"slow NOPs: the delay follows them ({delay})")
+    await close_all([a, b])
+
+    a = await Client("A").open()                 # each NOP acknowledged together with a line after it
+    await a.create()
+    b = await Client("B").open()
+    b.hold_nop = True
+    await b.join(a.code)
+    for k in range(1, 5):
+        if not await b.wait(lambda: len(b.kinds(0)) >= k, 5):
+            break
+        await asyncio.sleep(0.4)
+        await a.tap(LEFT)                        # the mode changes: a line, and B's KEYS for both
+    await asyncio.sleep(0.5)
+    await start_match([a, b])
+    delay = a.kinds(2)[-1][7] if a.kinds(2) else None
+    check(len(b.kinds(0)) == 4 and delay is not None and delay >= 3,
+          f"a NOP acknowledged with a line is still sampled ({len(b.kinds(0))} NOPs, delay {delay})")
+    await close_all([a, b])
+
+    a, b = await lasting_room(2)                 # after a match: fresh NOPs
+    await start_match([a, b])
+    n = len(b.kinds(0))
+    await play([a, b], range(3))
+    await finish([a, b])
+    check(await b.wait(lambda: len(b.kinds(0)) == n + 4, 5), "back in the lobby: 4 NOPs again")
     await close_all([a, b])
 
 

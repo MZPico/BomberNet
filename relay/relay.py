@@ -57,6 +57,7 @@ WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this lo
 AHEAD_MAX = 16                                  # an input at most this far past the member's highest frame
                                                 # (the device's window, WIN in netdev_soft.c)
 POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
+DEFAULT_RTT_S = 0.180                           # a member without a round-trip sample: the default delay 3
 OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 SETTINGS = {"RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
@@ -438,10 +439,10 @@ class Peer:
         if delta == 0 or delta > self.sent - self.acked:
             return
         self.acked += delta
-        t = self.sent_at.get(self.acked - 1)
-        if t is not None:
-            self.samples.append(now - t)
-        for n in [n for n in self.sent_at if n < self.acked]:
+        nops = [n for n in self.sent_at if n < self.acked]   # (only NOPs are timed)
+        if nops:                                 # the newest NOP acknowledged, even with a line after it
+            self.samples.append(now - self.sent_at[max(nops)])
+        for n in nops:
             del self.sent_at[n]
 
     def rtt(self) -> float | None:
@@ -866,10 +867,11 @@ class LastingRoom:
     @staticmethod
     def match_delay(ms: list) -> int:
         """ceil((r1 + r2) / 2 / 60 ms) for the two slowest machines; one machine: ceil(r1 / 60 ms)"""
-        r = sorted((x.rtt() for x in ms if x.rtt() is not None), reverse=True)
+        # a machine not sampled yet counts with the default delay's round trip, not left out
+        r = sorted((x.rtt() if x.rtt() is not None else DEFAULT_RTT_S for x in ms), reverse=True)
         if not r:
             return 3
-        d = r[0] if len(ms) == 1 else (r[0] + (r[1] if len(r) > 1 else r[0])) / 2
+        d = r[0] if len(ms) == 1 else (r[0] + r[1]) / 2
         return min(max(math.ceil(d / 0.060 - 1e-9), 1), 8)
 
     def end_countdown(self, now: float):
@@ -1019,6 +1021,7 @@ class LastingRoom:
             m.post(self.room_msg(m))
             m.rows = [None] * ROWS
             m.keys = 0xFF                        # a key held from the match is not a press
+            m.nops = 4                           # back in the lobby: the round trip sampled afresh
         elif how == "stall":                     # closed: its session's end removes it
             m.in_match = False
             m.post({"op": "dropped", "slot": m.slot})
@@ -1063,6 +1066,7 @@ class LastingRoom:
                 m.post(self.room_msg(m))
                 m.rows = [None] * ROWS
                 m.keys = 0xFF                    # a key held from the match is not a press
+                m.nops = 4                       # back in the lobby: the round trip sampled afresh
             m.entry = None
         for m in self.members:
             m.sitting_out = False
