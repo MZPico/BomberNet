@@ -105,6 +105,12 @@ void sim_peer_keys(uint16_t frame, uint8_t slot, uint8_t keys[4]) {   /* slot s 
 }
 #endif
 
+static void flush_cell(uint16_t i, uint8_t a, const uint8_t *tab) {
+  shadow_vram[i] = a;
+  vram[i] = tab[2 * a];
+  vattr[i] = tab[2 * a + 1];
+}
+
 void flush_screen(void) {
   uint16_t i;
   const uint8_t *tab = title_mode ? title_table : game_table;
@@ -119,16 +125,32 @@ void flush_screen(void) {
 #ifdef SIM_ASM
   if (!title_mode) { flush_cells(); (void)i; (void)tab; return; }
 #endif
-  for (i = 0; i < SCREEN_CELLS; i++) {          /* a game frame: the marked groups, the status row (as the host's sim.c) */
-    uint8_t a = draw_buf[i];
-    if (title_mode || i >= HUD_ROW * SCREEN_W) draw_buf[i] = C_SPACE;
-    else if (i % 4 == 0 && !((dirty[i / SCREEN_W].map | dirty[i / SCREEN_W].scr) >> (i % SCREEN_W / 4) & 1)) { i += 3; continue; }
-    if (a == shadow_vram[i]) continue;
-    shadow_vram[i] = a;
-    vram[i] = tab[2 * a];
-    vattr[i] = tab[2 * a + 1];
+  if (title_mode) {                           /* a title frame: every cell, draw_buf cleared */
+    for (i = 0; i < SCREEN_CELLS; i++) {
+      uint8_t a = draw_buf[i];
+      draw_buf[i] = C_SPACE;
+      if (a != shadow_vram[i]) flush_cell(i, a, tab);
+    }
+    return;
   }
-  if (!title_mode) for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0;
+  {                                           /* a game frame: the marked groups (.map | .scr), the status row cleared */
+    uint8_t y, k;
+    uint16_t row = 0, bits;
+    for (y = 0; y < HUD_ROW; y++, row += SCREEN_W) {
+      bits = dirty[y].map | dirty[y].scr;
+      dirty[y].scr = 0;
+      for (k = 0; bits; k += 4, bits >>= 1) {
+        if (!(bits & 1)) continue;
+        for (i = row + k; i < row + k + 4; i++)
+          if (draw_buf[i] != shadow_vram[i]) flush_cell(i, draw_buf[i], tab);
+      }
+    }
+    for (i = HUD_ROW * SCREEN_W; i < SCREEN_CELLS; i++) {
+      uint8_t a = draw_buf[i];
+      draw_buf[i] = C_SPACE;
+      if (a != shadow_vram[i]) flush_cell(i, a, tab);
+    }
+  }
 }
 
 void plat_frame_sync(void) {                  /* no waiting: the end of a frame's work */
