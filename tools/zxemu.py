@@ -302,6 +302,7 @@ class ZX(zx.Spectrum):
         self.set_on_input_callback(self._input)
         if esp01: self.set_on_output_callback(self._output)
         self.reset_and_wait()                      # ROM start-up: system variables, IM 1, IY
+        self._counted_ahead = self.ticks_since_int >= (70908 if bank6 else 69888)   # ended at a frame's end, counted
         if spectranet:
             self.set_breakpoint(self.IXCALL)
             # the API jump table the game checks with the interface paged in
@@ -443,6 +444,7 @@ class ZX(zx.Spectrum):
         frame: from dm4's record 161 on the 48K since #68 they fed every
         record a frame early, 224 hash mismatches.)"""
         again, self._again = getattr(self, '_again', None), None
+        if again != (self.pc, self.sp): again = None              # moved by the caller: no repeat to come
         self.hit = False
         self._counted_ahead = False
         fc = self.frame_count
@@ -453,7 +455,7 @@ class ZX(zx.Spectrum):
             return None
         if not self.hit: return None
         if again == (self.pc, self.sp): return None
-        if self.ticks_since_int >= (70908 if self.bank6 else 69888): self._again = (self.pc, self.sp)
+        if self._counted_ahead and self.iff1: self._again = (self.pc, self.sp)   # DI: no interrupt, no repeat
         stop = (self.pc, self.now())
         if stop == getattr(self, '_last_stop', None): return None     # the same stop, no time gone by
         self._last_stop = stop
