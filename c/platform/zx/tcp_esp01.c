@@ -69,7 +69,7 @@ uint8_t tcp_present(void) {
     if(stream_active) return 1;
     return command_present();
 }
-uint8_t tcp_open(const char *host,uint16_t port) {
+uint8_t tcp_open(const char *host,uint16_t port) TCP_ARGS {
     uint8_t r=command_open(host,port);
     if(r) return r;
     r=stream_start();

@@ -198,6 +198,7 @@ void fmt_input(void) __naked {
     ld   de,_outbuf+8       ; out = outbuf + WS_HDR
     ld   bc,22
     ldir                    ; {op:input,frame:
+    push ix                 ; kept: zsdcc keeps its frame pointer there
     ld   hl,(_fi_frame)
     ld   c,0                ; no digit written yet
     ld   ix,fm_pow
@@ -226,6 +227,7 @@ fm_skip:
     inc  ix
     inc  ix
     djnz fm_dig
+    pop  ix
     ld   a,l
     add  a,'0'
     ld   (de),a

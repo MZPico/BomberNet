@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include "uc.h"
 
-void uc_cmd(uint8_t command) __naked {
+void uc_cmd(uint8_t command) ASM_ARGS __naked {
   __asm
     push iy
     ld iy, 4
@@ -14,7 +14,7 @@ void uc_cmd(uint8_t command) __naked {
   __endasm;
 }
 
-void uc_wr(uint8_t data) __naked {
+void uc_wr(uint8_t data) ASM_ARGS __naked {
   __asm
     push iy
     ld iy, 4
@@ -36,7 +36,7 @@ uint8_t uc_rd(void) __naked {
 }
 
 /* STSR rewinds the status pointer; it parks after the 4th byte */
-void uc_status4(uint8_t *status) __naked {
+void uc_status4(uint8_t *status) ASM_ARGS __naked {
   __asm
     push iy
     ld iy, 4
@@ -54,7 +54,7 @@ void uc_status4(uint8_t *status) __naked {
 }
 
 /* INIR in 256-byte blocks; the device holds EXWAIT until a byte is ready */
-void uc_read(uint8_t *dst, uint16_t n) __naked {
+void uc_read(uint8_t *dst, uint16_t n) ASM_ARGS __naked {
   __asm
     push iy
     ld iy, 4

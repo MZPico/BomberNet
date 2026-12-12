@@ -157,14 +157,14 @@ uint8_t *map_at(uint8_t x, uint8_t y);
 void put_tile(uint8_t *p, uint8_t code);      /* code, code+1 / code+16, code+17 */
 void fill_2x2(uint8_t *p, uint8_t code);
 uint8_t is_2x2_clear(const uint8_t *p);       /* returns 0x20 or the blocking code */
-void print_string(uint8_t *p, const char *s);
-void print_num2(uint8_t *p, uint8_t v);
-void print_num5(uint8_t *p, uint16_t v);       /* 5 digits + fixed trailing 0 */
-void print_num4(uint8_t *p, uint16_t v);       /* 4 digits + fixed trailing 0 (compact HUD) */
-void hud_text(uint8_t *p, const char *s);      /* ASCII A-Z/0-9/space -> game-mode glyphs */
-void title_text(uint8_t *p, const char *s);    /* ASCII -> title-mode codes (digits, '-', letters) */
-void title_text_hl(uint8_t *p, const char *s);
-void title_text_dim(uint8_t *p, const char *s);   /* greyed-out (blue) */ /* same, letters in yellow (hl_letters) */
+void print_string(uint8_t *p, const char *s) ASM_ARGS;
+void print_num2(uint8_t *p, uint8_t v) ASM_ARGS;
+void print_num5(uint8_t *p, uint16_t v) ASM_ARGS;       /* 5 digits + fixed trailing 0 */
+void print_num4(uint8_t *p, uint16_t v) ASM_ARGS;       /* 4 digits + fixed trailing 0 (compact HUD) */
+void hud_text(uint8_t *p, const char *s) ASM_ARGS;      /* ASCII A-Z/0-9/space -> game-mode glyphs */
+void title_text(uint8_t *p, const char *s) ASM_ARGS;    /* ASCII -> title-mode codes (digits, '-', letters) */
+void title_text_hl(uint8_t *p, const char *s) ASM_ARGS;
+void title_text_dim(uint8_t *p, const char *s) ASM_ARGS;   /* greyed-out (blue) */ /* same, letters in yellow (hl_letters) */
 /* title-mode box glyphs (title_table) */
 #define T_BOX_H  0x0c
 #define T_BOX_TL 0x10

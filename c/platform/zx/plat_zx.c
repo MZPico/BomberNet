@@ -292,7 +292,7 @@ ay_write:                   ; register A, value E
   __endasm;
 }
 
-void plat_tone(uint16_t ratio, uint8_t len) __naked {
+void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS __naked {
   (void)ratio; (void)len;
   __asm
     ld   hl,2
@@ -492,7 +492,7 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
  * the cells are coloured only when the squares they share hold nothing else:
  * in the 2-player line; in the 3-4 player line the icon shares a square with
  * the score, which would take the colour too, so that line stays black. */
-void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) __naked {
+void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_ARGS __naked {
   (void)x; (void)n; (void)player; (void)blank;
   __asm
     ld   hl,2

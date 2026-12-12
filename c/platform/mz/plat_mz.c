@@ -12,10 +12,10 @@
 #include "tables.h"
 
 /* MZ-only helpers of this file */
-uint8_t mz_joy800(uint8_t n);                 /* raw read of port F0h/F1h as a key mask */
+uint8_t mz_joy800(uint8_t n) ASM_ARGS;                 /* raw read of port F0h/F1h as a key mask */
 void mz_joy1x03_measure(void);                /* at the VBLK edge: fill joy_state[] for both sticks */
 void mz_wait_vblank(void);                    /* wait for the next VBLK falling edge (8255 PC7) */
-void mz_frame_sync(uint16_t ticks);           /* wait until ticks passed since the last sync */
+void mz_frame_sync(uint16_t ticks) ASM_ARGS;           /* wait until ticks passed since the last sync */
 void mz_set_attr(uint8_t x, uint8_t y, uint8_t attr);   /* direct write to the attribute plane */
 
 uint8_t joy_state[2];                         /* MZ-1X03: key masks measured in the frame sync */
@@ -273,7 +273,7 @@ void mz_set_attr(uint8_t x, uint8_t y, uint8_t attr) {
  * driven while 8255 port A bit 4 (joy 1) / bit 5 (joy 2) is low (MZ-800
  * Service Manual, 8255 table and 4-7 Joystick; the ROM's @JOYIN writes CFh);
  * keyboard strobes leave them high, so lower the bit around the read. */
-uint8_t mz_joy800(uint8_t n) __naked {
+uint8_t mz_joy800(uint8_t n) ASM_ARGS __naked {
   __asm
     push iy
     ld   iy,4
@@ -461,7 +461,7 @@ j13_sw:
  * passed. It is called while the frame limiter waits and in plat_delay, so
  * a tone ends within the frame it was due in. A new tone replaces one still
  * sounding (one tone generator). */
-void plat_tone(uint16_t ratio, uint8_t len) __naked {
+void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS __naked {
   __asm
     push iy
     ld   iy,4
@@ -577,7 +577,7 @@ uint8_t mz_clock(void) __naked {
 }
 
 /* mz_frame_sync(ticks): elapsed = (prev - now) & 0xffff (down counter); spin until >= ticks */
-void mz_frame_sync(uint16_t ticks) __naked {
+void mz_frame_sync(uint16_t ticks) ASM_ARGS __naked {
   __asm
     push iy
     ld   iy,4

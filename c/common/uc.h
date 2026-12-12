@@ -5,6 +5,7 @@
 #ifndef UC_H
 #define UC_H
 #include <stdint.h>
+#include "platform.h"                 /* ASM_ARGS */
 #define UC_CMD_PORT  0x50
 #define UC_DATA_PORT 0x51
 #define cmdSTSR      0x03
@@ -28,10 +29,10 @@
 #define UC_ST_ERROR  0x80
 #define UC_INFO_NET  0x08     /* INFO feature bit: NET commands available */
 
-void uc_cmd(uint8_t command);
-void uc_wr(uint8_t data);
+void uc_cmd(uint8_t command) ASM_ARGS;
+void uc_wr(uint8_t data) ASM_ARGS;
 uint8_t uc_rd(void);
-void uc_status4(uint8_t *status);        /* STSR, then the 4 status bytes */
-void uc_read(uint8_t *dst, uint16_t n);  /* n data-port bytes via INIR */
+void uc_status4(uint8_t *status) ASM_ARGS;        /* STSR, then the 4 status bytes */
+void uc_read(uint8_t *dst, uint16_t n) ASM_ARGS;  /* n data-port bytes via INIR */
 void uc_wstr(const char *s);             /* string parameter, 0x0D terminated */
 #endif

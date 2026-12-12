@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "tcp.h"
+#include "platform.h"                     /* ASM_ARGS */
 #include "bank6_entries.h"
 
 #define STAGE_SIZE 170                         /* 5DAAh-5DBFh: the machine's name (bank6.c) */
@@ -22,7 +23,7 @@
 static uint8_t b6_state;                       /* 0 not checked, 1 ready, 2 no bank 6 driver */
 
 /* entry(a1, a2) in bank 6: the arguments as the C function there expects them */
-static uint16_t bank_call(uint16_t entry, uint16_t a1, uint16_t a2) __naked {
+static uint16_t bank_call(uint16_t entry, uint16_t a1, uint16_t a2) ASM_ARGS __naked {
   (void)entry; (void)a1; (void)a2;
   __asm
     ld   hl,2

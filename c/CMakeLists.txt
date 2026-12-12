@@ -76,7 +76,23 @@ else()
     message(FATAL_ERROR "unknown PLATFORM ${PLATFORM}")
 endif()
 
-set(COMMON_FLAGS ${TARGET_FLAGS} --list -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR} -I${CPU_DIR})
+# The C compiler: zsdcc (z88dk's SDCC; about 6 KB less code than sccz80 and
+# faster C), or sccz80 (the builds until 0.4.0): -DZ80_COMPILER=sccz80. zsdcc
+# leaves IY alone (the Spectrum ROM's interrupt uses it) and optimises for size.
+# Functions whose arguments assembly reads are ASM_ARGS (cpu/z80/cpu.h).
+# Z80_CFLAGS: more flags, e.g. --max-allocs-per-node200000 (1 KB less code
+# on the 48K, ten times the compile time).
+set(Z80_COMPILER "sdcc" CACHE STRING "z88dk C compiler: sdcc or sccz80")
+if(Z80_COMPILER STREQUAL "sdcc")
+    set(Z80_CC_FLAGS -compiler=sdcc -Cs--reserve-regs-iy -SO3 --opt-code-size)
+elseif(Z80_COMPILER STREQUAL "sccz80")
+    set(Z80_CC_FLAGS)
+else()
+    message(FATAL_ERROR "unknown Z80_COMPILER ${Z80_COMPILER}")
+endif()
+set(Z80_CFLAGS "" CACHE STRING "more z88dk flags (a list)")
+list(APPEND Z80_CC_FLAGS ${Z80_CFLAGS})
+set(COMMON_FLAGS ${TARGET_FLAGS} ${Z80_CC_FLAGS} --list -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR} -I${CPU_DIR})
 
 # Link order is memory order. On the Spectrum the first 8 KB land in contended
 # RAM (slower while the picture is drawn): menus and lobby go there, the frame
@@ -104,7 +120,7 @@ if(PLATFORM STREQUAL "zx128")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_custom_command(
         OUTPUT bank6 bank6.map bank6_entries.h
-        COMMAND ${ZCC_EXECUTABLE} ${ZX_FLAGS} ${BANK6_FLAGS} -zorg=49152 --list -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR}
+        COMMAND ${ZCC_EXECUTABLE} ${ZX_FLAGS} ${Z80_CC_FLAGS} -DBANK6_MODULE ${BANK6_FLAGS} -zorg=49152 --list -m -I${CORE_DIR} -I${COMMON_DIR} -I${PLAT_DIR}
                 -o bank6 ${BANK6_SOURCES}
         COMMAND ${Python3_EXECUTABLE} ${TOOLS_DIR}/zx128_entries.py bank6.map bank6_entries.h
         DEPENDS ${BANK6_SOURCES} ${BANK6_DEPENDS} ${TOOLS_DIR}/zx128_entries.py "${COMMON_DIR}/tcp.h"

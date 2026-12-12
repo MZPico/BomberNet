@@ -1,6 +1,7 @@
 /* Sharp MZ-700 / MZ-800 (MZ-700 mode). */
 #ifndef PLAT_CONFIG_H
 #define PLAT_CONFIG_H
+#include "cpu.h"               /* ASM_ARGS */
 #define PLAT_ROWS 25            /* text rows: the status line has its own row */
 #define PLAT_JOY_TYPES 3
 #define JOY_800  1              /* MZ-800/MZ-1500 digital sticks on ports F0h/F1h */
