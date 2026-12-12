@@ -1,8 +1,9 @@
 # Lasting rooms: the design
 
 Status: the design for #41 (#42-#47), with the owner's decisions folded in
-(see "Decisions" at the end). Nothing is implemented yet. It extends the
-protocol in `docs/net-protocol.md`.
+(see "Decisions" at the end). Step 2 is implemented: the protocol is in
+`docs/net-protocol.md` ("Lasting rooms"), and the reference relay
+`relay/relay.py` runs it (`relay/test_rooms.py`).
 
 ## Goals and non-goals
 
@@ -51,14 +52,19 @@ Non-goals:
 
    ```
    ROOM ANNA           DEATHMATCH
-   
-   1 MZ-800             P1      0
-   
-   LISTED YES - UP DOWN
-   WAITING FOR PLAYERS
-   LEFT RIGHT MODE
-   BREAK LEAVE
+   1 MZ-800                     0
+
+
+
+        WAITING FOR PLAYERS
+        LISTED YES - UP DOWN
+    LEFT RIGHT MODE  BREAK LEAVE
    ```
+
+   Row 0 is the room, rows 1-4 the machines (the member's own row
+   highlighted, its scores on the right), row 5 what is happening, rows 6
+   and 7 the keys. These are `relay.py`'s lines; they can change on the
+   relay without a new build.
 
    If another room already uses ANNA, row 0 says `ANNA TAKEN - ROOM KQZT`
    and the room keeps its random code.
@@ -74,7 +80,7 @@ Non-goals:
    Bob moves the highlight with UP and DOWN and presses SPACE. His machine
    leaves the list and joins ANNA the normal way. Both lobbies now list
    `2 ZX SPECTRUM 48K`. Ann's last row becomes `SPACE START  BREAK LEAVE`,
-   and Bob's says `MACHINE 1 STARTS`.
+   and Bob's says `MACHINE 1 STARTS  BREAK LEAVE`.
 3. **Start.** Ann presses SPACE (or fire on her joystick). Two players are
    enough, and two on one machine would do too. For 4 seconds every lobby
    counts down: `MATCH STARTS IN 4` and `PRESS BREAK TO SIT OUT`. On Ann's
@@ -234,8 +240,8 @@ about one round trip.
 **The delay.** The relay samples each member's round trip: the time from a
 NOP or LINE to the KEYS that acknowledges it. As with today's host ping,
 this includes the machine's own polling. It sends 4 NOPs, one at a time,
-when a member joins, and keeps sampling with every line. Take `r1` and `r2`
-as the two largest per-member figures, each the largest of the member's
+when a member joins (after its HELLO), and keeps sampling with every line.
+Take `r1` and `r2` as the two largest per-member figures, each the largest of the member's
 last 4 samples. The match delay is then `ceil((r1 + r2) / 2 / 60 ms)`,
 clamped to 1..8. That is today's `ceil(rtt / 2)` for the worst pair of
 machines. A match of one machine (two local players on it) has only `r1`:
@@ -296,8 +302,10 @@ BREAK. The BomberNet module therefore watches each seated roster member's
 player bytes (bytes 0-2 of its slot, never the marker) during a match:
 
 - **Marking.** If they were all zero through the whole match, the member is
-  marked **AWAY** when the room returns to the lobby. Its row on every
-  screen shows `AWAY`, and its own screen says `AWAY - PRESS ANY KEY`.
+  marked **AWAY** when the room returns to the lobby. Only a match that
+  ended with agreeing ENDs counts: a void match (a desync, no input for
+  60 s) marks nobody. Its row on every screen shows `AWAY`, and its own
+  screen says `AWAY - PRESS ANY KEY`.
 - **Not playing.** An AWAY member sits out the next match automatically,
   as if it had pressed BREAK, and its players do not count towards the 2
   needed to start.
@@ -746,7 +754,9 @@ during it wait for the next match. At its end:
    up to 4. This is today's `lobby_build_table`, moved to the relay. A
    member left without a seat still runs the match and watches it.
 3. **Fix the roster.**
-4. **Send SETUP**, waiting for room in the window if needed.
+4. **Send SETUP**, waiting for room in the window if needed, 2 s at most:
+   a member whose window is still full then is lost at frame 0 (`dropped`,
+   closed), and the others start.
 5. **Send `start`** with a new seed, frame 0 and the roster's mask.
 6. **Reset.** Clear the inputs and hashes, reset every roster member's
    last-seen time, and set the alarm.
@@ -776,8 +786,9 @@ during it wait for the next match. At its end:
   A straggler is treated as lost and closed.
 - The ENDs' `frame` and `hash` must agree. If they differ, it counts a
   desync and keeps no score.
-- It then adds the scores and goes back to LOBBY: `room` to every member,
-  then `members`, then the lines.
+- It then adds the scores and goes back to LOBBY: `room` to every member
+  that played (the others are in IN_ROOM already), then `members`, then
+  the lines.
 
 The relay waits for every END because the device clears its frames on
 `room`. A machine that has not yet run the last frame would lose its keys.
@@ -795,7 +806,13 @@ them for the tests. The defaults:
 | `RELAY_IDLE_S` | 600 | idle close; the warning comes 60 s before |
 | `RELAY_COUNTDOWN_S` | 4 | the start countdown |
 | `RELAY_LIST_S` | 10 | the list room's refresh |
-| `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) per 10 minutes |
+| `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
+| `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
+
+`relay.py` has two more: `RELAY_TICK_S` (1), how often its timers are
+checked, and `RELAY_TRUST_PROXY`, which takes the address from
+`X-Forwarded-For` (behind a proxy, and for the tests). With an
+`RELAY_IDLE_S` under 120 s, the idle warning comes at half the time.
 
 ### The production relay (`workers/site/net.js`)
 

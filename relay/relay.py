@@ -1,18 +1,30 @@
 """MZPico NET relay: rooms, per-frame input broadcast, hashes, messages.
 
-Protocol: docs/net-protocol.md (section "Relay"). One WebSocket per device.
-Runs beside the mzpico.com cloud repository service:
+Protocol: docs/net-protocol.md (sections "Relay" and "Lasting rooms"). One
+WebSocket per device. Runs beside the mzpico.com cloud repository service:
 
     uvicorn relay:app --host 0.0.0.0 --port 8765
 
 The JSON-lines TCP port (8766, native mz800emu and the Unicard firmware)
 listens on 127.0.0.1; set RELAY_TCP_HOST=0.0.0.0 to reach it from the LAN.
 
-Stateless beyond rooms; a room dies 600 s after its last message. Room codes
-are 4 letters from a 24-letter alphabet (no I/O) and are namespaced per
-(game id): the same code can exist for two different games.
+Two kinds of room. A **classic** room is today's: everyone readies up, the
+relay starts the match, a member leaving ends it. It dies 600 s after its last
+message. A room becomes **lasting** when its creator sends HELLO to address
+127 (the relay itself): the relay then drives the lobby with lines, starts the
+matches with a countdown, deals the slots and marks lost members gone with a
+marker (docs/rooms-design.md). The code LIST is the list room. Room codes are
+4 letters from a 24-letter alphabet (no I/O) and are namespaced per (game id):
+the same code can exist for two different games. Codes with I or O are
+reserved for the relay.
+
+Settings (environment variables, for the tests mostly): RELAY_GONE_S,
+RELAY_END_S, RELAY_STALL_S, RELAY_SILENT_S, RELAY_IDLE_S, RELAY_COUNTDOWN_S,
+RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_TICK_S and
+RELAY_TRUST_PROXY (see SETTINGS below and the protocol document).
 """
-import asyncio, json, os, random, time
+import asyncio, ipaddress, json, math, os, random, time, traceback
+from collections import deque
 TRACE = os.environ.get("RELAY_TRACE") == "1"
 # RELAY_TIMING=<file>: one JSON line per message received (monotonic time in
 # seconds, room, slot, op, frame, data), for tools/netbench.py. Messages are
@@ -21,6 +33,41 @@ TIMING = open(os.environ["RELAY_TIMING"], "a", buffering=1) if os.environ.get("R
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 app = FastAPI(title="MZPico NET relay")
+
+
+def _setting(name: str, default: float) -> float:
+    return float(os.environ.get(name, default))
+
+
+# The lasting rooms' time limits (docs/rooms-design.md, "Settings"), in seconds
+GONE_S = _setting("RELAY_GONE_S", 5)            # the stall that makes the lowest member gone
+END_S = _setting("RELAY_END_S", 10)             # ENDING's wait for every END
+STALL_S = _setting("RELAY_STALL_S", 60)         # RUNNING without input: back to the lobby
+SILENT_S = _setting("RELAY_SILENT_S", 30)       # a silent lobby member or list viewer is removed
+IDLE_S = _setting("RELAY_IDLE_S", 600)          # a lobby without a key, join, leave or match closes
+COUNTDOWN_S = _setting("RELAY_COUNTDOWN_S", 4)  # the start countdown
+LIST_S = _setting("RELAY_LIST_S", 10)           # the list room's refresh
+JOIN_FAILS = int(_setting("RELAY_JOIN_FAILS", 30))        # failed joins per address (IPv6: per /64) ...
+JOIN_WINDOW_S = _setting("RELAY_JOIN_WINDOW_S", 600)      # ... in this window
+TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
+TRUST_PROXY = os.environ.get("RELAY_TRUST_PROXY") == "1"  # the address from X-Forwarded-For (behind a proxy; tests)
+WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this long before the close
+FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
+SETTINGS = {"RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
+            "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
+            "RELAY_JOIN_FAILS": JOIN_FAILS, "RELAY_JOIN_WINDOW_S": JOIN_WINDOW_S, "RELAY_TICK_S": TICK_S}
+
+# The machine behind a connection (as mz-catalog's net.js platformOf): its lobby
+# name and its abbreviation in the list room
+MACHINES = {
+    "mz-800": ("MZ-800", "MZ800"), "mz-800-emulator": ("MZ-800", "MZ800"),
+    "zx-spectrum-48k": ("ZX SPECTRUM 48K", "ZX48"), "element-zx-128k": ("ZX SPECTRUM 128K", "ZX128"),
+    "zx-spectrum-next": ("ZX SPECTRUM NEXT", "NEXT"), "amstrad-cpc": ("AMSTRAD CPC", "CPC"),
+    "atari-xl": ("ATARI XL", "ATARI"), "c64": ("C64", "C64"), "amiga": ("AMIGA", "AMIGA"),
+    "atari-st": ("ATARI ST", "ST"), "pc-dos": ("PC", "PC"), "browser": ("BROWSER", "WEB"),
+}
+PLATFORMS = {"browser", "mz-800", "zx-spectrum-48k", "element-zx-128k", "zx-spectrum-next", "amstrad-cpc",
+             "atari-xl", "c64", "amiga", "atari-st", "pc-dos"}
 
 
 class Conn:
@@ -32,6 +79,21 @@ class Conn:
         # (for the serial-bus machines): ours [frame lo, frame hi, data...],
         # from the relay [slot, frame lo, frame hi, data...]
         self.binary = bool(ws) and ws.query_params.get("bin") == "1"
+        self.queue: asyncio.Queue | None = None      # lasting rooms: posted messages, sent in order by a task
+        self.closed = False
+        self.platform, self.ip = "mz-800", ""        # TCP: the native mz800emu or the Unicard, an MZ-800
+        if ws:
+            said, ua = ws.query_params.get("pf"), ws.headers.get("user-agent", "")
+            if said in PLATFORMS: self.platform = said
+            elif ua.startswith("MZPico"): self.platform = "mz-800"
+            elif ua.startswith("Mozilla"): self.platform = "browser" if self.binary else "mz-800-emulator"
+            else: self.platform = "other"
+            self.ip = ws.client.host if ws.client else ""
+            if TRUST_PROXY and ws.headers.get("x-forwarded-for"):
+                self.ip = ws.headers["x-forwarded-for"].split(",")[0].strip()
+        elif writer:
+            peer = writer.get_extra_info("peername")
+            self.ip = peer[0] if peer else ""
 
     async def send_bytes(self, data: bytes):
         await self.ws.send_bytes(data)
@@ -42,6 +104,33 @@ class Conn:
         else:
             self.writer.write((text + "\n").encode())
             await self.writer.drain()
+
+    def post(self, data: "str | bytes | dict | None"):
+        """Queue a message (a dict goes as JSON, bytes as a binary message,
+        None closes the connection once the queue is sent). The lasting rooms
+        send only this way: their state changes never wait on a socket."""
+        if self.closed:
+            return
+        if isinstance(data, dict):
+            data = json.dumps(data)
+        if self.queue is None:
+            self.queue = asyncio.Queue()
+            asyncio.get_running_loop().create_task(self._sender())
+        self.queue.put_nowait(data)
+        if data is None:
+            self.closed = True
+
+    async def _sender(self):
+        while True:
+            data = await self.queue.get()
+            if data is None:
+                await self.close()
+                return
+            try:
+                if isinstance(data, bytes): await self.send_bytes(data)
+                else: await self.send(data)
+            except Exception:
+                pass
 
     async def recv(self) -> str:
         if self.ws:
@@ -85,6 +174,8 @@ class Member:
 
 
 class Room:
+    kind = "classic"
+
     def __init__(self, game: int, build: int, slots: int, nbytes: int, settings: str, code: str):
         self.game, self.build, self.slots, self.nbytes, self.settings, self.code = game, build, slots, nbytes, settings, code
         self.members: dict[int, Member] = {}
@@ -124,13 +215,13 @@ class Room:
                 del d[f]
 
 
-rooms: dict[tuple[int, str], Room] = {}
+rooms: "dict[tuple[int, str], Room | LastingRoom]" = {}
 
 
 def new_code(game: int) -> str:
     while True:
         code = "".join(random.choice(ALPHABET) for _ in range(4))
-        if (game, code) not in rooms:
+        if (game, code) not in rooms and alias_room(game, code) is None:
             return code
 
 
@@ -139,7 +230,7 @@ async def reaper():
         await asyncio.sleep(10)
         now = time.monotonic()
         for key, room in list(rooms.items()):
-            if now - room.last > ROOM_TTL:
+            if room.kind == "classic" and now - room.last > ROOM_TTL:
                 await room.broadcast({"op": "dropped", "slot": -1, "reason": "timeout"})
                 del rooms[key]
 
@@ -151,6 +242,7 @@ async def tcp_client(reader, writer):
 @app.on_event("startup")
 async def _start():
     asyncio.create_task(reaper())
+    asyncio.create_task(ticker())
     await asyncio.start_server(tcp_client, TCP_HOST, TCP_PORT)
 
 
@@ -164,9 +256,1017 @@ async def net(websocket: WebSocket):
     await session(Conn(ws=websocket))
 
 
+def trace(text: str):
+    if TRACE:
+        print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Lasting rooms (docs/rooms-design.md). The generic layer: address 127, the
+# window, LINE/KEYS/IDLE/GO/FLAGS, the countdown and sitting out, the gone
+# marker, the list room, the aliases and the failed-join limit. The game
+# modules (GameModule, BomberNet) say what the lines say and what END means.
+# ---------------------------------------------------------------------------
+
+RELAY_ADDR = 127            # the relay itself, as a msg's "to" and "from"
+WINDOW = 4                  # relay messages unacknowledged per member at most (the card's MSG_QUEUE)
+ROWS, COLS = 8, 30          # the lobby box
+LOBBY_VERSION = 1           # the lobby protocol (HELLO's version byte)
+LIST_CODE = "LIST"
+SLOTS = 4                   # machines in a lasting room
+
+# up (machine to relay), byte 0
+UP_IDLE, UP_HELLO, UP_KEYS, UP_END, UP_FORFEIT = 0x80, 0x81, 0x82, 0x83, 0x84
+# down (relay to machine), byte 0
+DN_NOP, DN_LINE, DN_SETUP, DN_GO, DN_FLAGS = 0x00, 0x01, 0x02, 0x03, 0x04
+FLAG_BREAK = 0x01           # FLAGS bit 0: BREAK goes to the relay as a KEYS bit
+# KEYS bits (the game's KEY_* and BREAK)
+K_UP, K_DOWN, K_RIGHT, K_LEFT, K_SPACE, K_BREAK = 0x01, 0x02, 0x04, 0x08, 0x10, 0x80
+
+LOBBY, COUNTDOWN, STARTING, RUNNING, ENDING, CLOSED = "lobby", "countdown", "starting", "running", "ending", "closed"
+PLAYING = (STARTING, RUNNING, ENDING)
+
+_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -")
+
+
+def clean(s: str) -> str:
+    """the characters every port draws; anything else becomes a space"""
+    return "".join(c if c in _CHARS else " " for c in str(s).upper())[:COLS]
+
+
+def centre(s: str) -> str:
+    s = clean(s).strip()
+    return (" " * ((COLS - len(s)) // 2) + s).rstrip()
+
+
+def left_right(a: str, b: str) -> str:
+    a, b = clean(a).rstrip(), clean(b).strip()
+    a = a[:max(0, COLS - len(b) - 1)]
+    return (a + " " * (COLS - len(a) - len(b)) + b).rstrip() if b else a
+
+
+def reserved(code: str) -> bool:
+    """codes with I or O never name a real room: they are the relay's (LIST, ...)"""
+    return "I" in code or "O" in code
+
+
+def is_code(code: str) -> bool:
+    return len(code) == 4 and all(c in ALPHABET for c in code)
+
+
+# ---- aliases (host-chosen codes) and the failed-join limit, in memory ----
+
+aliases: "dict[tuple[int, str], LastingRoom]" = {}
+
+
+def alias_room(game: int, alias: str) -> "LastingRoom | None":
+    """the live room an alias names, or None (a dead room's alias is dropped)"""
+    r = aliases.get((game, alias))
+    if r is None:
+        return None
+    if r.state == CLOSED or rooms.get((r.game, r.code)) is not r:
+        del aliases[(game, alias)]
+        return None
+    return r
+
+
+def find_room(game: int, code: str):
+    """a join's room: the room with that code, else the room with that alias"""
+    return rooms.get((game, code)) or alias_room(game, code)
+
+
+class JoinLimit:
+    """Failed joins (a code that is neither a live room nor a live alias) per
+    address, IPv6 per /64, in the last JOIN_WINDOW_S. Past the limit only
+    unknown codes are refused; a good code or a live alias still joins."""
+    def __init__(self):
+        self.fails: dict[str, deque] = {}
+
+    @staticmethod
+    def key(ip: str) -> str:
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if a.version == 6:
+            if a.ipv4_mapped:
+                return str(a.ipv4_mapped)
+            return str(ipaddress.ip_network(f"{a}/64", strict=False))
+        return str(a)
+
+    def _recent(self, ip: str, now: float) -> deque:
+        q = self.fails.setdefault(self.key(ip), deque())
+        while q and q[0] <= now - JOIN_WINDOW_S:
+            q.popleft()
+        return q
+
+    def blocked(self, ip: str, now: float) -> bool:
+        return len(self._recent(ip, now)) >= JOIN_FAILS
+
+    def fail(self, ip: str, now: float):
+        self._recent(ip, now).append(now)
+        for k in [k for k, q in self.fails.items() if not q or q[-1] <= now - JOIN_WINDOW_S]:
+            del self.fails[k]
+
+
+join_limit = JoinLimit()
+
+
+# ---- a connection the relay talks to at address 127 ----
+
+class Peer:
+    """The relay's side of one machine's lobby: the window of 4, the lines it
+    shows, the round-trip samples, the keys."""
+    def __init__(self, conn: Conn, now: float):
+        self.conn = conn
+        self.hello, self.version, self.local = False, 0, 1
+        self.sent = self.acked = 0                   # relay messages sent and acknowledged (not mod 256)
+        self.sent_at: dict[int, float] = {}          # message number -> when it went
+        self.outbox: deque = deque()                 # (payload, tag): FLAGS, SETUP, GO, before any line
+        self.rows: list = [None] * ROWS              # what the machine shows
+        self.want: list = [("", False)] * ROWS       # what it should show
+        self.samples: deque = deque(maxlen=4)        # round trips, s
+        self.nops = 4                                # NOPs still to send, one at a time, for the round trip
+        self.keys = 0
+        self.last_seen = now
+        self.last_key = now
+        self.quiet = False                           # after GO: nothing more goes to it
+        self.in_match = False                        # playing (or about to): no LINE or FLAGS
+
+    def post(self, msg):
+        self.conn.post(msg)
+
+    def queue(self, payload: bytes, tag: str | None = None):
+        self.outbox.append((payload, tag))
+
+    def ack(self, count: int, now: float):
+        """KEYS' received count: acknowledges up to it, unless it is above what was sent"""
+        delta = (count - self.acked) & 0xFF
+        if delta == 0 or delta > self.sent - self.acked:
+            return
+        self.acked += delta
+        t = self.sent_at.get(self.acked - 1)
+        if t is not None:
+            self.samples.append(now - t)
+        for n in [n for n in self.sent_at if n < self.acked]:
+            del self.sent_at[n]
+
+    def rtt(self) -> float | None:
+        return max(self.samples) if self.samples else None
+
+    def sent_tag(self, tag: str, number: int):
+        pass
+
+    def flush(self, now: float):
+        """send what the window allows: the queued messages first, then the rows that changed, then NOPs"""
+        if self.quiet or self.conn.closed or not self.hello:
+            return
+        while self.sent - self.acked < WINDOW:
+            if self.outbox:
+                payload, tag = self.outbox.popleft()
+            elif self.in_match:
+                break
+            else:
+                i = next((i for i in range(ROWS) if self.want[i] != self.rows[i]), None)
+                if i is not None:
+                    self.rows[i] = self.want[i]
+                    text, hl = self.want[i]
+                    payload, tag = bytes([DN_LINE, i | (0x80 if hl else 0)]) + text.encode(), None
+                elif self.nops and self.sent == self.acked:
+                    self.nops -= 1
+                    payload, tag = bytes([DN_NOP]), None
+                else:
+                    break
+            number = self.sent
+            self.post({"op": "msg", "from": RELAY_ADDR, "data": payload.hex()})
+            self.sent_at[number] = now
+            self.sent += 1
+            if tag:
+                self.sent_tag(tag, number)
+            if self.quiet:
+                break
+
+
+class LMember(Peer):
+    """A member of a lasting room, keyed by its connection: the slot is an attribute."""
+    def __init__(self, conn: Conn, slot: int, order: int, now: float):
+        super().__init__(conn, now)
+        self.slot, self.order = slot, order
+        self.scores: list[int] = [0]
+        self.away = False
+        self.eligible = False                    # present when the host started the countdown
+        self.sitting_out = False
+        self.flags_number: int | None = None     # the FLAGS-on message's number
+        self.setup_sent = False
+        self.entry: "Entry | None" = None        # its place in the match's roster
+
+    def sent_tag(self, tag: str, number: int):
+        if tag == "flags":
+            self.flags_number = number
+        elif tag == "setup":
+            self.setup_sent = True
+
+    def flags_acked(self) -> bool:
+        return self.flags_number is not None and self.acked > self.flags_number
+
+
+class Entry:
+    """A member's place in a match's roster"""
+    def __init__(self, member: LMember, slot: int, now: float):
+        self.member, self.slot = member, slot
+        self.highest = -1            # the highest frame forwarded for it
+        self.last_seen = now         # its last input (reset at start and after each gone decision)
+        self.ended = False
+        self.end: bytes | None = None
+        self.gone = False
+        self.first_marker = 0        # F
+        self.next_marker = 0
+        self.forfeited = False
+        self.seated = False
+        self.nonzero = False         # a player byte other than 0 seen in this match (AWAY)
+
+
+# ---- the game modules ----
+
+class GameModule:
+    """What the lines say, for any game: the generic lobby."""
+    watches_away = False
+
+    def mode_name(self, mode: int) -> str:
+        return f"MODE {mode}"
+
+    def mode_short(self, mode: int) -> str:
+        return f"M{mode}"
+
+    def score_text(self, m: LMember) -> str:
+        return ""
+
+    def score(self, room: "LastingRoom", end: bytes) -> str:
+        return "MATCH OVER"
+
+    def players_nonzero(self, data: bytes) -> bool:
+        return any(data)
+
+    def setup(self, room: "LastingRoom") -> bytes:
+        return bytes([DN_SETUP, room.mode & 0xFF, room.total]) + bytes(room.table) + bytes([room.delay])
+
+    def rows(self, room: "LastingRoom", m: LMember, now: float) -> list:
+        R = [("", False)] * ROWS
+        host = room.host
+        R[0] = (left_right(f"ROOM {room.alias or room.code}", self.mode_name(room.mode)), False)
+        if m is host and room.taken:
+            R[0] = (centre(f"{room.taken} TAKEN - ROOM {room.code}"), False)
+        for i, x in enumerate(room.members[:SLOTS]):
+            R[1 + i] = (self.member_row(room, i, x), x is m)
+        players = room.players()
+        if room.state == COUNTDOWN:
+            if m.eligible and m.sitting_out:
+                s5, s6, s7 = "YOU SIT OUT THIS MATCH", "PRESS BREAK TO PLAY", ""
+            elif m.eligible:
+                s5 = f"MATCH STARTS IN {room.countdown_left(now)}"
+                s6, s7 = ("BREAK CANCELS" if m is host else "PRESS BREAK TO SIT OUT"), ""
+            else:
+                s5, s6, s7 = "MATCH STARTING - YOU PLAY NEXT", "", "BREAK LEAVE"
+        elif room.state in PLAYING:
+            s5 = ("AWAY - PRESS ANY KEY" if m.away else "YOU SIT OUT THIS MATCH" if m.sitting_out
+                  else "MATCH RUNNING - YOU PLAY NEXT")
+            s6, s7 = "", "BREAK LEAVE"
+        else:
+            if room.warned: s5 = "ROOM CLOSES IN 1 MIN"
+            elif m.away: s5 = "AWAY - PRESS ANY KEY"
+            elif room.note: s5 = room.note
+            elif players < 2: s5 = "WAITING FOR PLAYERS"
+            else: s5 = f"DELAY {room.lobby_delay() * 60}MS"
+            if m is host:
+                s6 = f"LISTED {'YES' if room.listed else 'NO'} - UP DOWN"
+                s7 = "SPACE START  BREAK LEAVE" if players >= 2 else "LEFT RIGHT MODE  BREAK LEAVE"
+            else:
+                s6, s7 = "", "MACHINE 1 STARTS  BREAK LEAVE"
+        R[5], R[6], R[7] = (centre(s5), False), (centre(s6), False), (centre(s7), False)
+        return R
+
+    def member_row(self, room: "LastingRoom", i: int, x: LMember) -> str:
+        name = MACHINES.get(x.conn.platform, ("MACHINE", ""))[0]
+        if x.away: right = "AWAY"
+        elif room.state in PLAYING and x.in_match: right = "PLAYING"
+        elif room.state in PLAYING and x.entry is not None and x.entry.gone: right = "OUT"
+        elif room.state in PLAYING: right = "NEXT"
+        elif room.state == COUNTDOWN and x.sitting_out: right = "SITS OUT"
+        else: right = self.score_text(x)
+        return left_right(f"{i + 1} {name}", right)
+
+
+class BomberNet(GameModule):
+    """Game id 0x424E: its modes, its seat table, END and the scores, AWAY."""
+    GAME = 0x424E
+    DM_ROUNDS_TO_WIN = 3             # c/core/game.h
+    watches_away = True
+
+    def mode_name(self, mode: int) -> str:
+        return "DEATHMATCH" if mode == 1 else "CO-OP"
+
+    def mode_short(self, mode: int) -> str:
+        return "DM" if mode == 1 else "CO"
+
+    def score_text(self, m: LMember) -> str:
+        return " ".join(str(s) for s in m.scores)
+
+    def players_nonzero(self, data: bytes) -> bool:
+        return any(data[:3])         # the player bytes; byte 3 is the figures or the delay
+
+    def score(self, room: "LastingRoom", end: bytes) -> str:
+        """END: 83, frame lo, hi, hash lo, hi, mode, stage, 4 x (wins, score lo, score hi)"""
+        if len(end) < 19:
+            return "MATCH OVER"
+        mode, stage = end[5], end[6]
+        seats = []                   # (entry, local index, wins, score) per seated player
+        for i in range(SLOTS):
+            t = room.table[i]
+            e = next((e for e in room.roster if t != 0xFF and e.slot == t >> 2), None)
+            if e is not None:
+                seats.append((i, e, t & 3, end[7 + 3 * i], end[8 + 3 * i] | end[9 + 3 * i] << 8))
+        if mode == 1:
+            alive = [s for s in seats if not s[1].gone]
+            winner = None
+            if len(alive) == 1:
+                winner = alive[0]                                   # an opponent leaving is a win
+            elif alive:
+                best = max(s[3] for s in alive)
+                top = [s for s in alive if s[3] == best]
+                if best >= self.DM_ROUNDS_TO_WIN and len(top) == 1:
+                    winner = top[0]
+            if winner is None:
+                return "MATCH OVER"
+            i, e, local, _, _ = winner
+            if e.member in room.members and local < len(e.member.scores):
+                e.member.scores[local] += 1
+            return f"PLAYER {i + 1} WINS THE MATCH"
+        for i, e, local, _, score in seats:
+            if e.member in room.members and local < len(e.member.scores):
+                e.member.scores[local] = max(e.member.scores[local], score)
+        return f"GAME OVER - STAGE {stage}"
+
+
+def module_for(game: int) -> GameModule:
+    return BomberNet() if game == BomberNet.GAME else GameModule()
+
+
+# ---- a lasting room ----
+
+class LastingRoom:
+    kind = "lasting"
+    created = 0
+
+    def __init__(self, game: int, build: int, code: str, nbytes: int, now: float):
+        self.game, self.build, self.code, self.nbytes = game, build, code, nbytes
+        self.module = module_for(game)
+        LastingRoom.created += 1
+        self.number = LastingRoom.created            # the list's order
+        self.members: list[LMember] = []             # in join order: the first is the host
+        self.next_order = 0
+        self.state = LOBBY
+        self.mode = 0
+        self.alias: str | None = None
+        self.taken: str | None = None                # a chosen code that was refused
+        self.listed = True
+        self.note: str | None = None                 # the lobby's last word: why a match ended, a cancel
+        self.idle_from, self.warned = now, False
+        self.cd_begin = 0.0
+        self.cd_deadline: float | None = None
+        self.start_by = 0.0
+        self.seed = 0
+        self.roster: list[Entry] = []
+        self.table, self.total, self.delay = [0xFF] * 4, 0, 3
+        self.inputs: dict[int, dict[int, str]] = {}
+        self.hashes: dict[int, dict[int, int]] = {}
+        self.last_input = now
+        self.end_by = 0.0
+
+    # -- who is here --
+    @property
+    def host(self) -> LMember | None:
+        return self.members[0] if self.members else None
+
+    def players(self) -> int:
+        """the players that count for a start: AWAY members' do not"""
+        return sum(m.local for m in self.members if m.hello and not m.away)
+
+    def all_players(self) -> int:
+        return sum(m.local for m in self.members if m.hello)
+
+    def room_msg(self, m: LMember) -> dict:
+        return {"op": "room", "code": self.code, "slot": m.slot, "slots": SLOTS, "bytes": self.nbytes, "settings": ""}
+
+    def post_members(self):
+        for m in self.members:
+            m.post({"op": "members", "count": len(self.members), "ready": 0})
+
+    def add(self, conn: Conn, now: float, reply: bool = True) -> LMember:
+        held = {m.slot for m in self.members}
+        slot = min(s for s in range(SLOTS) if s not in held)
+        m = LMember(conn, slot, self.next_order, now)
+        self.next_order += 1
+        self.members.append(m)
+        if reply:
+            m.post(self.room_msg(m))
+        self.post_members()
+        self.idle_from, self.warned = now, False
+        trace(f"room {self.code}: join slot {slot} ({conn.platform}), {len(self.members)} present")
+        return m
+
+    def remove(self, m: LMember, now: float):
+        if m not in self.members:
+            return
+        was_host = m is self.host
+        self.members.remove(m)
+        trace(f"room {self.code}: slot {m.slot} left, {len(self.members)} present")
+        e = m.entry
+        if e is not None and e in self.roster and not e.gone and self.state in PLAYING:
+            self.lose(e, now, "closed")
+        if not self.members:
+            self.delete()
+            return
+        if self.state == COUNTDOWN and was_host:
+            self.cancel(now, "HOST LEFT")
+        self.post_members()
+        self.idle_from, self.warned = now, False
+        self.refresh(now)
+
+    def delete(self):
+        self.state = CLOSED
+        if rooms.get((self.game, self.code)) is self:
+            del rooms[(self.game, self.code)]
+        if self.alias and aliases.get((self.game, self.alias)) is self:
+            del aliases[(self.game, self.alias)]
+        trace(f"room {self.code}: deleted")
+
+    def close(self, now: float):
+        """idle: every member gets dropped -1 and the room goes"""
+        for m in list(self.members):
+            m.post({"op": "dropped", "slot": -1, "reason": "idle"})
+            m.post(None)
+        self.members.clear()
+        self.delete()
+
+    def claim(self, code: bytes):
+        """HELLO's chosen code: the alias, when it is free"""
+        if not any(code):
+            return
+        want = code.decode("latin-1")
+        if (is_code(want) and (self.game, want) not in rooms and alias_room(self.game, want) is None):
+            aliases[(self.game, want)] = self
+            self.alias = want
+            trace(f"room {self.code}: alias {want}")
+        else:
+            self.taken = clean(want)
+            trace(f"room {self.code}: alias {want!r} refused")
+
+    # -- messages --
+    def on_message(self, m: LMember, msg: dict, now: float):
+        m.last_seen = now
+        op = msg.get("op")
+        if op == "msg":
+            to, data = int(msg.get("to", -1)), str(msg.get("data", ""))
+            if to != RELAY_ADDR:
+                m.post({"op": "error", "code": E_PARAM, "text": "no messages between members in a lasting room"})
+                return
+            try:
+                b = bytes.fromhex(data)
+            except ValueError:
+                m.post({"op": "error", "code": E_PARAM, "text": "bad data"})
+                return
+            if b:
+                self.up(m, b, now)
+        elif op == "input":
+            self.on_input(m, msg, now)
+        elif op == "hash":
+            self.on_hash(m, msg, now)
+        elif op == "ping":
+            m.post({"op": "pong", "t": msg.get("t")})
+        elif op == "ready":
+            pass                                     # the host starts with a key
+        else:
+            m.post({"op": "error", "code": E_PARAM, "text": "unknown op"})
+        self.refresh(now)
+
+    def up(self, m: LMember, b: bytes, now: float):
+        k = b[0]
+        if k == UP_IDLE:
+            m.post({"op": "pong"})
+        elif k == UP_HELLO and len(b) >= 3:
+            if not m.hello:
+                m.hello, m.version = True, min(b[1], LOBBY_VERSION)
+                m.local = min(max(b[2], 1), 3)
+                m.scores = [0] * m.local
+        elif k == UP_KEYS and len(b) >= 3:
+            self.on_keys(m, b[1], b[2], now)
+        elif k == UP_END:
+            self.on_end(m, b, now)
+        elif k == UP_FORFEIT:
+            e = m.entry
+            if e is not None and e in self.roster and m.in_match and not e.gone and self.state in (RUNNING, ENDING):
+                e.forfeited = True
+                self.lose(e, now, "forfeit")
+
+    def on_keys(self, m: LMember, keys: int, count: int, now: float):
+        m.ack(count, now)
+        prev, m.keys = m.keys, keys
+        edge = keys & ~prev
+        if keys & K_BREAK:
+            edge &= ~K_SPACE                     # on the Spectrum BREAK is CAPS SHIFT + SPACE
+        if keys:
+            m.last_key = now
+            self.idle_from, self.warned = now, False
+            if m.away:
+                m.away = False
+        if m.in_match or not edge:
+            return
+        if self.state == LOBBY and m is self.host:
+            if edge & (K_UP | K_DOWN):
+                self.listed = not self.listed
+            if edge & (K_LEFT | K_RIGHT):
+                self.mode ^= 1
+            if edge & K_SPACE and self.players() >= 2:
+                self.start_countdown(now)
+        elif self.state == COUNTDOWN and edge & K_BREAK:
+            if m is self.host:
+                self.cancel(now, "START CANCELLED")
+            elif m.eligible:
+                m.sitting_out = not m.sitting_out
+
+    # -- the countdown --
+    def start_countdown(self, now: float):
+        self.state, self.note = COUNTDOWN, None
+        self.cd_begin, self.cd_deadline = now, None
+        for m in self.members:
+            m.sitting_out = False
+            if m.hello and not m.in_match:
+                m.eligible = True
+                m.flags_number = None
+                m.queue(bytes([DN_FLAGS, FLAG_BREAK]), "flags")
+        trace(f"room {self.code}: countdown")
+
+    def countdown_left(self, now: float) -> int:
+        if self.cd_deadline is None:
+            return max(1, math.ceil(COUNTDOWN_S))
+        return max(1, math.ceil(self.cd_deadline - now - 1e-9))
+
+    def flags_off(self):
+        for m in self.members:
+            if m.eligible:
+                m.queue(bytes([DN_FLAGS, 0]))
+                m.eligible = False
+
+    def cancel(self, now: float, note: str):
+        self.flags_off()
+        for m in self.members:
+            m.sitting_out = False
+        self.state, self.note = LOBBY, note
+        self.idle_from, self.warned = now, False
+        trace(f"room {self.code}: countdown cancelled ({note})")
+
+    def lobby_delay(self) -> int:
+        return self.match_delay([m for m in self.members if m.hello and not m.away])
+
+    @staticmethod
+    def match_delay(ms: list) -> int:
+        """ceil((r1 + r2) / 2 / 60 ms) for the two slowest machines; one machine: ceil(r1 / 60 ms)"""
+        r = sorted((x.rtt() for x in ms if x.rtt() is not None), reverse=True)
+        if not r:
+            return 3
+        d = r[0] if len(ms) == 1 else (r[0] + (r[1] if len(r) > 1 else r[0])) / 2
+        return min(max(math.ceil(d / 0.060 - 1e-9), 1), 8)
+
+    def end_countdown(self, now: float):
+        play = [m for m in self.members if m.eligible and not m.sitting_out and not m.away and not m.in_match]
+        if sum(m.local for m in play) < 2:
+            self.cancel(now, "NOT ENOUGH PLAYERS")
+            return
+        self.flags_off()
+        host = self.host
+        play.sort(key=lambda m: (m is not host, m.order))  # the host gets slot 0, the others 1.. in join order
+        self.roster = []
+        for i, m in enumerate(play):
+            if m.slot != i:
+                m.slot = i
+                m.post(self.room_msg(m))
+            m.entry = Entry(m, i, now)
+            self.roster.append(m.entry)
+        self.table, p = [0xFF] * 4, 0
+        for e in self.roster:                    # seat the players in slot order, up to 4
+            for local in range(e.member.local):
+                if p < 4:
+                    self.table[p] = e.slot * 4 + local
+                    p += 1
+                    e.seated = True
+        self.total = p
+        self.delay = self.match_delay(play)
+        for e in self.roster:
+            e.member.in_match, e.member.setup_sent = True, False
+            e.member.queue(self.module.setup(self), "setup")
+        self.state, self.start_by = STARTING, now + FLAGS_WAIT_S
+        trace(f"room {self.code}: deal {[(e.slot, e.member.conn.platform) for e in self.roster]}, "
+              f"table {self.table}, delay {self.delay}")
+
+    def send_start(self, now: float):
+        seed = self.seed
+        while seed == self.seed:
+            seed = random.randint(1, 0xFFFF)
+        self.seed = seed
+        mask = sum(1 << e.slot for e in self.roster)
+        self.inputs.clear()
+        self.hashes.clear()
+        self.last_input = now
+        for e in self.roster:
+            e.last_seen = now
+            if not e.gone:
+                e.member.post({"op": "start", "seed": seed, "frame": 0, "mask": mask})
+        self.state = RUNNING
+        trace(f"room {self.code}: start seed {seed:04x} mask {mask}")
+        self.advance_markers()
+
+    # -- the match --
+    def entry_of(self, m: LMember) -> Entry | None:
+        e = m.entry
+        if e is None or e not in self.roster or e.gone or not m.in_match or self.state not in (RUNNING, ENDING):
+            return None
+        return e
+
+    def send_input(self, slot: int, frame: int, data: str, exclude: Entry | None = None):
+        text = json.dumps({"op": "input", "frame": frame, "slot": slot, "data": data})
+        blob = bytes([slot, frame & 0xFF, (frame >> 8) & 0xFF]) + bytes.fromhex(data)
+        for e in self.roster:
+            if e is exclude or e.gone or not e.member.in_match:
+                continue
+            e.member.post(blob if e.member.conn.binary else text)
+
+    def on_input(self, m: LMember, msg: dict, now: float):
+        e = self.entry_of(m)
+        if e is None:
+            return                                # not playing: a late line after a forfeit, a waiting member
+        frame, data = int(msg.get("frame", -1)), str(msg.get("data", ""))
+        try:
+            raw = bytes.fromhex(data)
+        except ValueError:
+            raw = b""
+        if frame < 0 or len(raw) != self.nbytes:
+            m.post({"op": "error", "code": E_PARAM, "text": "bad input"})
+            return
+        data = raw.hex()
+        e.highest = max(e.highest, frame)
+        e.last_seen = self.last_input = now
+        if not e.nonzero and self.module.players_nonzero(raw):
+            e.nonzero = True
+        self.inputs.setdefault(frame, {})[e.slot] = data
+        for f in [f for f in self.inputs if f < frame - HISTORY]:
+            del self.inputs[f]
+        self.send_input(e.slot, frame, data, exclude=e)
+        self.advance_markers()
+
+    def on_hash(self, m: LMember, msg: dict, now: float):
+        e = self.entry_of(m)
+        if e is None:
+            return
+        frame, h = int(msg.get("frame", -1)), int(msg.get("hash", 0)) & 0xFFFF
+        hs = self.hashes.setdefault(frame, {})
+        hs[e.slot] = h
+        for f in [f for f in self.hashes if f < frame - HISTORY]:
+            del self.hashes[f]
+        if len(set(hs.values())) > 1:
+            for x in self.roster:
+                if not x.gone and x.member.in_match:
+                    x.member.post({"op": "desync", "frame": frame})
+            self.back_to_lobby(now, "DESYNC - MATCH VOID")
+
+    def on_end(self, m: LMember, b: bytes, now: float):
+        e = self.entry_of(m)
+        if e is None or e.ended or len(b) < 5:
+            return
+        e.ended, e.end = True, bytes(b)
+        if self.state == RUNNING:
+            self.state, self.end_by = ENDING, now + END_S
+            trace(f"room {self.code}: ending")
+
+    def advance_markers(self):
+        """the gone slots' markers, up to the highest frame any other roster member sent"""
+        live = [e for e in self.roster if not e.gone]
+        if not live or self.state not in (RUNNING, ENDING):
+            return
+        upto = max(e.highest for e in live)
+        marker = "ff" * self.nbytes
+        for g in self.roster:
+            if g.gone:
+                while g.next_marker <= upto:
+                    self.send_input(g.slot, g.next_marker, marker)
+                    g.next_marker += 1
+
+    def lose(self, e: Entry, now: float, how: str):
+        """a roster member is lost (its socket closed, a forfeit, the others stalled waiting for it):
+        from F = its highest frame + 1 its slot carries the marker"""
+        e.gone = True
+        e.first_marker = e.next_marker = e.highest + 1
+        for x in self.roster:
+            x.last_seen = now
+        m = e.member
+        trace(f"room {self.code}: slot {e.slot} gone ({how}) from frame {e.first_marker}")
+        if how == "forfeit":
+            m.in_match = False
+            m.post(self.room_msg(m))
+            m.rows = [None] * ROWS
+        elif how == "stall":                     # closed: its session's end removes it
+            m.in_match = False
+            m.post({"op": "dropped", "slot": m.slot})
+            m.post(None)
+        self.advance_markers()
+
+    def gone_check(self, now: float):
+        """the stall rule, once per check on one snapshot: the lowest active member, strictly behind
+        the highest, is lost when every active member ahead of it has sent nothing for GONE_S"""
+        active = [e for e in self.roster if not e.gone and not e.ended]
+        if len(active) < 2:
+            return
+        low, top = min(e.highest for e in active), max(e.highest for e in active)
+        if low >= top:
+            return
+        ahead = [e for e in active if e.highest > low]
+        if all(now - e.last_seen >= GONE_S for e in ahead):
+            for e in [e for e in active if e.highest == low]:
+                self.lose(e, now, "stall")
+
+    def finish(self, now: float):
+        ends = [e.end for e in self.roster if not e.gone and e.end]
+        if ends and all(x[1:5] == ends[0][1:5] for x in ends):
+            note = self.module.score(self, ends[0])
+            if self.module.watches_away:
+                for e in self.roster:
+                    if e.seated and not e.gone and not e.nonzero and e.member in self.members:
+                        e.member.away = True
+        else:
+            note = "RESULTS DIFFER - NO SCORE"
+        self.back_to_lobby(now, note)
+
+    def back_to_lobby(self, now: float, note: str):
+        for e in self.roster:
+            m = e.member
+            if m.in_match and m in self.members:
+                m.in_match = False
+                m.post(self.room_msg(m))
+                m.rows = [None] * ROWS
+            m.entry = None
+        for m in self.members:
+            m.sitting_out = False
+        self.roster = []
+        self.state, self.note = LOBBY, note
+        self.idle_from, self.warned = now, False
+        self.post_members()
+        trace(f"room {self.code}: back to the lobby ({note})")
+
+    # -- time --
+    def step(self, now: float):
+        """the state machine's moves that depend on the time or on acknowledgements"""
+        if self.state == COUNTDOWN:
+            if self.cd_deadline is None:
+                el = [m for m in self.members if m.eligible]
+                if all(m.flags_acked() for m in el) or now - self.cd_begin >= FLAGS_WAIT_S:
+                    self.cd_deadline = now + COUNTDOWN_S
+            elif now >= self.cd_deadline:
+                self.end_countdown(now)
+        if self.state == STARTING:
+            pending = [e for e in self.roster if not e.member.setup_sent]
+            if pending and now < self.start_by:
+                return
+            for e in pending:                    # its window stayed full: lost before frame 0
+                self.lose(e, now, "stall")
+            self.send_start(now)
+        if self.state in (RUNNING, ENDING):
+            if not any(e.seated and not e.gone for e in self.roster):
+                self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID")
+            elif self.state == ENDING and all(e.ended for e in self.roster if not e.gone):
+                self.finish(now)
+            elif self.state == ENDING and now >= self.end_by:
+                for e in [e for e in self.roster if not e.gone and not e.ended]:
+                    self.lose(e, now, "stall")
+                self.finish(now)
+            elif self.state == RUNNING and now - self.last_input >= STALL_S:
+                self.back_to_lobby(now, "NO INPUT - MATCH VOID")
+
+    def tick(self, now: float):
+        for m in list(self.members):            # silence: lobby members only
+            if not m.in_match and now - m.last_seen >= SILENT_S:
+                m.post({"op": "dropped", "slot": m.slot})
+                m.post(None)
+                self.remove(m, now)
+        if self.state == CLOSED:
+            return
+        if self.state in (RUNNING, ENDING):
+            self.gone_check(now)
+        if self.state == LOBBY:
+            if now - self.idle_from >= IDLE_S:
+                trace(f"room {self.code}: idle, closed")
+                self.close(now)
+                return
+            self.warned = now - self.idle_from >= IDLE_S - WARN_S
+        self.refresh(now)
+
+    def refresh(self, now: float):
+        """the state's next moves, then each member's rows, then what the windows allow"""
+        if self.state == CLOSED:
+            return
+        self.step(now)
+        if self.state == CLOSED:
+            return
+        for m in self.members:
+            if m.hello and not m.in_match:
+                m.want = self.module.rows(self, m, now)
+            m.flush(now)
+
+    def list_row(self) -> str:
+        machines = " ".join(MACHINES.get(m.conn.platform, ("", "OTHER"))[1] for m in self.members)
+        state = "PLAY" if self.state in PLAYING else "WAIT"
+        text = f"{self.alias or self.code}  {self.module.mode_short(self.mode)}  {self.all_players()}P  {state}  {machines}"
+        return clean(text).rstrip()
+
+
+def to_lasting(room: Room, me: Member | None, ws: Conn, b: bytes, now: float):
+    """the creator's HELLO, alone in a fresh classic room, makes it lasting"""
+    if (b[0] != UP_HELLO or len(b) < 4 or me is None or me.slot != 0 or room.running or room.spectators
+            or list(room.members.values()) != [me]):
+        return None
+    r = LastingRoom(room.game, room.build, room.code, room.nbytes, now)
+    rooms[(room.game, room.code)] = r
+    m = r.add(ws, now, reply=False)
+    r.up(m, b, now)
+    r.mode = b[3] & 1
+    if len(b) >= 8:
+        r.claim(b[4:8])
+    trace(f"room {r.code}: lasting, mode {r.mode}, {m.local} local")
+    r.refresh(now)
+    return r, m
+
+
+# ---- the list room ----
+
+class Viewer(Peer):
+    def __init__(self, conn: Conn, build: int, now: float):
+        super().__init__(conn, now)
+        self.build = build
+        self.slot = 0
+        self.snap: list[tuple[str, str]] = []        # (real code, row) as last read
+        self.snap_at = -1e9
+        self.sel = 0                                  # the highlighted room's index
+        self.go = False
+
+    def sent_tag(self, tag: str, number: int):
+        if tag == "go":
+            self.quiet = True
+
+
+class ListRoom:
+    """LIST: the open lasting rooms of the viewer's game and build, 6 to a page."""
+    kind = "list"
+    code = LIST_CODE
+    PER_PAGE = 6
+
+    def __init__(self, game: int):
+        self.game = game
+        self.viewers: list[Viewer] = []
+
+    def add(self, conn: Conn, build: int, now: float) -> Viewer:
+        v = Viewer(conn, build, now)
+        self.viewers.append(v)
+        v.post({"op": "room", "code": LIST_CODE, "slot": 0, "slots": SLOTS, "bytes": 4, "settings": ""})
+        return v
+
+    def remove(self, v: Viewer, now: float):
+        if v in self.viewers:
+            self.viewers.remove(v)
+
+    def read(self, v: Viewer, now: float):
+        """what the list shows: listed lasting rooms of the game and build, not full"""
+        keep = v.snap[v.sel][0] if v.snap and v.sel < len(v.snap) else None
+        rs = sorted((r for r in rooms.values() if r.kind == "lasting" and r.state != CLOSED and r.game == self.game
+                     and r.build == v.build and r.listed and len(r.members) < SLOTS and r.all_players() < 4),
+                    key=lambda r: r.number)
+        v.snap = [(r.code, r.list_row()) for r in rs]
+        v.snap_at = now
+        codes = [c for c, _ in v.snap]
+        if keep in codes:
+            v.sel = codes.index(keep)
+        v.sel = min(v.sel, max(0, len(v.snap) - 1))
+
+    def rows(self, v: Viewer) -> list:
+        n = len(v.snap)
+        pages = max(1, math.ceil(n / self.PER_PAGE))
+        page = v.sel // self.PER_PAGE
+        R = [("", False)] * ROWS
+        R[0] = (left_right("OPEN ROOMS", f"PAGE {page + 1} OF {pages}"), False)
+        if not n:
+            R[1] = (centre("NO OPEN ROOMS - HOST ONE"), False)
+        for i in range(self.PER_PAGE):
+            k = page * self.PER_PAGE + i
+            if k < n:
+                R[1 + i] = (v.snap[k][1], k == v.sel)
+        R[7] = (centre("SPACE JOIN  BREAK LEAVE"), False)
+        return R
+
+    def on_message(self, v: Viewer, msg: dict, now: float):
+        v.last_seen = now
+        op = msg.get("op")
+        if op == "msg":
+            to, data = int(msg.get("to", -1)), str(msg.get("data", ""))
+            if to != RELAY_ADDR:
+                v.post({"op": "error", "code": E_PARAM, "text": "no messages in the list room"})
+                return
+            try:
+                b = bytes.fromhex(data)
+            except ValueError:
+                return
+            if not b:
+                return
+            if b[0] == UP_IDLE:
+                v.post({"op": "pong"})
+            elif b[0] == UP_HELLO and len(b) >= 3 and not v.hello:
+                v.hello, v.version, v.local = True, min(b[1], LOBBY_VERSION), min(max(b[2], 1), 3)
+                self.read(v, now)
+            elif b[0] == UP_KEYS and len(b) >= 3:
+                self.on_keys(v, b[1], b[2], now)
+        elif op == "ping":
+            v.post({"op": "pong", "t": msg.get("t")})
+        elif op in ("input", "hash", "ready"):
+            pass
+        else:
+            v.post({"op": "error", "code": E_PARAM, "text": "unknown op"})
+        self.refresh(v, now)
+
+    def on_keys(self, v: Viewer, keys: int, count: int, now: float):
+        v.ack(count, now)
+        prev, v.keys = v.keys, keys
+        edge = keys & ~prev
+        if keys & K_BREAK:
+            edge &= ~K_SPACE
+        if keys:
+            v.last_key = now
+        if v.go or not edge:
+            return
+        n, per = len(v.snap), self.PER_PAGE
+        if edge & K_UP and v.sel > 0:
+            v.sel -= 1
+        if edge & K_DOWN and v.sel < n - 1:
+            v.sel += 1
+        if edge & K_LEFT and v.sel >= per:
+            v.sel = (v.sel // per - 1) * per
+        if edge & K_RIGHT and (v.sel // per + 1) * per < n:
+            v.sel = (v.sel // per + 1) * per
+        if edge & K_SPACE and n:
+            code = v.snap[v.sel][0]
+            v.go = True
+            v.queue(bytes([DN_GO]) + code.encode(), "go")
+            trace(f"list {self.game:#x}: GO {code}")
+
+    def refresh(self, v: Viewer, now: float):
+        if v.hello and not v.go:
+            v.want = self.rows(v)
+        v.flush(now)
+
+    def tick(self, now: float):
+        for v in list(self.viewers):
+            if now - v.last_seen >= SILENT_S:
+                v.post({"op": "dropped", "slot": 0})
+            elif now - v.last_key >= IDLE_S:
+                v.post({"op": "dropped", "slot": -1, "reason": "idle"})
+            else:
+                if v.hello and not v.go and now - v.snap_at >= LIST_S:
+                    self.read(v, now)
+                self.refresh(v, now)
+                continue
+            v.post(None)
+            self.remove(v, now)
+
+
+list_rooms: dict[int, ListRoom] = {}
+
+
+async def ticker():
+    """the reference relay's clock: every TICK_S the lasting rooms' and the list rooms' timers"""
+    while True:
+        await asyncio.sleep(TICK_S)
+        now = time.monotonic()
+        for r in list(rooms.values()):
+            if r.kind == "lasting":
+                try:
+                    r.tick(now)
+                except Exception:
+                    traceback.print_exc()
+        for lr in list(list_rooms.values()):
+            try:
+                lr.tick(now)
+            except Exception:
+                traceback.print_exc()
+
+
 async def session(ws: Conn):
-    room: Room | None = None
-    me: Member | None = None
+    room: Room | LastingRoom | ListRoom | None = None
+    me = None
     try:
         while True:
             try:
@@ -181,6 +1281,18 @@ async def session(ws: Conn):
                                          "data": msg.get("data") if op == "msg" else None}) + "\n")
             if TRACE and op not in ("input", "hash"): print(f"[{time.strftime('%H:%M:%S')}] slot={me.slot if me else None} {msg}", flush=True)
             elif TRACE and op == "input" and int(msg.get("frame", -1)) < 12: print(f"[{time.strftime('%H:%M:%S')}] slot={me.slot if me else None} {msg}", flush=True)
+
+            if room is not None and room.kind != "classic":       # a lasting room or the list room
+                if op == "leave":
+                    break
+                if op in ("create", "join"):
+                    ws.post({"op": "error", "code": E_PARAM, "text": "already in a room"})
+                    continue
+                try:
+                    room.on_message(me, msg, time.monotonic())
+                except Exception:
+                    traceback.print_exc()
+                continue
 
             if op == "create":
                 if room:
@@ -204,13 +1316,32 @@ async def session(ws: Conn):
                     await err(ws, E_PARAM, "already in a room")
                     continue
                 game, build, code = int(msg.get("game", 0)), int(msg.get("build", 0)), str(msg.get("code", "")).upper()
-                r = rooms.get((game, code))
+                now = time.monotonic()
+                if code == LIST_CODE:                              # the list room: any build, filtered by it
+                    room = list_rooms.setdefault(game, ListRoom(game))
+                    me = room.add(ws, build, now)
+                    continue
+                if reserved(code):                                 # never a room; not a failed join
+                    await err(ws, E_ROOM, "reserved code")
+                    continue
+                r = find_room(game, code)
                 if not r:
+                    if join_limit.blocked(ws.ip, now):
+                        await err(ws, E_ROOM, "too many unknown codes")
+                        continue
+                    join_limit.fail(ws.ip, now)
                     print(f"join refused: game={game:#x} build={build:#x} code={code!r} known={[k for k in rooms]}", flush=True)
                     await err(ws, E_ROOM, "room unknown")
                     continue
                 if r.build != build:
                     await err(ws, E_BUILD, "build mismatch")
+                    continue
+                if r.kind == "lasting":
+                    if len(r.members) >= SLOTS:
+                        await err(ws, E_ROOM, "room full")
+                        continue
+                    room, me = r, r.add(ws, now)
+                    r.refresh(now)
                     continue
                 if len(r.members) >= r.slots or r.running:
                     r.spectators.append(ws)
@@ -273,6 +1404,15 @@ async def session(ws: Conn):
                     await err(ws, E_PARAM, "msg too long")
                     continue
                 room.touch()
+                if to == RELAY_ADDR:                               # to the relay: HELLO makes the room lasting
+                    try:
+                        b = bytes.fromhex(data)
+                    except ValueError:
+                        b = b""
+                    got = to_lasting(room, me, ws, b, time.monotonic()) if b else None
+                    if got:
+                        room, me = got
+                    continue
                 out = {"op": "msg", "from": me.slot if me else -1, "data": data}
                 if to < 0:
                     await room.broadcast(out, exclude=ws)
@@ -290,7 +1430,16 @@ async def session(ws: Conn):
     except (WebSocketDisconnect, ConnectionError, asyncio.IncompleteReadError):
         pass
     finally:
-        if room:
+        if room is not None and room.kind != "classic":
+            try:
+                room.remove(me, time.monotonic())
+            except Exception:
+                traceback.print_exc()
+            if ws.queue is None:
+                ws.closed = True
+            else:
+                ws.post(None)                    # the queued messages still go, then it closes
+        elif room:
             if me is not None and room.members.get(me.slot) is me:
                 if TRACE: print(f"[{time.strftime('%H:%M:%S')}] slot={me.slot} session ended -> dropped", flush=True)
                 del room.members[me.slot]

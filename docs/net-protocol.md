@@ -124,7 +124,7 @@ variant; the names are changed there. The MZ-800 needs
 none, because the MZPico firmware makes the connection and names itself.
 
 Rooms die 10 minutes after their last message (a host may wait a while). Codes are 4 letters from a
-26-letter alphabet without I/O. A room is bound to (game, build).
+24-letter alphabet without I/O. A room is bound to (game, build).
 
 **Binary input lines** (`&bin=1` in the URL; both relays since
 2026-10-19): the per-frame input lines go as binary WebSocket messages,
@@ -189,6 +189,250 @@ figure (`docs/port-atari-xl.md`) plus about 1 ms of network code:
 | game work | 38.2 | 41.6 | 38.2 | 41.6 |
 | whole frame, estimated | about 76 | about 126 | about 63 | about 70 |
 
+## Lasting rooms
+
+A room that plays several matches in a row: the relay drives the lobby
+(it sends the lines, the machine draws them and sends its keys back),
+starts each match with a countdown, deals the slots anew for each match,
+and marks a machine lost in a match **gone** so that the others play on.
+The design and its reasons: `docs/rooms-design.md`. The reference relay
+implements it (`relay/relay.py`, tested by `relay/test_rooms.py`); the
+production relay follows. Nothing changes on the devices: everything goes
+over the commands above, the `room`/`msg`/`input` ops and the existing
+card firmware.
+
+### Room kinds
+
+A room is **classic** until its creator sends HELLO (below) to the relay:
+everything above applies to it unchanged, and clients that never send
+HELLO (BomberNet 0.2.0 to 0.3.1) only ever see classic rooms. HELLO from
+the creator, alone in the room it just created, makes the room
+**lasting**. A HELLO from a joiner of a classic room is ignored (a new
+client in an old room gets no lines and shows RELAY TOO OLD). An old client
+meets a lasting room only by its code, and its build differs: error 6.
+
+### Address 127: messages to and from the relay
+
+`msg` with `to` 127 goes to the relay, which consumes it; an old relay finds
+no member in slot 127 and drops it. The relay's messages come as `msg`
+with `from` 127. NETMSG and NETRECV carry them as any other message
+(`to`/`from` = 127). Data is hex, byte 0 the kind.
+
+Up (machine to relay):
+
+| kind | bytes | when |
+|---|---|---|
+| 0x80 IDLE | `80` | the heartbeat, every 64 lobby frames (about 4 s) if nothing else went up; always the exact line `{"op":"msg","to":127,"data":"80"}`. Answer: `{"op":"pong"}` |
+| 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4]` | once, after `room`. `code`: the host's chosen code (ASCII), zeros for a random one; joiners send zeros |
+| 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys`: bits 0x01 UP, 0x02 DOWN, 0x04 RIGHT, 0x08 LEFT, 0x10 SPACE/fire, 0x80 BREAK (only while FLAGS bit 0 is set). The count is the relay messages received since the join, mod 256 |
+| 0x83 END | `83, frame lo, frame hi, hash lo, hash hi, then the game's bytes` | once, when the match is over on this machine. BomberNet: `mode, stage, 4 x (wins, score lo, score hi)`, 19 bytes in all |
+| 0x84 FORFEIT | `84` | BREAK in a match: this machine's players drop out |
+
+Down (relay to machine):
+
+| kind | bytes | meaning |
+|---|---|---|
+| 0x00 NOP | `00` | nothing to draw; counted and acknowledged (the relay samples the round trip with it) |
+| 0x01 LINE | `01, row (bits 0-2) + 0x80 for highlight, up to 30 characters` | replaces lobby row 0..7; a shorter text leaves the rest of the row blank. Characters: `A`-`Z`, `0`-`9`, space and `-` |
+| 0x02 SETUP | `02, mode, total players 1..4, table[4], delay 1..8` | the next match, right before `start`. `table`: one byte per player, `slot * 4 + local index`, 0xFF for none |
+| 0x03 GO | `03, code[4]` | leave this room and join that code the normal way (the list room) |
+| 0x04 FLAGS | `04, flags` | bit 0: BREAK goes to the relay as the KEYS bit 0x80 instead of leaving the room (the start countdown) |
+
+LINEs and FLAGS go only to members in the lobby, never to a machine in a
+match (it does not read them then). Nothing goes to a list viewer after GO.
+
+**The window.** The card queues at most 4 messages and drops the rest, so
+the relay keeps at most 4 of its messages unacknowledged per member: it
+sends while `sent - acked < 4`, KEYS' received count acknowledges, and a
+count above what was sent is ignored. Counts start at 0 on every join; a
+game drains its message queue after every leave, so lines from the previous
+room are never counted. A lasting room refuses member-to-member `msg`s with
+error 10. The first screen (8 rows) takes two windows. The relay sends 4
+NOPs, one at a time, after a member's HELLO, and samples the round trip
+from every NOP or LINE to the KEYS that acknowledges it.
+
+**Keys.** The relay acts on key edges only, and while 0x80 is set it ignores
+SPACE (on the Spectrum BREAK is CAPS SHIFT + SPACE), so a BREAK held across a
+cancel never restarts the countdown. In the lobby the host's SPACE starts
+(2 or more players), LEFT and RIGHT change the mode, UP and DOWN switch
+LISTED. BREAK at any other time than the countdown is the machine's own: it
+leaves the room. Any key clears AWAY.
+
+### Ops in a lasting room
+
+| op | in a lasting room |
+|---|---|
+| `create` | as above (new clients send `slots` 4, `bytes` 4, empty `settings`); the room is classic until HELLO |
+| `join` | a fifth present member gets error 7. Joining while a match runs is allowed: the member waits in the lobby |
+| `room` | also sent by the relay **outside create and join**, to put a device back into IN_ROOM: to every player at the end of a match, to a forfeiter at once, and before a start to a member whose slot changes. Always every field: `{"op":"room","code":C,"slot":s,"slots":4,"bytes":4,"settings":""}`. A device takes it as state IN_ROOM, start and frames cleared, the new slot, the messages kept |
+| `ready` | ignored |
+| `members` | `{"op":"members","count":n,"ready":0}` on joins and leaves and at the end of a match |
+| `start` | at the end of the countdown, to the match's roster only: a new `seed`, `frame` 0, `mask` = the roster's slots |
+| `input` | relayed only to the roster members still in the match; the relay also writes the gone marker |
+| `dropped` | only to a member the relay removes (its own slot: silent, lost, a missing END), and `slot: -1` to everyone when the room closes (idle) |
+| `desync` | as today, to the players; then the room goes back to the lobby |
+| `pong` | the answer to IDLE: `{"op":"pong"}` |
+
+Members are keyed by connection, not by slot: two members can hold the same
+slot number (one sitting out with its lobby slot, one dealt that slot for
+the match). A joiner takes the lowest slot no present member holds.
+
+### The lobby, the countdown and sitting out
+
+The **host** is the present member that joined first; when it leaves, the
+next in join order is host. The host may start once the lobby holds 2 or
+more players (the members' local players; AWAY members' do not count),
+two on one machine included. Then:
+
+1. **Countdown.** FLAGS (bit 0) goes to every member present, who are the
+   **eligible** ones. The count starts once all of them have acknowledged
+   FLAGS, or after 2 s at most, and lasts `RELAY_COUNTDOWN_S` (4 s), the
+   lines counting down (`MATCH STARTS IN 4`, `PRESS BREAK TO SIT OUT`; the
+   host reads `BREAK CANCELS`). Members joining during it get no FLAGS and
+   play from the next match.
+2. **Sitting out.** An eligible member's BREAK marks it sitting out this
+   match; a second BREAK undoes it.
+3. **Cancelling.** The host's BREAK, the host leaving, or fewer than 2
+   players at the end among the eligible members neither sitting out nor
+   AWAY (`NOT ENOUGH PLAYERS`). FLAGS goes off.
+4. **The start.** FLAGS goes off. The host gets slot 0 and the other players
+   1 and up in join order (a `room` to each whose slot changes); their
+   players are seated in slot order, each member's local players in turn,
+   up to 4 (a member left without a seat watches). The **roster** (member,
+   slot) is fixed; SETUP goes to each roster member (waiting for room in
+   its window, 2 s at most: a member whose window stays full is lost at
+   frame 0), then `start`.
+
+The match delay in SETUP: with `r1` and `r2` the two largest per-member
+round trips of the roster (each the largest of the member's last 4
+samples), `ceil((r1 + r2) / 2 / 60 ms)`, clamped to 1..8; a one-machine
+match `ceil(r1 / 60 ms)`; 3 before any sample.
+
+**AWAY** (BomberNet). A seated roster member whose player bytes (bytes 0-2
+of its slot) were all zero through a whole match that ended with agreeing
+ENDs is **AWAY** in the lobby: its row says AWAY, it sits the next match out
+by itself, and its players do not count for a start. Any KEYS with a key
+set clears it, the countdown included. Forfeiters, gone members and
+seatless watchers are never AWAY.
+
+### The gone marker
+
+A roster member is **lost** when its socket closes, when it sends FORFEIT
+(the relay answers with `room` at once and sends it no more input lines),
+or by the stall rule below (the relay sends it `dropped` with its slot and
+closes the socket). From then on the relay ignores its `input`, `hash` and
+END, but not its KEYS and IDLE, and writes its slot's **marker** from frame
+F = 1 + the highest frame forwarded for it (that highest starts at -1, so a
+member that sent nothing gets F = 0): at once for every frame up to the
+highest any other roster member has sent, then for each new frame as soon as
+any other member sends input for it. Each frame of each slot is written
+once, so every machine assembles the same vector. The markers continue
+through ENDING, until the room is back in the lobby.
+
+The marker is the slot's `bytes` bytes, all 0xFF; a game must never send
+that value itself (BomberNet's player bytes are at most 0x1F, its last byte
+`0x80 | ...` with bit 3 clear, or a delay 1..8):
+
+| wire | marker |
+|---|---|
+| JSON | `{"op":"input","frame":F,"slot":s,"data":"ffffffff"}`, in the usual field order |
+| binary (`&bin=1`) | `[s, F lo, F hi, ff, ff, ff, ff]` |
+| card | NETPOLL returns `ff ff ff ff` in slot s's bytes |
+
+**The stall rule.** Among the **active** roster members (not gone, no END
+yet), one is lost when (a) its highest frame sent is the lowest, and
+strictly below the highest, and (b) every active member ahead of it has
+sent nothing for `RELAY_GONE_S` (5 s). It is evaluated on one snapshot per
+check: every member at the lowest frame that meets both is marked in that
+check, and nothing more. After each gone decision, and at `start`, every
+roster member's last-seen time is reset. So two healthy machines a frame
+apart are never marked (only the lowest is a candidate, and only while
+everyone ahead of it is stalled), a stretch without input on every machine
+(a co-op stage clear) marks nobody as long as the skew between the machines
+stays under the limit, and a stall of everyone marks nobody. The relay
+decides within 5 to 6 s (the reference relay checks once a second); the
+machines give up after their own 10 s.
+
+### The end of a match
+
+- **ENDING** begins at the first END. Inputs and markers keep flowing. The
+  relay waits `RELAY_END_S` (10 s) at most for END from every roster member
+  that is not gone; a straggler is lost and closed.
+- The ENDs' frame and hash must agree; then the scores are added (BomberNet:
+  a deathmatch win for the player with 3 rounds, or for the only seated
+  player left; co-op, the best score per local player), otherwise
+  `RESULTS DIFFER - NO SCORE`.
+- Back to the lobby: `room` to each player, `members`, then the lines.
+- **Without a score**, also back to the lobby: a `desync` (`DESYNC - MATCH
+  VOID`), no seated roster member left that is not gone, and no input from
+  anyone for `RELAY_STALL_S` (60 s).
+- A lobby member silent (no message, no IDLE) for `RELAY_SILENT_S` (30 s)
+  is removed with `dropped`. A lobby with no join, leave, key or match for
+  `RELAY_IDLE_S` (10 minutes) warns a minute before (`ROOM CLOSES IN 1 MIN`)
+  and then closes: `dropped` -1 to everyone. A room whose last member leaves
+  is deleted.
+
+### The list room and reserved codes
+
+Real room codes use only `ABCDEFGHJKLMNPQRSTUVWXYZ`. A code with I or O is
+reserved for the relay: **LIST** is the list room, any other gets error 7
+(not counted as a failed join).
+
+A join to LIST (any build) answers `{"op":"room","code":"LIST","slot":0,
+"slots":4,"bytes":4,"settings":""}`; the client sends HELLO and runs its
+lobby loop. Each viewer gets its own view: row 0 `OPEN ROOMS` and `PAGE n
+OF m`, rows 1-6 the rooms, 6 to a page, the selected one highlighted, row 7
+`SPACE JOIN  BREAK LEAVE` (`NO OPEN ROOMS - HOST ONE` when there are
+none). A room's row: its code (the alias if one was chosen), DM or CO, the
+players, WAIT or PLAY, and the machines (MZ800, ZX48, ZX128, NEXT, CPC,
+ATARI, C64, AMIGA, ST, PC, WEB), cut at 30 columns:
+
+```
+ANNA  DM  2P  WAIT  MZ800 ZX48
+```
+
+Listed: lasting rooms with LISTED on, of the viewer's game and build, with
+fewer than 4 machines and fewer than 4 players. UP and DOWN move (past a
+page's end to the next page), LEFT and RIGHT turn pages, SPACE sends GO
+with the room's real code, after which the viewer gets nothing more. The
+list is read at HELLO and every `RELAY_LIST_S` (10 s), and only changed rows
+are sent. A room that filled up meanwhile refuses the join with error 7.
+
+### Chosen codes and private rooms
+
+HELLO's code from the creator is granted as the room's **alias** when it is
+within the alphabet, no live room has that code (classic rooms included)
+and no live alias of the same game holds it; otherwise the room keeps its
+random code and the host's row 0 reads `ANNA TAKEN - ROOM KQZT`. A join
+looks the code up as a room first, then as an alias; the `room` reply
+carries the real code. A random code is never a live alias. The alias goes
+with its room. A room with LISTED off is in no list: with a chosen code it is
+a private room.
+
+**Failed joins.** A join to a code that is neither a live room nor a live
+alias counts against the address (IPv4, or the IPv6 /64). Past
+`RELAY_JOIN_FAILS` (30) in `RELAY_JOIN_WINDOW_S` (10 minutes), further
+unknown codes from that address get error 7 (`too many unknown codes`)
+until the window has moved on; a correct code or a live alias still joins.
+
+### Relay settings
+
+Environment variables for `relay.py` (Worker `vars` for `net.js`):
+
+| setting | default | what |
+|---|---|---|
+| `RELAY_GONE_S` | 5 | the stall that makes the lowest member gone |
+| `RELAY_END_S` | 10 | ENDING's wait |
+| `RELAY_STALL_S` | 60 | RUNNING without input, back to the lobby |
+| `RELAY_SILENT_S` | 30 | a silent lobby member or list viewer, removed |
+| `RELAY_IDLE_S` | 600 | idle close; the warning comes 60 s before (half the time when shorter) |
+| `RELAY_COUNTDOWN_S` | 4 | the start countdown |
+| `RELAY_LIST_S` | 10 | the list room's refresh |
+| `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
+| `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
+| `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
+| `RELAY_TRUST_PROXY` | off | `relay.py` only: `1` takes the address from `X-Forwarded-For` (behind a proxy; the tests) |
+
 ## Frame budget
 
 Parameter blobs have fixed sizes so the device can use a plain byte-count
@@ -214,7 +458,8 @@ each (one NETSEND per local slot; the relay keys inputs by socket + slot).
 
 - Z80 client: BomberNet `c/common/netdev_card.c` over `c/platform/mz/uc_mz.c`; the interface the game sees is `c/core/netdev.h`.
 - Reference relay: BomberNet `relay/relay.py` (WebSocket `/net` on 8765 and
-  JSON lines on TCP 8766 for the native emulator); production: Durable Object.
+  JSON lines on TCP 8766 for the native emulator), classic and lasting rooms
+  (`relay/test_relay.py`, `relay/test_rooms.py`); production: Durable Object.
 - Device: mz800emu `wasm` branch, `hw-generic/unicard/unimgr_net.c`
   (`[UNICARD] mzpico_mode = 1`, `net_relay = host:port`); Emscripten exports
   `mz_wasm_net_push(line)`, `mz_wasm_net_pop()`, `mz_wasm_net_link(1|0)` for
