@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Two different machines in one network match: a Sharp MZ-800, a ZX
-Spectrum, an Amstrad CPC and a Commodore 64, any two of them.
+"""Different machines in one lasting room (docs/rooms-design.md): a Sharp
+MZ-800, a ZX Spectrum, an Amstrad CPC, a Commodore 64, an Amiga, an Atari ST,
+a PC, the browser, any two to four of them.
 
 The MZ runs in mz800emu with its MZPico card emulated (JSON-lines TCP to the
 relay), the Spectrum in tools/zxemu.py with a Spectranet and the CPC in
@@ -10,20 +11,39 @@ by side, one TV frame each in turn, and compares their state hashes. The
 C64 runs in VICE with a WiC64 (tools/vice.py), in real time on its own: its
 TV frame is 20 ms of waiting, and it stands still while it is read.
 
-  tools/crossplay.py [steps] [host] [joiner]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web; default mz zx
+  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web; default mz zx
                                                (esp: build/zx128, an eLeMeNt with its ESP-01;
                                                 next: the same build on a ZX Spectrum Next)
                                                (the second argument alone: mz or zx hosts the other)
-  PLAYERS=3 LOCAL_HOST=2 LOCAL_JOIN=1   seats: players in total, local players per machine
+  The host opens the room (its code entry left blank: a random code), the
+  joiners type the code (or take the room from the list), the host starts,
+  and the machines' state hashes are compared over steps frames.
+  LOCAL_HOST=2 LOCAL_JOIN=1             local players per machine (the relay seats them)
+  MATCHES=3                             matches in a row, each played to its end (every player but one bombs
+                                        itself, the one left pushes into its corner's wall), the hashes compared
+                                        in each (one player per machine)
+  LEAVE=1                               (with MATCHES) after the first match the last joiner leaves the room
+                                        (BREAK in the lobby) and joins it again for the next
+  LIST=mz                               that joiner (mz, zx or cpc) takes the room from the list of open rooms
+                                        (its code entry left blank) instead of typing the code
+  RELAY_PORT=18810 RELAY_TCP_PORT=18811 the relay's ports, if not 8765 and 8766
   MODE=0                                co-op (default 1, deathmatch)
   GAP=100                               the C64 stops polling the network for 5 s at game frame 100
   C64_NET=uci                           the C64 on an Ultimate's network (else a WiC64)
 Needs the local relay (relay/relay.py) on 8765 (WebSocket) and 8766 (TCP),
-and the MZ build (build/c) and the Spectrum build (build/zx).
+and the machines' builds (build/c, build/zx, build/cpc, ...).
 """
 import base64, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+WS_PORT = int(os.environ.get('RELAY_PORT', 8765))            # the relay's WebSocket port
+TCP_PORT = os.environ.get('RELAY_TCP_PORT', '8766')           # its TCP port (the MZ-800's emulated card)
+if TCP_PORT != '8766' and 'MZ800EMU_CFG' not in os.environ:   # the MZ's relay: a config of its own
+    _cfg = os.path.join(HERE, '..', 'build', f'emucfg_net_{TCP_PORT}')
+    os.makedirs(_cfg, exist_ok=True)
+    open(os.path.join(_cfg, 'mz800emu.ini'), 'w').write(open(os.path.join(HERE, 'ci', 'emucfg_net', 'mz800emu.ini')).read()
+                                                        .replace('127.0.0.1:8766', f'127.0.0.1:{TCP_PORT}'))
+    os.environ['MZ800EMU_CFG'] = _cfg
 os.environ.setdefault('MZ800EMU_CFG', os.path.join(HERE, '..', 'build', 'emucfg_net'))
 from emu import Emu, sym_from_map
 from zxemu import ZX
@@ -33,18 +53,19 @@ import set_relay
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 80
 HOST = sys.argv[2] if len(sys.argv) > 2 else 'mz'
-JOIN = sys.argv[3] if len(sys.argv) > 3 else ('zx' if HOST == 'mz' else 'mz')
+JOINS = sys.argv[3:] or ['zx' if HOST == 'mz' else 'mz']
+JOIN = JOINS[0]
 HP = 16
 TAP = 24         # TV frames a key is held or released: the Spectrum's title runs at 6 TV frames a frame
 NAMES = ('_flush_screen', '_title_mode', '_state_hash', '_frame_no', '_menu_net', '_menu_mode', '_menu_players',
          '_menu_local', '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_delay', '_net_table',
-         '_map_layer', '_players')
+         '_map_layer', '_players', '_lobby_lines', '_lobby_hl')
 
 
 class MZ:
     """mz800emu, driven one TV frame at a time."""
     kind = 'MZ'
-    keys = {'fire': 'SPACE', 'walk': 'LEFT'}
+    keys = {'fire': 'SPACE', 'walk': 'LEFT', 'up': 'UP', 'down': 'DOWN', 'left': 'LEFT', 'right': 'RIGHT', 'break': 'BREAK'}
 
     def __init__(self):
         self.S = {n: sym_from_map('build/c/bomber.map', n) for n in NAMES}
@@ -59,21 +80,23 @@ class MZ:
     def press(self, k): self.e.press(self.keys.get(k, k))
     def release(self, k): self.e.release(self.keys.get(k, k))
     def close(self): self.e.close()
+    def flush_frame(self): return self.r8('_title_mode') == 0
 
 
 class Spectrum:
     """tools/zxemu.py with a Spectranet, driven one TV frame at a time."""
     kind = 'ZX'
-    keys = {'fire': 'SPACE', 'walk': 'P'}
+    keys = {'fire': ('SPACE',), 'walk': ('P',), 'up': ('Q',), 'down': ('A',), 'left': ('O',), 'right': ('P',),
+            'break': ('CAPS SHIFT', 'SPACE')}
 
     build = 'build/zx'
 
     def __init__(self):
         self.S = {n: sym_from_map(self.build + '/bomber.map', n) for n in NAMES}
         if self.kind in ('ESP', 'NEXT'):
-            self.z = ZX(esp01='next' if self.kind == 'NEXT' else True, bank6=self.build + '/bank6', relay=('127.0.0.1', 8765))
+            self.z = ZX(esp01='next' if self.kind == 'NEXT' else True, bank6=self.build + '/bank6', relay=('127.0.0.1', WS_PORT))
         else:
-            self.z = ZX(spectranet=True, relay=('127.0.0.1', 8765))
+            self.z = ZX(spectranet=True, relay=('127.0.0.1', WS_PORT))
         self.z.load(self.build + '/bomber')
         self.z.set_breakpoint(self.S['_flush_screen'])
         self.flushes = []                                # (frame_no, state_hash) at each flush
@@ -86,10 +109,10 @@ class Spectrum:
     def tv_frame(self):
         start = self.z.frame_count
         while self.z.frame_count == start:
-            if self.z.step() == self.S['_flush_screen']:
+            if self.z.step() == self.S['_flush_screen'] and self.r8('_title_mode') == 0:
                 self.flushes.append((self.r16('_frame_no'), self.r16('_state_hash')))
-    def press(self, k): self.z.press(self.keys.get(k, k))
-    def release(self, k): self.z.release(self.keys.get(k, k))
+    def press(self, k): self.z.press(*self.keys.get(k, (k,)))
+    def release(self, k): self.z.release(*self.keys.get(k, (k,)))
     def close(self): pass
 
 
@@ -107,11 +130,11 @@ class Next(Element):
 class Amstrad:
     """tools/cpcemu.py with an M4 board, driven one TV frame at a time."""
     kind = 'CPC'
-    keys = {'fire': 'SPACE', 'walk': 'RIGHT'}
+    keys = {'fire': 'SPACE', 'walk': 'RIGHT', 'up': 'UP', 'down': 'DOWN', 'left': 'LEFT', 'right': 'RIGHT', 'break': 'ESC'}
 
     def __init__(self):
         self.S = {n: sym_from_map('build/cpc/bomber.map', n) for n in NAMES}
-        self.c = CPC(m4=True, relay=('127.0.0.1', 8765)); self.c.load('build/cpc/bomber.cpc')
+        self.c = CPC(m4=True, relay=('127.0.0.1', WS_PORT)); self.c.load('build/cpc/bomber.cpc')
         self.c.set_breakpoint(self.S['_flush_screen'])
         self.flushes = []
 
@@ -122,7 +145,7 @@ class Amstrad:
     def tv_frame(self):
         start = self.c.frame_count
         while self.c.frame_count == start:
-            if self.c.step() == self.S['_flush_screen']:
+            if self.c.step() == self.S['_flush_screen'] and self.r8('_title_mode') == 0:
                 self.flushes.append((self.r16('_frame_no'), self.r16('_state_hash')))
     def press(self, k): self.c.press(self.keys.get(k, k))
     def release(self, k): self.c.release(self.keys.get(k, k))
@@ -133,14 +156,14 @@ class Commodore:
     """VICE with a WiC64 (tools/vice.py), running in real time; a copy of
     build/c64/bomber.prg pointed at the local relay (tools/set_relay.py)."""
     kind = 'C64'
-    keys = {'fire': 'SPACE', 'walk': 'CRSR_RIGHT'}
+    keys = {'fire': 'SPACE', 'walk': 'CRSR_RIGHT', 'right': 'CRSR_RIGHT', 'down': 'CRSR_DOWN', 'break': 'RUNSTOP'}
 
     def __init__(self):
         build = os.environ.get('C64_BUILD', 'build/c64')
         out = build + '/net'; os.makedirs(out, exist_ok=True)
         for ext in ('', '.elf'):
             open(f'{out}/bomber.prg{ext}', 'wb').write(open(f'{build}/bomber.prg{ext}', 'rb').read())
-        set_relay.main([f'{out}/bomber.prg', '127.0.0.1:8765'])
+        set_relay.main([f'{out}/bomber.prg', f'127.0.0.1:{WS_PORT}'])
         uci = os.environ.get('C64_NET') == 'uci'                    # the Ultimate's network, else a WiC64
         self.v = Vice(f'{out}/bomber.prg', wic64=not uci, uci=uci, log=f'{out}/vice.log')
         self.v.run()
@@ -194,7 +217,7 @@ class Amiga:
     relay (tools/set_relay.py), its keys by xdotool, its state read from the
     log it writes (DH0:net.log) instead of its memory."""
     kind = 'AMIGA'
-    keys = {'fire': 'space', 'walk': 'Right'}
+    keys = {'fire': 'space', 'walk': 'Right', 'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'break': 'Escape'}
 
     def __init__(self):
         import shutil
@@ -205,7 +228,7 @@ class Amiga:
         env['CFLAGS_AMIGA'] = os.environ.get('CFLAGS_AMIGA', '')
         r = subprocess.run([sys.executable, 'tools/build_amiga.py', '--net', role, '--out', out], capture_output=True, text=True, env=env)
         if r.returncode: sys.exit('Amiga build failed: ' + r.stderr[-2000:])
-        set_relay.main([f'{out}/bomber', '127.0.0.1:8765'])
+        set_relay.main([f'{out}/bomber', f'127.0.0.1:{WS_PORT}'])
         self.dh0 = f'{out}/dh0'
         for d in ('C', 'S'): os.makedirs(f'{self.dh0}/{d}', exist_ok=True)
         shutil.copy(f'{out}/bomber', f'{self.dh0}/C/bomber')
@@ -292,7 +315,7 @@ class AtariST:
     writes (C:\\NET.LOG, written out every 32 frames: the state read may be
     a second or two old, which only makes the harness wait)."""
     kind = 'ST'
-    keys = {'fire': 0x39, 'walk': 0x4d}
+    keys = {'fire': 0x39, 'walk': 0x4d, 'up': 0x48, 'down': 0x50, 'left': 0x4b, 'right': 0x4d, 'break': 0x01}
 
     def __init__(self):
         import st_match
@@ -349,7 +372,8 @@ class IBMPC:
     (PC_DISPLAY, default AMIGA_DISPLAY), its state read from the log it writes
     (C:\\NET.LOG, every 32 frames)."""
     kind = 'PC'
-    keys = {'fire': 'space', 'walk': 'Right'}
+    keys = {'fire': 'space', 'walk': 'Right', 'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'break': 'Escape'}
+    no_fire = True                                   # its test build drops no bomb in a game (the start's SPACE taps)
 
     def __init__(self):
         import pc_match
@@ -405,7 +429,7 @@ class WebPage:
     and its state read through the page's hooks (web_poke, web_state), its hashes and maps every 16th frame
     from the page (?trace=1), its keys as the browser's."""
     kind = 'WEB'
-    keys = {'fire': 'Space', 'walk': 'Right'}
+    keys = {'fire': 'Space', 'walk': 'Right', 'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'break': 'Escape'}
     POKE = {'_menu_mode': 0, '_menu_players': 1, '_menu_net': 2, '_menu_local': 3}
 
     def __init__(self):
@@ -414,7 +438,7 @@ class WebPage:
         r = subprocess.run([sys.executable, os.path.join(HERE, 'build_web.py')], capture_output=True, text=True)
         if r.returncode: sys.exit('web build failed: ' + r.stdout[-1500:] + r.stderr[-1500:])
         port = webpage.serve(os.path.join(HERE, '..', 'build', 'web'))
-        self.t = webpage.Tab(f'http://127.0.0.1:{port}/bombernet.html?trace=1&relay=ws://127.0.0.1:8765'
+        self.t = webpage.Tab(f'http://127.0.0.1:{port}/bombernet.html?trace=1&relay=ws://127.0.0.1:{WS_PORT}'
                              + (f"&runahead={os.environ['RUNAHEAD']}" if os.environ.get('RUNAHEAD') else ''))   # RUNAHEAD=0: plain lockstep
         for _ in range(100):
             try:
@@ -475,103 +499,228 @@ def until(cond, limit, *ms):
 
 t0 = time.time()
 MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage}
-host, join = MACHINES[HOST](), MACHINES[JOIN]()
-both = (host, join)
-run(90, *both)                                                    # both titles up and settled
-PLAYERS, LOCAL_H, LOCAL_J = int(os.environ.get('PLAYERS', 2)), int(os.environ.get('LOCAL_HOST', 1)), int(os.environ.get('LOCAL_JOIN', 1))
-host.wr('_menu_mode', [int(os.environ.get('MODE', 1))]); host.wr('_menu_players', [PLAYERS]); host.wr('_menu_net', [1]); host.wr('_menu_local', [LOCAL_H])
-join.wr('_menu_net', [2]); join.wr('_menu_local', [LOCAL_J])
-run(3, *both)
-before = host.rd('_net_code', 4)
-host.press('fire'); run(TAP, *both); host.release('fire')             # host: create the room
-if not until(lambda: host.rd('_net_code', 4) != before, 1500, *both): sys.exit('no room code')
-code = host.rd('_net_code', 4)
-print(f'{host.kind} hosts room {code.decode()}, {join.kind} joins', flush=True)
-join.wr('_net_code', code)
-join.press('fire'); run(TAP, *both); join.release('fire'); run(TAP, *both)   # code screen
-join.press('fire'); run(TAP, *both); join.release('fire')                    # join
-joined = (lambda: join.r8('_s_state') >= 2) if join.kind == 'C64' else (lambda: join.r8('_net_slot') == 1)   # C64: LTO keeps no net_slot
-if not until(joined, 1500, *both):
-    if hasattr(join, 'z'): join.z.screenshot('build/cross_join.png')
-    sys.exit(f'join failed: title_mode {join.r8("_title_mode")} menu_net {join.r8("_menu_net")} code {join.rd("_net_code", 4)}')
-run(120, *both)                                                       # lobby: delay measured, seat table
-started = lambda: host.r8('_title_mode') == 0 and join.r8('_title_mode') == 0
-for _ in range(12):                                                   # ready, the joiner first, the host last:
-    join.press('fire'); run(TAP, *both); join.release('fire')         # tapped again until both are in the game (a
-    host.press('fire'); run(TAP, *both); host.release('fire')         # host's tap counts only once it saw the joiner ready)
-    if until(started, 120, *both): break
-if not started():
-    sys.exit(f'did not start: title_mode {host.kind} {host.r8("_title_mode")} {join.kind} {join.r8("_title_mode")}')
-print(f'in game: net_active {host.kind} {host.r8("_net_active")} {join.kind} {join.r8("_net_active")}, delay {host.kind} {host.r8("_net_delay")} '
-      f'{join.kind} {join.r8("_net_delay")}, seats {host.kind} {host.rd("_net_table", 4).hex()} {join.kind} {join.rd("_net_table", 4).hex()}', flush=True)
-for m in both:
-    if m.kind == 'C64': m.reset_net()
-if not os.environ.get('NOWALK'): host.press('walk'); join.press('walk')   # inputs cross between the machines
-H, J = (host.kind, join.kind) if host.kind != join.kind else (host.kind + ' host', join.kind + ' join')
-KEY = {id(host): H, id(join): J}                # the two machines' results apart, also when both are of one kind
-seen = {H: {}, J: {}}
-maps = {H: {}, J: {}}          # frame -> the map: compared at a frame both have (the logs give them every 16th)
-start = [m.r16('_frame_no') for m in both]
+host = MACHINES[HOST]()
+joins = [MACHINES[j]() for j in JOINS]
+everyone = (host, *joins)
+NAME = {}                                         # each machine's name in the results, apart also when two are of one kind
+for m in everyone:
+    n = m.kind if sum(x.kind == m.kind for x in everyone) == 1 else f'{m.kind} {"host" if m is host else "join" + (str(joins.index(m) + 1) if len(joins) > 1 else "")}'
+    NAME[id(m)] = n
+nm = lambda m: NAME[id(m)]
+run(90, *everyone)                                                # the titles up and settled
+LOCAL_H, LOCAL_J = int(os.environ.get('LOCAL_HOST', 1)), int(os.environ.get('LOCAL_JOIN', 1))
+MATCHES = int(os.environ.get('MATCHES', 1))
+LEAVE = os.environ.get('LEAVE') == '1'
+LIST = os.environ.get('LIST', '')
+READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC')                     # the lobby's lines read from memory
+
+
+def code_of(m): return bytes(m.rd('_net_code', 4) or b'    ')
+def entry_open(m): return code_of(m) == b'----' and shows(m, 'ROOM CODE')
+def has_code(m): c = code_of(m); return len(c) == 4 and all(65 <= x <= 90 for x in c)
+
+
+def lines(m):
+    if m.kind not in READABLE: return None
+    d = bytes(m.rd('_lobby_lines', 8 * 31))
+    return [d[i * 31:(i + 1) * 31].split(b'\0')[0].decode('latin-1') for i in range(8)]
+
+
+def shows(m, text):                               # True when the lines say it, or cannot be read
+    r = lines(m)
+    return r is None or any(text in x for x in r)
+
+
+def tap(m, key):
+    m.press(key); run(TAP, *everyone); m.release(key); run(TAP, *everyone)
+
+
+def joined(m, slot):
+    if m.kind == 'C64': return m.r8('_s_state') >= 2 and has_code(m)            # (LTO keeps no net_slot)
+    return m.r8('_net_slot') == slot and has_code(m) and (lines(m) is None or shows(m, 'BREAK LEAVE'))
+
+
+def open_room():
+    host.wr('_menu_mode', [int(os.environ.get('MODE', 1))]); host.wr('_menu_net', [1]); host.wr('_menu_local', [LOCAL_H])
+    run(3, *everyone)
+    tap(host, 'fire')                                                   # the code entry, blank
+    if not until(lambda: entry_open(host), 1500, *everyone): sys.exit(f'{nm(host)}: no code entry (code {code_of(host)})')
+    tap(host, 'fire')                                                   # blank: a random code
+    if not until(lambda: has_code(host) and shows(host, 'ROOM'), 1500, *everyone): sys.exit(f'{nm(host)}: no room')
+    return code_of(host)
+
+
+def join_room(m, slot, code, from_list=False):
+    m.wr('_menu_net', [2]); m.wr('_menu_local', [LOCAL_J])
+    run(3, *everyone)
+    tap(m, 'fire')                                                      # the code entry, blank
+    if not until(lambda: entry_open(m), 1500, *everyone): sys.exit(f'{nm(m)}: no code entry (code {code_of(m)})')
+    if not from_list:
+        m.wr('_net_code', code)                                         # (the PC, ST and Amiga read it from a file in the entry)
+        if not until(lambda: code_of(m) == code, 1500, *everyone): sys.exit(f'{nm(m)}: the code not taken ({code_of(m)})')
+    tap(m, 'fire')
+    if from_list:
+        if not until(lambda: shows(m, 'OPEN ROOMS') and shows(m, code.decode()), 1500, *everyone):
+            sys.exit(f'{nm(m)}: no list with {code.decode()}: {lines(m)}')
+        print(f'{nm(m)} lists: ' + ' | '.join(x.strip() for x in lines(m) if x.strip()), flush=True)
+        for _ in range(6):                                              # the highlight on the room
+            hl = m.r8('_lobby_hl'); r = lines(m)
+            if any(hl >> i & 1 and code.decode() in r[i] for i in range(8)): break
+            tap(m, 'down')
+        tap(m, 'fire')
+    if not until(lambda: joined(m, slot), 1500, *everyone):
+        if hasattr(m, 'z'): m.z.screenshot('build/cross_join.png')
+        sys.exit(f'{nm(m)}: join failed: title_mode {m.r8("_title_mode")} code {code_of(m)} slot {m.r8("_net_slot")} lines {lines(m)}')
+    print(f'{nm(m)} joins room {code.decode()}' + (' from the list' if from_list else '') + f' (slot {slot})', flush=True)
+
+
+def leave_room(m):
+    m.press('break'); run(TAP, *everyone); m.release('break'); run(TAP, *everyone)
+    if not until(lambda: m.r8('_title_mode') == 1 and (lines(host) is None or not any(x.startswith(f'{len(everyone)} ') for x in lines(host))),
+                 1500, *everyone):
+        sys.exit(f'{nm(m)} did not leave: {lines(host)}')
+    run(60, *everyone)
+    print(f'{nm(m)} left the room', flush=True)
+
+
+def start_match():
+    started = lambda: all(m.r8('_title_mode') == 0 for m in everyone)
+    until(lambda: shows(host, 'SPACE START'), 1500, *everyone)
+    for _ in range(12):                                                 # the host's fire (again until all are in: a
+        tap(host, 'fire')                                               # machine read from its log is seen late)
+        if until(started, 300, *everyone): break
+    if not started():
+        sys.exit('did not start: title_mode ' + ' '.join(f'{nm(m)} {m.r8("_title_mode")}' for m in everyone))
+    print('in game: ' + ', '.join(f'{nm(m)} active {m.r8("_net_active")} delay {m.r8("_net_delay")} seats {m.rd("_net_table", 4).hex()}'
+                                  for m in everyone), flush=True)
+    for m in everyone:
+        if m.kind == 'C64': m.reset_net()
+
+
+seen = {nm(m): {} for m in everyone}
+maps = {nm(m): {} for m in everyone}       # frame -> the map: compared at a frame both have (the logs give them every 16th)
+match = [0]
 
 
 def collect(m):
-    """The hash of each 16-frame bucket: from the flushes the machine recorded,
-    or (the MZ, read between TV frames) from its current frame."""
+    """The hash of each 16-frame bucket of the current match: from the flushes the machine
+    recorded, or (the MZ, read between TV frames) from its current frame."""
+    k = nm(m)
     if hasattr(m, 'flushes'):
         for f, h in m.flushes:
-            if f % HP: seen[KEY[id(m)]][(f // HP) * HP] = h
+            if f % HP: seen[k][(match[0], (f // HP) * HP)] = h
         m.flushes.clear()
-    else:
+    elif m.r8('_title_mode') == 0:
         f = m.r16('_frame_no')
-        if f % HP: seen[KEY[id(m)]][(f // HP) * HP] = m.r16('_state_hash')
-    if hasattr(m, 'maps'): maps[KEY[id(m)]].update(m.maps); m.maps.clear()
-    else:                                  # read from memory: the map at the frames the logs keep (f % 16 == 1)
+        if f % HP: seen[k][(match[0], (f // HP) * HP)] = m.r16('_state_hash')
+    if hasattr(m, 'maps'):
+        maps[k].update({(match[0], f): v for f, v in m.maps.items()}); m.maps.clear()
+    elif m.r8('_title_mode') == 0:         # read from memory: the map at the frames the logs keep (f % 16 == 1)
         f = m.r16('_frame_no')
-        if f % HP == 1 and f not in maps[KEY[id(m)]]:
+        if f % HP == 1 and (match[0], f) not in maps[k]:
             mp = m.rd('_map_layer', 1000)
-            if mp: maps[KEY[id(m)]][f] = bytes(mp)
+            if mp: maps[k][(match[0], f)] = bytes(mp)
 
 
 GAP = int(os.environ.get('GAP', 0))       # GAP=n: at game frame n the C64 stops polling for 5 s
-still, last = 0, None
-while min(m.r16('_frame_no') - s0 for m, s0 in zip(both, start)) < N:
-    run(1, *both)
-    now_frames = tuple(m.r16('_frame_no') for m in both)
-    still = still + 1 if now_frames == last else 0
-    last = now_frames
-    if still == 300:                      # no game frame for a while: a message waiting for fire (a round won): fire, as players would
-        print(f'no progress at frames {now_frames}: fire on both', flush=True)
-        for m in both: m.press('fire')
-        run(TAP, *both)
-        for m in both: m.release('fire')
-        still = 0
-    for m in both:
-        if GAP and m.kind == 'C64' and m.r16('_frame_no') >= GAP:
-            print(f'C64 at frame {m.r16("_frame_no")}: 5 s without polling', flush=True)
-            m.gap(5, *[o for o in both if o is not m]); GAP = 0
-    for m in both: collect(m)
-    if host.r8('_net_abort') or join.r8('_net_abort'): break
-common = sorted(set(seen[H]) & set(seen[J]) - {0})
-mism = [f for f in common if seen[H][f] != seen[J][f]]
-for f in common: print(f'frame {f}: {H} {seen[H][f]:04x} {J} {seen[J][f]:04x} {"MISMATCH" if f in mism else "ok"}')
-aborts = (host.r8('_net_abort'), join.r8('_net_abort'))
-print(f'done: frames {H} {host.r16("_frame_no")} {J} {join.r16("_frame_no")}, {len(common)} hashed frames compared, '
-      f'{len(mism)} mismatches; abort flags {H}/{J} {aborts}; {time.time() - t0:.0f} s')
-for m in both: collect(m)
-both_maps = sorted(set(maps[H]) & set(maps[J]))
-if both_maps:                              # the same frame on both
-    f = both_maps[-1]
-    print(f'fields identical: {maps[H][f] == maps[J][f]} (at frame {f}, {len(both_maps)} frames with both maps, '
-          f'{sum(maps[H][g] != maps[J][g] for g in both_maps)} differ)')
-else:
-    fh, fj = host.rd('_map_layer', 1000), join.rd('_map_layer', 1000)
-    print(f'fields identical: {fh == fj} (read at frames {H} {host.r16("_frame_no")}, {J} {join.r16("_frame_no")})')
-for m in both:
+WALL = ('left', 'right', 'up', 'down')    # per seat: into the wall of its deathmatch corner (no step)
+
+
+def play(end):
+    """N frames walking (inputs cross between the machines), or (end) the match to its end: every player
+    but one bombs itself where it stands (and its fire leaves a round's box), the one left (a PC if there is
+    one: its test build drops no bombs) pushes into its corner's wall now and then"""
+    global GAP
+    ms = everyone
+    if not end and not os.environ.get('NOWALK'):
+        for m in ms: m.press('walk')
+    winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
+    start = [m.r16('_frame_no') for m in ms]
+    still, last, n = 0, None, 0
+    while True:
+        if end:
+            if all(m.r8('_title_mode') == 1 for m in ms): break
+        elif min(m.r16('_frame_no') - s0 for m, s0 in zip(ms, start)) >= N: break
+        n += 1
+        if end:
+            for i, m in enumerate(ms):
+                k = WALL[i] if m is winner else 'fire'
+                if (n % 80 < 4) if m is winner else (n % 12 < 4): m.press(k)
+                else: m.release(k)
+        run(1, *ms)
+        now_frames = tuple(m.r16('_frame_no') for m in ms)
+        still = still + 1 if now_frames == last else 0
+        last = now_frames
+        if still == 300 and not end:      # no game frame for a while: a message waiting for fire (a round won): fire, as players would
+            print(f'no progress at frames {now_frames}: fire on all', flush=True)
+            for m in ms: m.press('fire')
+            run(TAP, *ms)
+            for m in ms: m.release('fire')
+            still = 0
+        for m in ms:
+            if GAP and m.kind == 'C64' and m.r16('_frame_no') >= GAP:
+                print(f'C64 at frame {m.r16("_frame_no")}: 5 s without polling', flush=True)
+                m.gap(5, *[o for o in ms if o is not m]); GAP = 0
+        for m in ms: collect(m)
+        if any(m.r8('_net_abort') for m in ms) and not end: break
+        out = [m for m in ms if m.r8('_title_mode') == 1 and not end]   # back in the lobby before the end: the match ended
+        if out: print('left the match early: ' + ', '.join(nm(m) for m in out) + f' at frames {now_frames}', flush=True); break
+        if n % 500 == 0: print(f'frames {now_frames}', flush=True)
+        if end and n > 30000: sys.exit('the match did not end')
+    for m in ms:
+        for k in ('walk', 'fire') + WALL: m.release(k)
+    if end: run(150, *ms)                  # the logs' last lines
+    for m in ms: collect(m)
+
+
+def compare(label):
+    """every pair of machines over the frames both hashed in this match"""
+    total, bad = 0, 0
+    for i, x in enumerate(everyone):
+        for y in everyone[i + 1:]:
+            X, Y = seen[nm(x)], seen[nm(y)]
+            common = sorted(k for k in set(X) & set(Y) if k[0] == match[0] and k[1])
+            mism = [k for k in common if X[k] != Y[k]]
+            for k in mism[:10]: print(f'frame {k[1]}: {nm(x)} {X[k]:04x} {nm(y)} {Y[k]:04x} MISMATCH')
+            total += len(common); bad += len(mism)
+            mx = sorted(k for k in set(maps[nm(x)]) & set(maps[nm(y)]) if k[0] == match[0])
+            if mx:
+                print(f'{label}, {nm(x)} - {nm(y)}: fields identical: {maps[nm(x)][mx[-1]] == maps[nm(y)][mx[-1]]} (at frame {mx[-1][1]}, '
+                      f'{len(mx)} frames with both maps, {sum(maps[nm(x)][g] != maps[nm(y)][g] for g in mx)} differ)', flush=True)
+                bad += sum(maps[nm(x)][g] != maps[nm(y)][g] for g in mx)
+            if not common: bad += 1
+    print(f'{label}: {total} hashed frames compared, {bad} mismatches', flush=True)
+    return total, bad
+
+
+code = open_room()
+print(f'{nm(host)} hosts room {code.decode()}, ' + ', '.join(nm(m) for m in joins) + ' join', flush=True)
+for i, m in enumerate(joins):
+    join_room(m, i + 1, code, from_list=(LIST == JOINS[i] and m.kind in READABLE))
+run(60, *everyone)
+fail = False
+for k in range(MATCHES):
+    match[0] = k
+    start_match()
+    play(end=MATCHES > 1)
+    total, bad = compare(f'match {k + 1}')
+    fail = fail or bad or not total or (MATCHES == 1 and any(m.r8('_title_mode') == 1 for m in everyone))
+    if MATCHES > 1:
+        r = lines(host)
+        if r: print('lobby: ' + ' | '.join(x.strip() for x in r if x.strip()), flush=True)
+        if k == 0 and LEAVE and joins:
+            m = joins[-1]
+            leave_room(m)
+            join_room(m, len(joins), code, from_list=(LIST == JOINS[-1] and m.kind in READABLE))
+            run(60, *everyone)
+aborts = tuple(m.r8('_net_abort') for m in everyone)
+print(f'done: frames ' + ' '.join(f'{nm(m)} {m.r16("_frame_no")}' for m in everyone) + f', abort flags {aborts}; {time.time() - t0:.0f} s')
+for m in everyone:
     if m.kind == 'C64': m.report(m.r16('_frame_no'))
     if m.kind == 'C64' and os.environ.get('C64_DUMP'):
         print('C64 at the end:', m.v.cmd('r').split('.;')[1].split('\n')[0], '| engine', m.v.mem('eng_state', 20).hex(' '),
               '| frame_no', m.r16('_frame_no'), '| title_mode', m.r8('_title_mode'), flush=True)
-for m in both:
+for m in everyone:
     if hasattr(m, 'z'): m.z.screenshot(f'build/cross_{m.kind.lower()}.png')
     elif m.kind == 'C64': m.v.screenshot('build/cross_c64.png')
     elif m.kind == 'AMIGA': subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'x11grab', '-video_size', '1024x768', '-i',
@@ -586,5 +735,5 @@ for m in both:
     elif m.kind == 'CPC': m.c.screenshot('build/cross_cpc.png')
     elif m.kind == 'WEB': m.t.screenshot('build/cross_web.png')
     else: m.e.screenshot('build/cross_mz.png')
-for m in both: m.close()
-sys.exit(1 if mism or any(aborts) or not common else 0)
+for m in everyone: m.close()
+sys.exit(1 if fail or (MATCHES == 1 and any(aborts)) else 0)

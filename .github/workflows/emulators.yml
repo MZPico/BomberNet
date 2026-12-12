@@ -152,7 +152,7 @@ jobs:
           CHROMIUM_FLAGS: --no-sandbox
         run: |
           EMSDK=~/emsdk python3 tools/build_web.py
-          tools/ci/retry.sh build/venv/bin/python tools/web_match.py 30
+          MATCHES=2 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 30
           echo "- browser-browser match: passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: tail -50 build/relay.log || true; tail -30 build/chromium.log || true
@@ -458,12 +458,24 @@ jobs:
         run: |
           tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py 300
           echo "- MZ-MZ match: passed" >> "$GITHUB_STEP_SUMMARY"
+      - name: a lasting room (matches in a row, a chosen code, the list, sitting out)
+        if: matrix.test == 'replays and a match'
+        run: |
+          MATCHES=2 CODE=ANNA tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py
+          JOIN=LIST tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py 200
+          LOCAL_A=2 SITOUT=1 tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py 200
+          echo "- MZ-MZ lasting room: passed" >> "$GITHUB_STEP_SUMMARY"
       - name: cross-play, ${{ matrix.test }} (the Spectrum and the CPC in the Python emulators)
         if: matrix.test != 'replays and a match'
         run: |
           build/venv/bin/pip install -q "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow
           tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 ${{ matrix.test }} | tail -3
           echo "- cross-play ${{ matrix.test }}: passed" >> "$GITHUB_STEP_SUMMARY"
+      - name: cross-play, two matches, the MZ-800 from the list, leaving and joining again
+        if: matrix.test == 'zx mz'
+        run: |
+          MATCHES=2 LEAVE=1 LIST=mz tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 zx mz | tail -6
+          echo "- cross-play zx mz, two matches: passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: tail -n 50 build/relay.log build/mz800emu.log || true
 
