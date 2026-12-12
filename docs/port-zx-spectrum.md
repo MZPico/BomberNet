@@ -40,7 +40,7 @@ on the MZ first (step 0).
 | Frame timing | 50 Hz interrupt | Three interrupts per game frame; simpler than the MZ timer |
 | Keyboard | 8 half-rows, several keys at once | Two keyboard players possible |
 | Joysticks | Kempston (port 1Fh), Sinclair (as keys) | Third and fourth local player |
-| Sound | 1-bit beeper, CPU driven | Short blips inside the frame's slack only |
+| Sound | 1-bit beeper, CPU driven | In play, the frame's first tone only, a third of its length (#63); the title keeps whole tones |
 | Toolchain | z88dk `+zx`, same compiler as the MZ build | Core compiles unchanged; struct layout identical, so state hashes match |
 
 ### Memory budget (48K)
@@ -381,8 +381,8 @@ Findings: a frame's work is 35 to 42 ms median of the 60 ms frame, spiking
 to 60-140 ms in explosions; late frames (3 TV frames or more at the sync)
 are 7-30 % on the 48K and 2-13 % on the 128K, and cost about one TV frame
 each (the sync restarts its count). On the 48K the beeper's tones, which
-stop the CPU (a step 13 ms, a bomb 11, a death 30, a bonus 45), cause about
-70 % of them. Contention costs about 1 %. Per frame (128K, dm4): the flush
+stop the CPU (a step 13 ms, a bomb 11, a death 30, a bonus 45), caused about
+70 % of them before #63. Contention costs about 1 %. Per frame (128K, dm4): the flush
 16 ms (it compares all 960 cells), colours 2.7, `composite_frame` 5.1,
 `draw_hud` 2.3, the logic about 13. A key reaches the screen in 77-112 ms
 on average in local play (worst 144-311): waiting for the next read (0-60
