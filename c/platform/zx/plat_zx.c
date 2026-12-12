@@ -230,11 +230,7 @@ void plat_frame_sync(void) {                       /* a game frame is three TV f
   /* A new TV frame has just begun: the beam is in the top border (64 lines,
    * 14,000 T-states) and the joystick ports can be read. After a frame that
    * ran long the beam may be anywhere: the last readings stay. */
-  if (!late) {
-    joy_kempston = zx_in(0x001f); joy_fuller = zx_in(0x007f);
-    /* what the wait held of a Kempston or a Fuller was the old reading */
-    if (joy_type != JOY_CURSOR) input_held[INPUT_JOY1] = 0;
-  }
+  if (!late) { joy_kempston = zx_in(0x001f); joy_fuller = zx_in(0x007f); }
 }
 
 void plat_delay(void) {

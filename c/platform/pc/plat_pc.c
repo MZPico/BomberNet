@@ -398,8 +398,8 @@ void plat_frame_sync(void) {                    /* 60 ms */
     while ((int32_t)((t = now()) - next_frame) < 0)
       if (t != held_at && !title_mode) {
         held_at = t;
-        input_held[INPUT_KBD_A] |= plat_keys_a();
-        input_held[INPUT_KBD_B] |= plat_keys_b();
+        input_held[INPUT_KBD_A] |= plat_keys_a() & (uint8_t)~input_last[INPUT_KBD_A];
+        input_held[INPUT_KBD_B] |= plat_keys_b() & (uint8_t)~input_last[INPUT_KBD_B];
       }
   }
 #ifdef PC_TEST
