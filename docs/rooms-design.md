@@ -208,20 +208,26 @@ its device is IN_ROOM and sends no input, it gets no input lines, and the
 slots are dealt again at the next start.
 
 **When a roster member is lost**, the relay takes F = 1 + the highest frame
-it has forwarded for that member (0 if none). From then on it ignores
-anything that member sends, and it fills the member's match slot with the
-marker:
+it has forwarded for that member. That highest frame starts at -1, so a
+member that sent nothing gets F = 0. A member sends from frame 0, one frame
+per step (two when the delay goes up), and never leaves a gap, so every
+frame below F has already gone out.
 
-- At once, for every frame from F up to the highest frame any other roster
-  member has already sent, and for any earlier frame the slot never sent.
-- After that, for each new frame, as soon as any other member sends input
+From then on the relay ignores the member's `input`, `hash` and END, and
+fills its match slot with the marker:
+
+- at once, for every frame from F up to the highest frame any other roster
+  member has already sent;
+- after that, for each new frame, as soon as any other member sends input
   for it.
 
-This continues through ENDING too, until the room returns to the lobby. The
-relay writes each frame of each slot once, so every machine assembles the
-same vector: real keys below F and the marker from F on, on every machine.
-If the relay ever sends a marker twice (after a reload), the duplicate is
-harmless.
+Its KEYS and IDLE still count. A forfeiter stays in the room, and it must
+not be removed as silent after 30 s.
+
+The markers continue through ENDING, until the room returns to the lobby.
+The relay writes each frame of each slot once, so every machine assembles
+the same vector: real keys below F and the marker from F on, on every
+machine. A marker sent twice (after a reload) is harmless.
 
 The marker is the slot's `bytes` bytes, all 0xFF; for BomberNet, 4 bytes. A
 game must never send that value itself, and BomberNet does not. Its player
@@ -238,37 +244,82 @@ the host's delay (1..8).
 A roster member counts as **lost** in any of these cases:
 
 1. **Its socket closes.**
-2. **FORFEIT arrives.** The relay then sends the forfeiter a `room` at once,
-   and sends it no more input lines.
-3. **It has been silent for at least 5 s and is behind.** "Behind" means its
-   highest frame sent is below the highest frame some other roster member
-   (not gone, no END yet) has sent.
-
-   The "behind" condition matters. When A drops silently, B and C stall a
-   few hundred ms later and fall silent too, but they have already sent
-   frames A never did. So only A is behind. If the whole relay link stalls,
-   nobody is behind, and the machines' own 10 s limit applies.
+2. **FORFEIT arrives.** The relay then sends the forfeiter a `room` at once
+   and no more input lines.
+3. **The others have stalled waiting for it.** This rule measures how long
+   the others have been waiting, not how long the member has been silent.
+   It applies to the "active" members: those in the roster that are
+   neither gone nor ended. A member is lost when both of these hold:
+   - (a) its highest frame sent is the **lowest** among the active members,
+     and strictly below the highest;
+   - (b) **every active member ahead of it** has itself sent nothing for
+     at least 5 s.
 
    The relay then sends `dropped` (its own slot) to that member and closes
    its socket.
 
-**Timing.** The machines give up 10 s after their own wait began, which is
-about 0.1 to 0.5 s after A's last line reached them. The relay decides 5 s
-after A's last line plus the alarm's lateness. The markers then need one
-more hop, so they arrive when the waiting machines have waited about 5 s:
-a margin of about 5 s under their limit.
+Rule 3 is evaluated once per check, on a single snapshot of the highest
+frames and last-seen times:
 
-The production relay keeps **one alarm** for this check while a match runs.
-It is set at the start to the roster's oldest last-seen time + 5 s. Each
-time it fires, the relay checks and sets the alarm again for the new oldest
-last-seen + 5 s (at least 1 s ahead). In normal play everyone is fresh, so
-the alarm fires about every 5 s.
+- Every member at the lowest frame that meets both conditions is marked
+  gone in that check. Two machines lost together are marked together.
+- Nothing is evaluated again after marking. Once A is gone, C may be the
+  lowest, and C is still silent, but C has only been waiting for A's
+  markers.
+- After each gone decision, and at `start`, every roster member's
+  last-seen time is reset to that moment. Last-seen times from the lobby
+  (an IDLE can be 4 s old) never count in a match.
 
-`relay.py` ticks once a second instead, so it decides between 5 and 6 s.
-Fixed intervals (a 5 s alarm with a 6 s threshold) would decide anywhere
-from 6 to 11 s and miss the machines' 10 s. A threshold below 5 s would
-start to catch real hiccups: the Atari's SIO, a browser tab stalling for a
-moment.
+Why the rule has this shape:
+
+- **A real loss.** When A's line stops, B and C stall within D frames and
+  go silent. Five seconds later both conditions hold for A alone, because
+  B and C have already sent frames A never did.
+- **A second loss.** If D is lost too, after A, the others progress up to
+  D's frames, stall again, and the rule marks D 5 s later. Their own 10 s
+  timer restarts with each wait.
+- **A stretch without lockstep input.** A co-op stage clear runs
+  `idle_frames(20)` and `time_bonus()`, up to about 120 `frame_minimal`
+  frames (about 7 s with a full timer). During it every machine is silent.
+  The first machine to finish sends its next frames, and then waits only
+  for the skew between the machines, about 1 to 2 s, so (b) does not reach
+  5 s. The match start is similar: some machines' frame 0..D-1 lines can
+  come a little late.
+
+  The 5 s threshold must stay above the worst such skew between the slowest
+  and the fastest machine. The tests check this with a co-op stage clear.
+- **Two healthy machines a frame apart.** When the delay changes, the host
+  switches at the end of the window and the joiners D frames later, so two
+  healthy stalled machines can be one frame apart. Only the lowest is a
+  candidate, and only while everyone ahead of it is stalled, so the lower
+  healthy machine is not marked along with the lost one.
+- **The whole link stalls.** Nobody can be marked, and the machines' own
+  10 s limit applies.
+
+**Timing.** The machines give up 10 s after their own wait began, about D
+frames after A's last line. The relay decides 5 s after the last of the
+others went silent, plus the alarm's lateness. The markers need one more
+hop, so they arrive when the waiting machines have waited about 5 s: a
+margin of about 5 s under their limit.
+
+**The alarm.** The production Durable Object has a **single alarm**, always
+set to the earliest of its deadlines:
+
+- the silence check;
+- the 10 s of ENDING;
+- the 60 s without input;
+- the lobby's idle warning and close.
+
+The silence deadline in a match is the latest last-seen time of the members
+ahead of the lowest, plus 5 s. When all active members are level, it is the
+oldest last-seen time plus 5 s. It is always at least 1 s ahead. In normal
+play this fires about every 5 s.
+
+`relay.py` ticks once a second instead and decides between 5 and 6 s. A
+fixed 5 s alarm with a 6 s threshold would decide anywhere from 6 to 11 s
+and miss the machines' 10 s. A threshold below 5 s would start to catch
+real hiccups: the Atari's SIO, a browser tab that stalls for a moment, the
+skew of a bonus count.
 
 **What the game does.** It tests byte 3 of each roster slot for 0xFF in the
 agreed frames only:
@@ -298,9 +349,12 @@ removes a gone player in a deathmatch as well. In a deathmatch:
 
 - The round in progress ends as usual. When the gone player was the only
   opponent, `round_winner` gives the round to the survivor (alive == 1).
-- At the next round start, if fewer than two players are left, the match
-  ends with the existing `PLAYER n WINS / THE MATCH` box for the one left.
-  The relay counts that as a match win.
+- At the next round start, if exactly one player is left, the match ends
+  with the existing `PLAYER n WINS / THE MATCH` box for that player. The
+  relay counts it as a match win.
+- If no player is left, the match ends with no box: `show_message` would
+  wait forever for fire from an active player. This can happen when only a
+  seatless watcher is still in the roster.
 
 Co-op continues with whoever is left.
 
@@ -395,10 +449,12 @@ again from F, and duplicates are harmless.
   3. Fix the roster.
   4. Send SETUP, waiting for room in the window if needed.
   5. Send `start` with a new seed, frame 0 and the roster's mask.
-  6. Clear the inputs and hashes, and set the silence alarm.
+  6. Clear the inputs and hashes, reset every roster member's last-seen
+     time, and set the alarm.
 - **Idle.** No join, leave, key or match for 9 minutes sends the warning
   line. At 10 minutes everyone gets `dropped` -1, the sockets close, and
-  the room is deleted. Only these two times arm the lobby's alarm.
+  the room is deleted. In the lobby, these two times are the only deadlines
+  for the single alarm.
 
 **RUNNING**
 
@@ -410,7 +466,8 @@ again from F, and duplicates are harmless.
   happens:
   - a desync: `desync`, then `room` to everyone, line
     `DESYNC - MATCH VOID`;
-  - no roster member is left that is not gone;
+  - no seated roster member is left that is not gone (a seatless watcher
+    left on its own does not keep the match going);
   - no input arrives from anyone for 60 s.
 
   If no members are left at all, the room is deleted.
@@ -633,10 +690,14 @@ relay. New cases, with the limits shortened through the relay settings:
   rejoiner given a gone slot causes no clash.
 - Leaving in the lobby passes the host on.
 - A fifth member gets error 7.
-- Socket close, FORFEIT (which brings an immediate `room`) and silence
-  while behind each produce markers from F.
-- The waiting members are not marked, and a stall of everyone marks
-  nobody.
+- Socket close, FORFEIT (which brings an immediate `room`) and the stall
+  rule each produce markers from F. A member that never sent anything gets
+  F = 0.
+- These are never marked: the waiting members; a member that is one frame
+  behind a healthy one; a member that is late after a long gap without
+  input (a simulated bonus count with a 2 s skew); C after A's markers.
+  A stall of everyone marks nobody.
+- A forfeiter's KEYS keep it in the room beyond 30 s.
 - A JSON member and a binary member see the same frames and data.
 - A member that is gone or has forfeited gets no further input lines.
 - Matching ENDs add the score and send `room` to each member. Differing
@@ -657,6 +718,10 @@ shortened. The test file already supports that URL scheme.
   compared in each.
 - `CUT_AT` now expects the other machine to play on, with the gone player
   dying in the same frame on both, and a stall shorter than its 10 s.
+- Both `CUT_AT` and `MATCHES` include a co-op stage clear, with its bonus
+  count and the machines at different speeds (48K with tones against a
+  browser or a PC). No healthy machine may be marked gone after it.
+- A cut at frame 0 checks F = 0.
 - `BREAK_AT` means forfeit.
 - A run where P1 is gone and the link is lost later checks that CONNECTION
   LOST can still be dismissed.
@@ -746,7 +811,9 @@ The session covers several matches, a join, a leave and a pulled cable.
    public.
 7. **The registry.** A `NetIndex` Durable Object or a D1 table in `STATS`?
 8. **The limits.**
-   - A member is gone after 5 s of silence while behind.
+   - A member is gone when it is the lowest and everyone ahead of it has
+     stalled for 5 s. The 5 s must stay above the worst skew between
+     machines after a co-op bonus count.
    - ENDING waits 10 s.
    - RUNNING returns to the lobby after 60 s without input.
    - A silent lobby member is removed after 30 s.
