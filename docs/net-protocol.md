@@ -249,7 +249,8 @@ game drains its message queue after every leave, so lines from the previous
 room are never counted. A lasting room refuses member-to-member `msg`s with
 error 10. The first screen (8 rows) takes two windows. The relay sends 4
 NOPs, one at a time, after a member's HELLO, and samples the round trip
-from every NOP or LINE to the KEYS that acknowledges it. A FLAGS still
+from each NOP to the KEYS that acknowledges it (not from lines: a burst of
+them is slower on a slow link than a match's input). A FLAGS still
 waiting for room in the window gives way to the next one, and at most 8
 relay messages wait per member.
 

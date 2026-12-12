@@ -31,7 +31,6 @@ GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S = (float(SETTINGS[k]) for 
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S"))
 URL = sys.argv[1] if len(sys.argv) > 1 else None
 TCP = None                      # (host, port) of the relay's JSON-lines port, when we started it
-DURABLE = False                 # the relay is mz-catalog's Durable Object (found out in main)
 
 UP, DOWN, RIGHT, LEFT, SPACE, BREAK = 0x01, 0x02, 0x04, 0x08, 0x10, 0x80
 MARK = "ffffffff"
@@ -71,6 +70,7 @@ class Client:
         self.recv = 0                # relay messages received
         self.keys = 0
         self.auto_ack = True
+        self.slow_ack = 0            # > 0: relay messages other than NOP are acknowledged this much later
         self.heartbeat = True
         self.in_match = False
         self.violations = []         # relay messages that came during a match
@@ -130,7 +130,10 @@ class Client:
                             self.hl[b[1] & 7] = bool(b[1] & 0x80)
                             self.lines.append((b[1] & 7, b[2:].decode()))
                         if self.auto_ack and not self.in_match:
-                            await self.up(bytes([0x82, self.keys, self.recv & 0xFF]))
+                            if self.slow_ack and b[0] != 0:   # a slow link: the lines' bytes take a while
+                                asyncio.create_task(self._ack_later(self.slow_ack))
+                            else:
+                                await self.up(bytes([0x82, self.keys, self.recv & 0xFF]))
                     elif op == "start":
                         self.in_match = True
                     elif op == "room":
@@ -142,6 +145,13 @@ class Client:
             pass
         self.events.append({"op": "_closed"})
         self.changed.set()
+
+    async def _ack_later(self, seconds):
+        await asyncio.sleep(seconds)
+        try:
+            await self.up(bytes([0x82, self.keys, self.recv & 0xFF]))
+        except websockets.exceptions.ConnectionClosed:
+            pass
 
     async def _beat(self):
         while True:
@@ -628,14 +638,15 @@ async def t_stall_rule():
     await asyncio.sleep(1)                       # the slowest is 2 s late
     await play([a], range(21, 24))
     await play([a, b, c], range(24, 27))
+    t_last = time.monotonic()
     await asyncio.sleep(GONE_S + 0.5)
     check(not any(x[2] == MARK for cl in (a, b, c) for x in cl.inputs) and not any(cl.ops("dropped") for cl in (a, b, c)),
           "nobody is marked")
     check(not a.ops("room")[1:], "a stall of everyone marks nobody")
     await asyncio.sleep(STALL_S - 2 * GONE_S)
-    # (4 s: the production relay's alarm can come a little late, where relay.py ticks every 0.1 s)
-    check(await a.wait(lambda: len(a.ops("room")) == 2 and "NO INPUT - MATCH VOID" in a.rows[5], 4),
-          "no input for RELAY_STALL_S: back to the lobby")
+    # (5 s: the production relay's alarm can come a little late, where relay.py ticks every 0.1 s)
+    ok = await a.wait(lambda: len(a.ops("room")) == 2 and "NO INPUT - MATCH VOID" in a.rows[5], 5)
+    check(ok, f"no input for RELAY_STALL_S: back to the lobby ({time.monotonic() - t_last:.1f} s after the last input)")
     await close_all([a, b, c])
 
 
@@ -691,14 +702,23 @@ async def t_idle():
     check(r["op"] == "error" and r["code"] == 7, "the room is gone")
     await close_all([a, b])
 
-    a = await Client("A").open()
+    a, b = await lasting_room(2)
+    a.heartbeat = a.auto_ack = False
+    await asyncio.sleep(SILENT_S + 0.5)
+    await b.tap(LEFT)                            # a wake: the production relay checks silence then, relay.py every tick
+    d = await a.wait(lambda: a.ops("dropped"), 1.5)
+    check(d and d[0]["slot"] == 0, "a silent lobby member is removed")
+    await close_all([a, b])
+
+    a = await Client("A").open()                 # the only member goes silent, its socket open
     await a.create()
     await a.wait(lambda: a.rows[0].strip())
     a.heartbeat = a.auto_ack = False
-    # the production relay checks silence when it wakes (here: the idle warning), relay.py every tick
-    d = await a.wait(lambda: a.ops("dropped"), max(SILENT_S, IDLE_S - min(60, IDLE_S / 2)) + 2 if DURABLE else SILENT_S + 2)
-    check(d and d[0]["slot"] == 0, "a silent lobby member is removed")
-    await a.close()
+    await asyncio.sleep(SILENT_S + 0.3)
+    b = await Client("B").open()
+    r = await b.join(a.code)
+    check(r and r["op"] == "error" and r["code"] == 7, f"a join into a room whose members are all silent: error 7 ({r})")
+    await close_all([a, b])
 
 
 async def t_list():
@@ -1192,18 +1212,27 @@ async def t_outbox():
     await close_all([a, b])
 
 
+async def t_delay():
+    print("-- the match delay comes from NOP round trips, not from line bursts")
+    a = await Client("A").open()
+    await a.create()
+    b = await Client("B").open()
+    b.slow_ack = 0.6                             # its lines' acknowledgements come 0.6 s late, NOPs' at once
+    await b.join(a.code)
+    await b.wait(lambda: len(b.kinds(0)) == 4 and "MACHINE 1 STARTS" in b.rows[7], 8)
+    await a.wait(lambda: "SPACE START" in a.rows[7])
+    await asyncio.sleep(0.8)
+    s = await start_match([a, b])
+    delay = a.kinds(2)[-1][7] if a.kinds(2) else None
+    check(s[0] and delay is not None and delay <= 2, f"SETUP's delay stays low ({delay}; line bursts alone would give 5 or more)")
+    await close_all([a, b])
+
+
 async def main():
-    global DURABLE
-    # the Durable Object refuses an unknown code as the socket opens; relay.py waits for the join
-    try:
-        async with websockets.connect(URL + "?game=%d&code=ZZZZ" % GAME) as w:
-            DURABLE = json.loads(await asyncio.wait_for(w.recv(), 1)).get("code") == 7
-    except Exception:
-        pass
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_winner_leaves, t_held_keys, t_flags_wait, t_two_marked, t_unit,
-             t_review2, t_unit2, t_dead_member, t_reload, t_outbox]
+             t_review2, t_unit2, t_dead_member, t_reload, t_outbox, t_delay]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
     if unknown:

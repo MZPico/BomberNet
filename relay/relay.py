@@ -408,7 +408,7 @@ class Peer:
         self.conn = conn
         self.hello, self.version, self.local = False, 0, 1
         self.sent = self.acked = 0                   # relay messages sent and acknowledged (not mod 256)
-        self.sent_at: dict[int, float] = {}          # message number -> when it went
+        self.sent_at: dict[int, float] = {}          # NOP's message number -> when it went
         self.outbox: deque = deque()                 # (payload, tag): FLAGS, SETUP, GO, before any line
         self.rows: list = [None] * ROWS              # what the machine shows
         self.want: list = [("", False)] * ROWS       # what it should show
@@ -472,7 +472,8 @@ class Peer:
                     break
             number = self.sent
             self.post({"op": "msg", "from": RELAY_ADDR, "data": payload.hex()})
-            self.sent_at[number] = now
+            if payload[0] == DN_NOP:                 # the round trip is sampled with NOPs only: a burst of
+                self.sent_at[number] = now           # 32-byte lines takes longer on a slow link than a match's lines
             self.sent += 1
             if tag:
                 self.sent_tag(tag, number)
