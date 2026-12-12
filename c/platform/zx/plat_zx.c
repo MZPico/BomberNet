@@ -206,7 +206,7 @@ static void tones_due(void);
 #else
 #define TONES_DUE()
 static uint8_t tone_played;
-#define TONE_FRAME() (tone_played = 0)             /* a new game frame: one tone again (network matches) */
+#define TONE_FRAME() (tone_played = 0)             /* a new game frame: one tone again (during play) */
 #endif
 
 /* ---- time ---- */
@@ -426,14 +426,16 @@ bp_wait:
   __endasm;
 }
 
-/* The beeper stops the game while it sounds. In a network match, where a
- * late frame holds up every machine, only the first tone of a game frame
- * plays, at a third of its length: a busy 4-player match (FuseX) ran a
- * quarter of its frames late, half of that the tones, about 16 ms a tone
- * on top of 45-50 ms of work. Local games keep them whole. */
+/* The beeper stops the game while it sounds. During play (title_mode 0,
+ * local or network) only the first tone of a game frame plays, at a third
+ * of its length; the menus keep them whole. A busy 4-player match (FuseX)
+ * ran a quarter of its frames late, half of that the tones, about 16 ms a
+ * tone on top of 45-50 ms of work; whole tones (a step 13 ms, a bomb 11, a
+ * death 30, a bonus 45) caused about 70 % of the late frames of local play
+ * and added 13 ms to each step's key lag (issue #63). */
 void plat_tone(uint16_t ratio, uint8_t len) {
   uint16_t half;
-  if (net_active) {
+  if (!title_mode) {
     if (tone_played) return;
     tone_played = 1;
   }
@@ -441,7 +443,7 @@ void plat_tone(uint16_t ratio, uint8_t len) {
   half = (ratio >> 4) - (ratio >> 9);              /* ratio * 1.579 / 26 */
   tone_half = half > 3 ? half - 2 : 1;             /* less the T-states around the wait */
   tone_count = ((uint16_t)len * 529) / (ratio >> 2);
-  if (net_active) tone_count /= 3;
+  if (!title_mode) tone_count /= 3;
   if (tone_count < 2) tone_count = 2;
   beep();
 }
