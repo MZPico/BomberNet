@@ -32,15 +32,17 @@ void input_hold(void) {
 /* A local source's keys for this game frame: those down now and those
  * pressed in the wait. Fire is a press, not a level: it passes on the
  * first frame it is down and not again until released, so a press drops
- * one bomb (held, the original dropped one every two cells). Recordings
- * and the network carry the keys after this, so replays and lockstep see
- * the same. */
+ * one bomb (held, the original dropped one every two cells). Whether fire
+ * was down is the level at the read, not with the held keys: a tap let go
+ * in the wait passes once, and the next tap passes again. Recordings and
+ * the network carry the keys after this, so replays and lockstep see the
+ * same. */
 uint8_t input_read(uint8_t source) {
-  static uint8_t fire_was[INPUT_NET + 1], k, f;   /* per source: KEY_SPACE if fire was down last time */
-  k = input_now(source) | input_held[source];     /* (none and the network's: 0) */
+  static uint8_t fire_was[INPUT_NET + 1], k, f;   /* per source: KEY_SPACE if fire was down at the last read */
+  k = input_now(source);                          /* (none and the network's: 0) */
   f = fire_was[source];
   fire_was[source] = k & KEY_SPACE;
-  return k & (uint8_t)~f;
+  return (k | input_held[source]) & (f ^ 0xff);
 }
 
 void input_poll(void) {

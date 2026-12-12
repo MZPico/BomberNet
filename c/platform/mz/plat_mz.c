@@ -63,6 +63,7 @@ void plat_frame_sync(void) {
     mz_frame_sync(FRAME_TICKS_VBLK);
     mz_wait_vblank();
     mz_joy1x03_measure();
+    input_held[INPUT_JOY1] = input_held[INPUT_JOY2] = 0;   /* the wait held the old measurement */
   } else {
     mz_frame_sync(net_active ? FRAME_TICKS_NET : FRAME_TICKS);
   }
@@ -587,7 +588,6 @@ void mz_frame_sync(uint16_t ticks) __naked {
     ld   (fsync_ticks),bc
 fsync_loop:
     call mz_tones_due       ; a tone due to end meanwhile
-    call _input_hold        ; the keys pressed meanwhile (core/input.c)
     ld   a,0x40             ; latch counter 1
     ld   (0xe007),a
     ld   a,(0xe005)
@@ -600,7 +600,12 @@ fsync_loop:
     ld   bc,(fsync_ticks)
     or   a
     sbc  hl,bc
-    jr   c,fsync_loop       ; not yet
+    jr   nc,fsync_done
+    ld   bc,10              ; HL = elapsed - ticks: more than 10 ticks to go?
+    add  hl,bc
+    call nc,_input_hold     ; the keys pressed meanwhile (core/input.c), not when the
+    jr   fsync_loop         ; frame is about to end (a pass with it is 7.8 ticks)
+fsync_done:
     ld   (fsync_prev),de
     pop  iy
     ret
