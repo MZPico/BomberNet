@@ -186,7 +186,7 @@ extern const uint8_t hud_letters[26];
 /* print_num5 / print_num4 / print_num2 (core/video.c has them in C): the
  * digits as logical codes 0..9 by subtracting powers of ten. In C, sccz80
  * made 176 + 152 + 64 bytes of them and 0.7 ms a number on the Spectrum. */
-void print_num5(uint8_t *p, uint16_t v) __naked {   /* 5 digits + the fixed trailing 0 */
+void print_num5(uint8_t *p, uint16_t v) ASM_ARGS __naked {   /* 5 digits + the fixed trailing 0 */
   (void)p; (void)v;
   __asm
     call pn_args
@@ -231,7 +231,7 @@ pn_sub:
   __endasm;
 }
 
-void print_num4(uint8_t *p, uint16_t v) __naked {   /* 4 digits (9999 at most) + the trailing 0 */
+void print_num4(uint8_t *p, uint16_t v) ASM_ARGS __naked {   /* 4 digits (9999 at most) + the trailing 0 */
   (void)p; (void)v;
   __asm
     call pn_args
@@ -245,7 +245,7 @@ void print_num4(uint8_t *p, uint16_t v) __naked {   /* 4 digits (9999 at most) +
   __endasm;
 }
 
-void print_num2(uint8_t *p, uint8_t v) __naked {
+void print_num2(uint8_t *p, uint8_t v) ASM_ARGS __naked {
   (void)p; (void)v;
   __asm
     call pn_args            ; L = v, DE = p
@@ -264,7 +264,7 @@ pn_tens:
   __endasm;
 }
 
-void print_string(uint8_t *p, const char *s) __naked {
+void print_string(uint8_t *p, const char *s) ASM_ARGS __naked {
   __asm
     pop  bc
     pop  hl
@@ -284,7 +284,7 @@ ps_l:
 }
 
 /* title mode: digits -> 0..9, '-' -> 40h, A-Z and space as they are, else space */
-void title_text(uint8_t *p, const char *s) __naked {
+void title_text(uint8_t *p, const char *s) ASM_ARGS __naked {
   __asm
     pop  bc
     pop  hl
@@ -325,7 +325,7 @@ tt_put:
 }
 
 /* title mode, yellow: A-Z -> 60h.., 0-5 -> 7Ah.., 6-9 -> 25h.., '-' -> 29h */
-void title_text_hl(uint8_t *p, const char *s) __naked {
+void title_text_hl(uint8_t *p, const char *s) ASM_ARGS __naked {
   __asm
     pop  bc
     pop  hl
@@ -371,7 +371,7 @@ th_put:
 }
 
 /* greyed out: A-Z -> E0h.., else space */
-void title_text_dim(uint8_t *p, const char *s) __naked {
+void title_text_dim(uint8_t *p, const char *s) ASM_ARGS __naked {
   __asm
     pop  bc
     pop  hl
@@ -400,7 +400,7 @@ td_put:
 }
 
 /* game mode: A-Z through hud_letters, digits -> 0..9, else space */
-void hud_text(uint8_t *p, const char *s) __naked {
+void hud_text(uint8_t *p, const char *s) ASM_ARGS __naked {
   __asm
     pop  bc
     pop  hl

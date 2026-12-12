@@ -136,7 +136,10 @@ jobs:
       - name: emulators and the relay
         run: |
           python3 -m venv build/venv && build/venv/bin/pip install -q "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow -r relay/requirements.txt
-          (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 > ../build/relay.log 2>&1 &)
+          # WebSocket pings 5 minutes apart: the emulators run slower than real time, and the
+          # default (20 s, 20 s to answer) hung up on the silent machine of the CUT_AT tests
+          # before the other one's 10 s (emulated) ran out
+          (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 --ws-ping-interval 300 --ws-ping-timeout 300 > ../build/relay.log 2>&1 &)
           for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
       - name: replays, Spectrum
         run: for r in tests/recordings/*.bnr; do echo "== $r"; build/venv/bin/python tools/replay_zx.py "$r" | tail -1; done

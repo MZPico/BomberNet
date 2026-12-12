@@ -24,7 +24,9 @@ speed-ups from turning into copies of the game.
      machine uses it only when its `plat_config.h` asks for it
      (`PLAT_ASM_COMPOSITE`, `PLAT_ASM_HASH`, `PLAT_ASM_TEXT`,
      `PLAT_ASM_HOLD`, `CPU_ASM_NETLINE`). Their declarations, with the compiler's calling
-     conventions, go in `c/cpu/<processor>/cpu.h`, not in the shared headers.
+     conventions, go in `c/cpu/<processor>/cpu.h`, not in the shared headers;
+     a shared prototype only carries `ASM_ARGS`, empty unless `cpu.h`
+     defines it (zsdcc: `__smallc`, the arguments as the assembly reads them).
 3. **Only plain loops become assembly, never game rules.** Copying the
    playfield, hashing bytes, printing digits, building and reading the
    network's input lines: these do not change when the game changes. Bombs,

@@ -99,7 +99,7 @@ dt_yes:
 
 uint8_t tcp_present(void) { return detect(); }
 
-uint8_t tcp_open(const char *host, uint16_t port) {
+uint8_t tcp_open(const char *host, uint16_t port) TCP_ARGS {
   uint8_t f;
   tcp_close();
   sn_hl = (uint16_t)host; sn_de = (uint16_t)ip;
@@ -115,14 +115,14 @@ uint8_t tcp_open(const char *host, uint16_t port) {
   return 0;
 }
 
-uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
+uint8_t tcp_send(const uint8_t *buf, uint16_t n) TCP_ARGS {
   if (fd == 0xff) return 0xfd;
   sn_a = fd; sn_de = (uint16_t)buf; sn_bc = n;
   if (CARRY(sn_call(SN_SEND))) return sn_a;
   return 0;
 }
 
-int16_t tcp_recv(uint8_t *buf, uint16_t max) {
+int16_t tcp_recv(uint8_t *buf, uint16_t max) TCP_ARGS {
   uint8_t f;
   if (fd == 0xff) return -1;
   sn_a = fd;

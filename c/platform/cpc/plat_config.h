@@ -1,6 +1,7 @@
 /* Amstrad CPC 464/664/6128, Mode 1. */
 #ifndef PLAT_CONFIG_H
 #define PLAT_CONFIG_H
+#include "cpu.h"               /* ASM_ARGS */
 #define PLAT_ROWS 25            /* 40 x 25 cells of 8 x 8 pixels: the status line has its own row */
 #define PLAT_JOY_TYPES 2
 #define JOY_CPC 1               /* the joystick port (matrix line 9), a second stick on line 6 through a splitter */

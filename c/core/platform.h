@@ -13,6 +13,9 @@
 #define PLATFORM_H
 #include <stdint.h>
 #include "plat_config.h"
+#ifndef ASM_ARGS                /* the convention of a function that has an assembly version (cpu/<processor>/cpu.h) */
+#define ASM_ARGS
+#endif
 
 /* ---- input: key masks ---- */
 #define KEY_UP    0x01
@@ -45,7 +48,7 @@ void plat_frame_sync(void);                    /* wait until FRAME_MS passed sin
 void input_hold(void);                         /* (core/input.c) the keys newly down since each source's last read:
                                                   kept for the next input_read in input_held (game.h), which
                                                   present_frame clears */
-void plat_tone(uint16_t ratio, uint8_t len);   /* short tone; ratio as the MZ monitor's divider */
+void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS;   /* short tone; ratio as the MZ monitor's divider */
 void plat_delay(void);
 
 /* ---- screen ---- */
@@ -56,7 +59,7 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player);   /* after the fl
 #ifdef PLAT_RUNAHEAD                      /* a machine that shows a frame ahead of the agreed one (docs/rollback-plan.md) */
 extern uint8_t plat_frame_idle;           /* set by plat_frame_sync: the ms it waited for the tick, 0 when the frame ran late */
 #endif
-void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank);
+void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_ARGS;
                          /* after the flush: status-line cells x..x+n-1 in the player's colour, where the
                           * platform can do it cleanly; blank: bit 0 cell x-1 is blank, bit 1 cell x+n */
 

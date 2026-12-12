@@ -23,8 +23,14 @@ was skipped. These three are the required checks.
 
 ## Building
 
-Z80 builds use z88dk (`sccz80`, `z88dk.zcc`, e.g. the snap package) and CMake;
-`-DPLATFORM` selects the machine (default `mz`).
+Z80 builds use z88dk (`z88dk.zcc`, e.g. the snap package; CI runs the pinned
+Docker image through `tools/ci/z88dk`) and CMake; `-DPLATFORM` selects the
+machine (default `mz`). The C compiler is zsdcc (`-DZ80_COMPILER=sdcc`, the
+default since 0.4.0: about 6 KB less code than sccz80 and faster C);
+`-DZ80_COMPILER=sccz80` builds as before. A function whose arguments are read
+in assembly is declared `ASM_ARGS` (`c/cpu/z80/cpu.h`): the arguments as
+sccz80 pushes them, which zsdcc does for `__smallc`; assembly that uses IX
+saves it (zsdcc's frame pointer), and zsdcc leaves IY alone.
 
 ```
 mkdir -p build/c  && cd build/c  && cmake ../../c && make                  # -> build/c/bomber.mzf
