@@ -226,7 +226,7 @@ extern uint8_t net_abort;         /* 0 none, else NETST_DESYNC / NETST_DROPPED /
 #define NET_ABORT_BREAK 7          /* BREAK pressed while waiting for the others */
 extern char net_code[5];
 uint8_t input_read(uint8_t source);
-uint8_t input_now(uint8_t source);           /* the source's keys down now (input_read: and those held) */
+uint8_t input_now(uint8_t source) ASM_ARGS;  /* the source's keys down now (input_read: and those held); called by cpu/z80 input_hold */
 extern uint8_t input_held[INPUT_NET + 1];    /* per source: the keys newly down in the frame's wait (input_hold) */
 extern uint8_t input_last[INPUT_NET + 1];    /* per source: the keys down at its last input_read */
 void net_match_start(void);                  /* prime the first net_delay steps */

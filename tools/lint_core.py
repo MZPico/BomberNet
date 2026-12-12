@@ -8,7 +8,8 @@ broke a port before. Comments and strings are left out. Exit 1 on a find.
    assembly or bank 6 expects; c/cpu/z80/cpu.h, c/common/tcp.h) carries the
    marker on every definition too: zsdcc drops __smallc without a word when
    only the prototype has it, and the definition and the callers in its file
-   then pass the arguments the other way round."""
+   then pass the arguments the other way round. Assembly that calls a C
+   function with arguments needs that function ASM_ARGS too."""
 import glob, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -35,6 +36,21 @@ for f in FILES:
             print(f'{os.path.relpath(f, ROOT)}:{line}: {name} is declared {marked[name]}: its definition needs it too '
                   f'(zsdcc would drop __smallc and swap the arguments)')
             fails += 1
+# assembly that calls a C function with arguments pushes them as sccz80 does: the function must be ASM_ARGS
+CALL = re.compile(r'\b(?:call|jp)\s+(?:\w+\s*,\s*)?_(\w+)')
+PARAMS = {}
+for f in HEADERS + FILES:
+    for m in re.finditer(r'\b(\w+)\s*\(([^;{}()]*)\)[^;{}()]*;', blank(open(f, encoding='latin-1').read())):
+        PARAMS.setdefault(m.group(1), m.group(2).strip())
+for f in FILES:
+    src = open(f, encoding='latin-1').read()
+    for blk in re.finditer(r'__asm\b(.*?)__endasm', src, re.S):
+        for m in CALL.finditer(re.sub(r';[^\n]*', '', blk.group(1))):
+            name = m.group(1)
+            if PARAMS.get(name, 'void') not in ('', 'void') and name not in marked:
+                line = src.count('\n', 0, blk.start(1) + m.start()) + 1
+                print(f'{os.path.relpath(f, ROOT)}:{line}: the assembly calls {name}, which takes arguments: declare it ASM_ARGS')
+                fails += 1
 for f in FILES:
     src = open(f, encoding='latin-1').read()
     code = CODE.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), src)   # comments and strings blanked, lines kept
