@@ -1,7 +1,7 @@
 name: Test report
 description: You tried BomberNet on a machine (real or emulated). Tell us how it went, good or bad.
 title: "Test report: "
-labels: ["testing"]
+labels: ["test report"]
 body:
   - type: markdown
     attributes:
