@@ -492,10 +492,16 @@ static void lb_line(uint8_t row, const char *s) {      /* a row, centred */
   strcpy(d + n, s);
 }
 
-/* a title frame with the lines in the box; returns the new key edges */
+/* a title frame with the lines in the box; returns the new key edges. The
+ * keys, the typed key and BREAK are read together, before the frame's wait:
+ * read on either side of it, a key pressed or let go in the wait would count
+ * twice (a typed Q, then its edge as UP; CAPS SHIFT + SPACE let go, then SPACE) */
+static uint8_t lobby_brk, lobby_chr;
 static uint8_t lobby_frame(void) {
   uint8_t k, edge, r;
-  k = plat_keys_a();
+  k = plat_keys_a() | input_now(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
+  lobby_brk = plat_break();
+  lobby_chr = plat_key_char();
   edge = k & ~menu_prev_keys;         /* before title_menu records this frame's keys */
   lobby_keys = k;
   menu_locked = 1;
@@ -549,7 +555,7 @@ static uint8_t lobby_enter_code(void) {
     lb_line(7, "BREAK CANCEL");
     edge = lobby_frame();
     *draw_at(MENU_X + 13 + pos * 2, MENU_Y + 5) = T_ARR_UP;
-    key = plat_key_char();
+    key = lobby_chr;
     if (key != last_key) {                /* a key typed: not a direction too (the Spectrum's Q A O P) */
       last_key = key;
       if (key == 0x1b) return 0;
@@ -568,6 +574,7 @@ static uint8_t lobby_enter_code(void) {
         continue;
       }
     }
+    if (key) continue;                    /* a key held: no direction (the Spectrum's Q A O P) */
     if (edge & (KEY_UP | KEY_DOWN)) {
       q = strchr(code_alphabet, net_code[pos]);
       i = q ? (uint8_t)(q - code_alphabet) : (edge & KEY_UP) ? 23 : 0;     /* blank: UP gives A, DOWN Z */
@@ -690,10 +697,10 @@ static uint8_t lobby(void) {
 #ifdef HOST
     if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby state=%u count=%u flags=%u setup=%u row5=%s\n", st.state, lb_count, lb_flags, lb_setup, lobby_lines[5]);
 #endif
-    k = lobby_keys | input_now(menu_inputs[0]);    /* player 1's joystick starts too */
+    k = lobby_keys;
     lb_held &= k;
     k &= (uint8_t)~lb_held;
-    if (plat_break()) {
+    if (lobby_brk) {
       k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE) */
       if (lb_brk) {
         if (!(lb_flags & FLAG_BREAK)) { lobby_leave(); return 0; }

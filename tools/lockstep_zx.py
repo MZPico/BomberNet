@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Two emulated ZX Spectrums with a Spectranet play a network match through
-the relay: A hosts, B joins by code, both ready up, then the state hashes of
-both are compared frame by frame.
+"""Emulated ZX Spectrums with a Spectranet in a lasting room (docs/rooms-design.md)
+through the relay: A hosts (HOST, SPACE in the blank code entry: a random
+code), B joins by code, A starts the match from the lobby (the relay counts
+down), then the state hashes of the machines are compared frame by frame.
 
-  tools/lockstep_zx.py [steps]           local relay (127.0.0.1:8765)
+  tools/lockstep_zx.py [steps]           local relay (127.0.0.1, RELAY_PORT or 8765)
   RELAY=real tools/lockstep_zx.py        production, api.mzpico.com
-  PLAYERS=3 LOCAL_A=2 LOCAL_B=1 ...      seats as in tools/lockstep_test.py
-  B_BUILD=build/v020/build/zx ...        B runs another build (its bomber and bomber.map)
+  PLAYERS=3 LOCAL_A=2 LOCAL_B=1 ...      local players per machine (PLAYERS: the old builds' room size)
+  B_BUILD=build/v031/build/zx ...        B runs another build (its bomber and bomber.map); an old one
+                                         (0.2.0 to 0.3.1, no lasting rooms): both old play a classic
+                                         room as before, one old and one new must end with BUILD MISMATCH
   A_BUILD=build/zx128 ...                A too; a build with a bank6 file is a 128K Spectrum,
                                          an eLeMeNt with an ESP-01 when that is its driver
   A_NEXT=1, B_NEXT=1 ...                 that machine is a ZX Spectrum Next with its ESP instead
@@ -17,194 +20,454 @@ both are compared frame by frame.
   STACK_MIN=100 ...                      fail when the stack watermark leaves fewer bytes unused above the program
   PROF=_net_send,_ws_poll,...            A's time per game frame in each of these functions, entry to
                                          return (calls they make included)
-  BREAK_AT=40 ...                        A leaves with BREAK after 40 frames: A ends with
-                                         MATCH LEFT, B with the other player gone
+  MACHINES=4 ...                         four Spectrums (A hosts, B, C, D join; all A_BUILD)
+The lasting room's own (the relay drives the lobby; every match is played to its end, a
+deathmatch: the losers drop bombs where they stand, the winner pushes into its corner's wall):
+  MATCHES=3 ...                          three matches in a row, the hashes compared in each, the
+                                         lobby's scores checked after each
+  CODE=ANNA ...                          A types a chosen code on its keys, B types it too
+  JOIN=LIST ...                          B joins through the list of open rooms (SPACE, the code blank)
+  SITOUT=1 ...                           B holds BREAK from the countdown past its end: B sits the
+                                         match out and stays in the room, then plays the next one
+                                         (LOCAL_A=2 by default then, so that A alone can play)
+  CANCEL=1 ...                           A holds BREAK in the countdown: cancelled, A stays the host;
+                                         then the match starts as usual
+  AWAY=1 ...                             B presses nothing through a match: AWAY in the lobby, out of
+                                         the next match (A plays alone, LOCAL_A=2), back after a key
+  BREAK_AT=40 ...                        A forfeits with BREAK held for a second after 40 frames: A is
+                                         back in its lobby, still in the room, B plays on; then B
+                                         forfeits too (NOBODY LEFT) and a new match starts
   CUT_AT=200 ...                         A's link goes silent after 200 frames, its connection
-                                         kept open: both must end with CONNECTION LOST (9), about
-                                         10 s (of A's emulated time) later
+                                         kept open: A must end with CONNECTION LOST (9) about 10 s
+                                         (of A's emulated time) later; B plays on (the relay gives up
+                                         on A; until step 6 of the design A's keys arrive as FFh)
 """
 import re, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from zxemu import ZX, sym_from_map, run_together
+from zxemu import ZX, sym_from_map
 
-A_BUILD = os.environ.get('A_BUILD', 'build/zx')
-M = os.path.join(A_BUILD, 'bomber.map')
-S = lambda n: sym_from_map(M, n)
-B_BUILD = os.environ.get('B_BUILD', 'build/zx')
-SB = lambda n: sym_from_map(os.path.join(B_BUILD, 'bomber.map'), n)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
-PLAYERS, LOCAL_A, LOCAL_B = int(os.environ.get('PLAYERS', 2)), int(os.environ.get('LOCAL_A', 1)), int(os.environ.get('LOCAL_B', 1))
-relay = None if os.environ.get('RELAY') == 'real' else ('127.0.0.1', 8765)
-F, SYNC, TM, SH, FN = S('_flush_screen'), S('_plat_frame_sync'), S('_title_mode'), S('_state_hash'), S('_frame_no')
-MN, MM, MP, ML, NC, NA, NAB, NS, NT, NTOT, NDLY = (S(n) for n in ('_menu_net', '_menu_mode', '_menu_players', '_menu_local',
-    '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_table', '_net_total', '_net_delay'))
-
-
-# the game's variables are in page 0 (a 128K may stand in bank 6 when it is read)
-def gr(z, addr, n): return z.read(addr, n, page=0)
-def g8(z, addr): return gr(z, addr, 1)[0]
-def g16(z, addr): return int.from_bytes(gr(z, addr, 2), 'little')
-def gp(z, addr, data, page=0): z.poke(addr, data, page=page)
-
-def inst(build, next_=False):
-    b6 = os.path.join(build, 'bank6')
-    esp = os.path.exists(b6) and 'stream_rx' in open(b6 + '.map').read()      # the ESP-01 driver in bank 6
-    if next_ and not esp: sys.exit(f'{build}: a Next needs the ESP driver in bank 6 (A_NEXT/B_NEXT)')
-    if esp and next_: esp = 'next'
-    z = ZX(spectranet=not esp, esp01=esp, relay=relay, bank6=b6 if os.path.exists(b6) else None)
-    z.load(os.path.join(build, 'bomber'))
-    return z
-
-
-def frames(n, *ms):                        # n frames on each, the machines running side by side
-    run_together(ms, [F if z is a else FB for z in ms], n)
-
-
-def tap(z, key, n=3, *others):
-    z.press(key); frames(n, z, *others); z.release(key); frames(1, z, *others)
-
-
-t0 = time.time()
-stack_short = False                                # STACK_MIN=n: fail when the stack left fewer bytes unused
-a, b = inst(A_BUILD, os.environ.get('A_NEXT') == '1'), inst(B_BUILD, os.environ.get('B_NEXT') == '1')
-FB, TMB, SHB, FNB, NSB, NAB_B, NDLY_B = (SB(n) for n in ('_flush_screen', '_title_mode', '_state_hash', '_frame_no',
-    '_net_slot', '_net_abort', '_net_delay'))
-BSS = {a: S('__BSS_END_tail'), b: SB('__BSS_END_tail')}
-# stack watermark (page 0 on a 128K): up to 32 bytes under the stack pointer now (the program's stack is at the top)
-TOP = {z: (z.sp - 32 if BSS[z] < z.sp - 32 <= 0xffff else 0xff00) for z in (a, b)}
-for z in (a, b): z.poke(BSS[z], bytes([0xa5]) * (TOP[z] - BSS[z]), page=0)
-frames(4, a, b)
-gp(a, MM, [1]); gp(a, MP, [PLAYERS]); gp(a, MN, [1]); gp(a, ML, [LOCAL_A])
-gp(b, SB('_menu_net'), [2]); gp(b, SB('_menu_local'), [LOCAL_B])
-before = gr(a, NC, 4)
-tap(a, 'SPACE', 4, b)                                            # A creates the room
-for _ in range(600):                                             # the reply takes real time
-    if gr(a, NC, 4) != before: break
-    frames(1, a, b)
-code = gr(a, NC, 4).decode(); print('room code', code, flush=True)
-gp(b, SB('_net_code'), code.encode())
-tap(b, 'SPACE', 4, a); frames(4, a, b); tap(b, 'SPACE', 4, a)  # B: code screen, join
-for _ in range(600):
-    if g8(b, NSB) == 1 and g8(a, S('_s_members')) >= 2: break
-    frames(1, a, b)
-print('slots: A', g8(a, NS), 'B', g8(b, NSB), flush=True)
-frames(40, a, b)                                                 # lobby: delay measured, seats taken
-tap(a, 'SPACE', 4, b); tap(b, 'SPACE', 4, a)                     # both ready (the host goes out last)
-for _ in range(200):
-    if g8(a, TM) == 0 and g8(b, TMB) == 0: break
-    frames(1, a, b)
-print('in game: title_mode', g8(a, TM), g8(b, TMB), 'net_active', g8(a, NA), g8(b, SB('_net_active')),
-      '| seats', g8(a, NTOT), gr(a, NT, 4).hex(), '| delay', g8(a, NDLY), g8(b, NDLY_B), flush=True)
-KEYS = os.environ.get('KEYS')
+E = os.environ.get
+relay = None if E('RELAY') == 'real' else ('127.0.0.1', int(E('RELAY_PORT', 8765)))
+PLAYERS, LOCAL_B = int(E('PLAYERS', 2)), int(E('LOCAL_B', 1))
+MATCHES, CODE, JOIN, SITOUT, CANCEL, AWAY = int(E('MATCHES', 0)), E('CODE', ''), E('JOIN', ''), E('SITOUT'), E('CANCEL'), E('AWAY')
+LOCAL_A = int(E('LOCAL_A', 2 if SITOUT or AWAY else 1))
+BREAK_AT, CUT_AT, KEYS = int(E('BREAK_AT', 0)), int(E('CUT_AT', 0)), E('KEYS')
+NMACH = int(E('MACHINES', 2))
+HP = 16
+UP, DOWN, RIGHT, LEFT, FIRE = 0x01, 0x02, 0x04, 0x08, 0x10
 SETS = ({0x01: 'Q', 0x02: 'A', 0x08: 'O', 0x04: 'P', 0x10: 'SPACE'},      # key set A (local player 1)
         {0x01: '9', 0x02: '8', 0x08: '6', 0x04: '7', 0x10: '0'})          # key set B (local player 2)
+WALL = (LEFT, RIGHT, UP, DOWN)            # per player: into the wall of its deathmatch corner (no step)
+
+
+class Mach:
+    """One Spectrum: its build's symbols, its memory (the game's variables in page 0), its keys."""
+    def __init__(self, name, build, next_=False):
+        self.name, self.build = name, build
+        self.map = os.path.join(build, 'bomber.map')
+        text = open(self.map).read()
+        self.old = '_lobby_lines' not in text               # 0.2.0 to 0.3.1: the classic lobby
+        b6 = os.path.join(build, 'bank6')
+        esp = os.path.exists(b6) and 'stream_rx' in open(b6 + '.map').read()      # the ESP-01 driver in bank 6
+        if next_ and not esp: sys.exit(f'{build}: a Next needs the ESP driver in bank 6 (A_NEXT/B_NEXT)')
+        if esp and next_: esp = 'next'
+        self.z = ZX(spectranet=not esp, esp01=esp, relay=relay, bank6=b6 if os.path.exists(b6) else None)
+        self.z.load(os.path.join(build, 'bomber'))
+        self.F = self.S('_flush_screen')
+        self.z.set_breakpoint(self.F)
+        self.held = set()
+        self.seen = {}                                      # (seed, frame // HP * HP) -> hash
+        self.kpos = 0
+        self.last = {}                                      # seed -> the last frame seen
+        self.abort = 0                                      # the first abort seen in a match
+    def S(self, n): return sym_from_map(self.map, n)
+    def rd(self, n, k=1): return self.z.read(self.S(n), k, page=0)
+    def r8(self, n): return self.rd(n)[0]
+    def r16(self, n): return int.from_bytes(self.rd(n, 2), 'little')
+    def wr(self, n, data): self.z.poke(self.S(n), bytes(data), page=0)
+    def rows(self):
+        if self.old: return [''] * 8
+        d = self.rd('_lobby_lines', 8 * 31)
+        return [d[r * 31:r * 31 + 31].split(b'\0')[0].decode('latin-1') for r in range(8)]
+    def has(self, s): return any(s in r for r in self.rows())
+    def code(self): return self.rd('_net_code', 4).decode('latin-1')
+    def keys(self, want):                                   # the keys down from now on (names)
+        want = set(want)
+        for k in self.held - want: self.z.release(k)
+        for k in want - self.held: self.z.press(k)
+        self.held = want
+    def in_match(self): return self.r8('_title_mode') == 0
+
+
+def frames(n, cond=None):
+    """n flushes on every machine, the machines side by side (each one TV frame quantum in turn);
+    with cond: until cond() holds, at most n; returns cond()'s last value"""
+    left = {m: n for m in MS}
+    while any(left.values()):
+        for m in MS:
+            if m.z.step() == m.F:
+                on_flush(m)
+                if left[m]: left[m] -= 1
+                if cond and cond(): return True
+    return cond() if cond else None
+
+
+def until(cond, n, what):
+    if not frames(n, cond):
+        for m in MS:
+            m.z.screenshot(f'build/zx_net_{m.name}.png')
+            print(f'{m.name}: title_mode {m.r8("_title_mode")} code {m.code()!r} rows ' + ' | '.join(r.strip() for r in m.rows()), flush=True)
+        sys.exit(f'FAIL: {what} (not within {n} frames)')
+
+
+def tap(m, key, n=3):
+    m.z.press(*key) if isinstance(key, tuple) else m.z.press(key)
+    frames(n)
+    m.z.release(*key) if isinstance(key, tuple) else m.z.release(key)
+    frames(2)
+
+
+# ---- what each machine does at its flushes: hashes, and the players' keys in a match ----
+DRIVE = {}                     # machine -> function(m, frame) giving the keys (names) in a match
+def on_flush(m):
+    if m.in_match() and (m.old or m.r8('_net_active')):
+        f = m.r16('_frame_no')
+        sd = m.r16('_match_seed')
+        if f >= HP: m.seen[(sd, (f // HP) * HP)] = m.r16('_state_hash').to_bytes(2, 'little').hex()
+        m.last[sd] = max(m.last.get(sd, 0), f)
+        d = DRIVE.get(m)
+        m.kpos += 1
+        if d: m.keys(d(m, m.kpos))                          # (by flushes: frame_no stands still in a round's box)
+    elif m.held and DRIVE.get(m):
+        m.keys(())                                          # back in the lobby: hands off
+
+
+def seats(m):
+    """the players seated on m in this match: (player index, local index)"""
+    t, slot, total = m.rd('_net_table', 4), m.r8('_net_slot'), m.r8('_net_total')
+    return [(i, b & 3) for i, b in enumerate(t[:total]) if b != 0xFF and b >> 2 == slot]
+
+
+def ender(winner):
+    """a deathmatch to its end: every player but the winner drops bombs where it stands (its fire also
+    leaves the round's box), the winner pushes into its corner's wall now and then (or presses nothing:
+    winner idle, AWAY)"""
+    def drive(m, f):
+        want = set()
+        for i, local in seats(m):
+            if local > 1: continue
+            k = (WALL[i] if f % 40 < 2 else 0) if i == winner else (FIRE if f % 6 < 2 else 0)
+            if i == winner and m in IDLE: k = 0
+            want |= {SETS[local][b] for b in SETS[local] if k & b}
+        return want
+    return drive
+
+
+def walker(key):
+    return lambda m, f: {key}
+
+
+krec = None
 if KEYS:
     kd = open(KEYS, 'rb').read(); krec = [kd[16 + i * 6:20 + i * 6] for i in range((len(kd) - 16) // 6)]
-    kpos, held = {a: 0, b: 0}, {a: set(), b: set()}
+def recorded(first):
+    def drive(m, f):
+        r = krec[(f - 1) % len(krec)]
+        return {k for j in range(2) for bit, k in SETS[j].items() if r[first + j] & bit}
+    return drive
+
+
+# ---- the lobby, the new builds' ----
+def host(m, local, code=''):
+    m.wr('_menu_mode', [1]); m.wr('_menu_net', [1]); m.wr('_menu_local', [local])
+    tap(m, 'SPACE', 4)
+    until(lambda: m.code() == '----' and m.has('CHOOSE A ROOM CODE'), 200, f'{m.name}: the code entry')
+    for ch in code: tap(m, ch, 3)                          # typed on its keys
+    if code: until(lambda: m.has('SPACE HOST'), 50, f'{m.name}: the code typed ({m.code()})')
+    tap(m, 'SPACE', 4)
+    until(lambda: m.has('LEFT RIGHT MODE') or m.has('SPACE START'), 600, f'{m.name}: its lobby as the host')
+    return m.code()
+
+
+def join(m, local, code='', typed=False, expect='MACHINE 1 STARTS'):
+    m.wr('_menu_net', [2]); m.wr('_menu_local', [local])
+    tap(m, 'SPACE', 4)
+    until(lambda: m.code() == '----' and m.has('TYPE THE ROOM CODE'), 200, f'{m.name}: the code entry')
+    if typed:
+        for ch in code: tap(m, ch, 3)
+    elif code: m.wr('_net_code', code.encode())
+    if code: until(lambda: m.has('SPACE JOIN'), 50, f'{m.name}: the code in the entry ({m.code()})')
+    tap(m, 'SPACE', 4)
+    if expect: until(lambda: m.has(expect), 600, f'{m.name}: "{expect}" in its lobby')
+
+
+def start(hm, players, others=()):
+    until(lambda: hm.has('SPACE START'), 300, f'{hm.name}: SPACE START')
+    for m in players: m.kpos = 0
+    tap(hm, 'SPACE', 4)
+    until(lambda: all(m.in_match() for m in players), 1500, 'the match started on ' + ' '.join(m.name for m in players))
+    for m in others: assert not m.in_match(), f'{m.name} plays but should not'
+    print(f'in game: {" ".join(m.name for m in players)}: seats {hm.r8("_net_total")} {hm.rd("_net_table", 4).hex()} '
+          f'| delay {" ".join(str(m.r8("_net_delay")) for m in players)} | slots {" ".join(str(m.r8("_net_slot")) for m in players)} '
+          f'| seed {hm.r16("_match_seed"):04x} | {time.time() - t0:.0f} s', flush=True)
+    return hm.r16('_match_seed')
+
+
+def play_out(players, winner_machine=None, limit=6000):
+    """the match to its end on every machine (back in the lobby)"""
+    w = (seats(winner_machine)[0][0] if winner_machine else players[0].r8('_net_total') - 1)
+    for m in players: DRIVE[m] = ender(w)
+    until(lambda: not any(m.in_match() for m in players), limit, 'the match ended')
+    for m in players: DRIVE.pop(m, None); m.keys(())
+
+
+def compare(seed, players, label):
+    keys = [set(k for k in m.seen if k[0] == seed) for m in players]
+    common = sorted(k for k in set.intersection(*keys) if all(m.last[seed] >= k[1] + HP - 1 for m in players))   # whole buckets
+    mism = [k for k in common if len({m.seen[k] for m in players}) > 1]
+    for k in mism: print(f'frame {k[1]}: ' + ' '.join(f'{m.name} {m.seen[k]}' for m in players) + ' MISMATCH')
+    print(f'{label}: {len(common)} hashed frames compared, {len(mism)} mismatches', flush=True)
+    return common, mism
+
+
+IDLE = set()
+t0 = time.time()
+stack_short = False
+A_BUILD, B_BUILD = E('A_BUILD', 'build/zx'), E('B_BUILD', 'build/zx')
+a = Mach('A', A_BUILD, E('A_NEXT') == '1')
+MS = [a] + [Mach(n, B_BUILD if n == 'B' else A_BUILD, n == 'B' and E('B_NEXT') == '1') for n in 'BCD'[:NMACH - 1]]
+b = MS[1]
+for m in MS:                      # stack watermark (page 0 on a 128K): up to 32 bytes under the stack pointer now
+    m.bss = m.S('__BSS_END_tail')
+    m.top = m.z.sp - 32 if m.bss < m.z.sp - 32 <= 0xffff else 0xff00
+    m.z.poke(m.bss, bytes([0xa5]) * (m.top - m.bss), page=0)
+frames(4)
+if E('QUIET'):
+    for m in MS: m.wr('_plat_tone', b'\xc9')                 # plat_tone returns at once
+fails = []
+
+
+def check(ok, what):
+    print(('ok:   ' if ok else 'FAIL: ') + what, flush=True)
+    if not ok: fails.append(what)
+
+
+def finish(extra_ok=True):
+    for m in MS:
+        m.z.screenshot(f'build/zx_net_{m.name}.png')
+        if m.z.esp: m.z.esp._deliver()
+        if m.z.esp: print(f'{m.name}: ESP receive FIFO, bytes lost: {m.z.esp.lost}' + (f', sent with the UART set wrong: {m.z.esp.garbled}' if hasattr(m.z.esp, 'garbled') else ''))
+        mem = m.z.read(m.bss, m.top - m.bss, page=0)
+        used_from = next((m.bss + i for i, v in enumerate(mem) if v != 0xa5), m.top)
+        print(f'{m.name}: stack reached {used_from:04x} (marked up to {m.top:04x}), {used_from - m.bss} bytes above the program left unused')
+        if E('STACK_MIN') and used_from - m.bss < int(E('STACK_MIN')):
+            print(f'{m.name}: FAIL: fewer than STACK_MIN={E("STACK_MIN")} bytes left unused'); fails.append('stack')
+        if E('STACK_DUMP'):              # the deepest calls: the code addresses left in the stack's lowest part
+            code = sorted((int(x.group(2), 16), x.group(1)) for x in
+                          (re.match(r'(_\w+)\s+= \$([0-9A-F]+) ; addr, public, [^,]*, \S+, code', l) for l in open(m.map)) if x)
+            top = m.z.read(used_from, 0x10000 - used_from, page=0)
+            for off in range(0, min(len(top) - 1, 160), 2):
+                w = top[off] | top[off + 1] << 8
+                fn = max((c for c in code if c[0] <= w), default=None)
+                if fn and w - fn[0] < 3000 and w > 0x5dc0: print(f'   {used_from + off:04x}: {w:04x} {fn[1]}+{w - fn[0]}')
+    lost = any(m.z.esp and m.z.esp.lost for m in MS)
+    if lost: fails.append('ESP receive FIFO overflowed')
+    print(f'done: {time.time() - t0:.0f} s, {sum(m.z.sn_calls for m in MS)} Spectranet calls; ' + ('passed' if not fails and extra_ok else 'FAILED: ' + '; '.join(fails)))
+    sys.exit(0 if not fails and extra_ok else 1)
+
+
+# ================= old builds: the classic room (0.2.0 to 0.3.1) =================
+def old_host(m):
+    m.wr('_menu_mode', [1]); m.wr('_menu_players', [PLAYERS]); m.wr('_menu_net', [1]); m.wr('_menu_local', [LOCAL_A])
+    before = m.code()
+    tap(m, 'SPACE', 4)
+    until(lambda: m.code() != before, 600, f'{m.name}: a room')
+    return m.code()
+
+
+def old_join(m, code):
+    m.wr('_menu_net', [2]); m.wr('_menu_local', [LOCAL_B]); m.wr('_net_code', code.encode())
+    tap(m, 'SPACE', 4); frames(4); tap(m, 'SPACE', 4)
+
+
+if a.old or b.old:
+    if a.old and b.old:                                     # classic, as before the lasting rooms
+        code = old_host(a); print('room code', code, flush=True)
+        old_join(b, code)
+        until(lambda: b.r8('_net_slot') == 1 and a.r8('_s_members') >= 2, 600, 'B joined')
+        frames(40)
+        tap(a, 'SPACE', 4); tap(b, 'SPACE', 4)              # both ready (the host goes out last)
+        until(lambda: a.in_match() and b.in_match(), 400, 'the classic match started')
+        a.z.press('P'); b.z.press('O')
+        until(lambda: min(a.r16('_frame_no'), b.r16('_frame_no')) >= N, N * 3, f'{N} frames')
+        common = sorted(set(a.seen) & set(b.seen)); mism = [k for k in common if a.seen[k] != b.seen[k]]
+        print(f'classic room: {len(common)} hashed frames compared, {len(mism)} mismatches; abort flags {a.r8("_net_abort")}/{b.r8("_net_abort")}')
+        check(common and not mism and not a.r8('_net_abort') and not b.r8('_net_abort'), 'two old builds play a classic room on this relay')
+    elif b.old:                                             # a new host, an old joiner
+        code = host(a, LOCAL_A); print('room code', code, flush=True)
+        old_join(b, code)
+        frames(300)
+        check(a.has('WAITING FOR PLAYERS') and not a.has('2 ZX') and b.r8('_title_mode') == 1 and not b.r8('_net_active'),
+              'the old joiner is refused (BUILD MISMATCH), the new host waits alone')
+    else:                                                   # an old host, a new joiner
+        code = old_host(a); print('room code', code, flush=True)
+        join(b, LOCAL_B, code, expect='BUILD MISMATCH')
+        check(b.has('UPDATE TO THE LATEST VERSION'), 'the new joiner shows BUILD MISMATCH, UPDATE TO THE LATEST VERSION')
+    finish()
+
+
+# ================= the lasting room =================
+code = host(a, LOCAL_A, CODE)
+print('room code', code, (f'(chosen {CODE}: ' + a.rows()[0].strip() + ')') if CODE else '', f'{time.time() - t0:.0f} s', flush=True)
+if CODE: check(a.has(f'ROOM {CODE}'), f'A\'s lobby names the chosen code {CODE}')
+if JOIN == 'LIST':
+    join(b, LOCAL_B, expect='OPEN ROOMS')
+    until(lambda: any(code in r or (CODE and CODE in r) for r in b.rows()[1:7]), 300, 'B: A\'s room in the list')
+    print('B\'s list: ' + ' | '.join(r.strip() for r in b.rows() if r.strip()), flush=True)
+    mine = lambda: next((i for i, r in enumerate(b.rows()) if 1 <= i <= 6 and r.startswith((CODE or code) + ' ')), None)
+    for _ in range(25):                                     # the highlight onto A's room, by its code (other rooms may be listed)
+        if mine() is not None and b.r8('_lobby_hl') & (1 << mine()): break
+        tap(b, 'A', 3)                                      # DOWN
+    check(mine() is not None and bool(b.r8('_lobby_hl') & (1 << mine())), 'A\'s room highlighted in B\'s list')
+    tap(b, 'SPACE', 4)
+    until(lambda: b.has('MACHINE 1 STARTS'), 600, 'B joined from the list')
+    check(b.code() == code, f'B joined A\'s room from the list ({b.code()})')
 else:
-    a.press('P'); b.press('O')                                   # both walk: inputs cross the network
-def drive(z, first):                               # at each flush: the next record's keys for z's local players
-    if not KEYS: return
-    r = krec[kpos[z] % len(krec)]; kpos[z] += 1
-    want = {k for j in range(2) for bit, k in SETS[j].items() if r[first + j] & bit}
-    for k in held[z] - want: z.release(k)
-    for k in want - held[z]: z.press(k)
-    held[z] = want
-if os.environ.get('QUIET'):
-    gp(a, S('_plat_tone'), b'\xc9'); gp(b, SB('_plat_tone'), b'\xc9')   # plat_tone returns at once
-HP = 16
-seen = {'A': {}, 'B': {}}
-work, netw = [], []                                # A: flush and colours (flush .. frame sync), network (input_poll)
-IP, UB = S('_input_poll'), S('_update_bombs')
-for x in (SYNC, IP, UB): a.set_breakpoint(x)
-PROF = {S(n): n for n in os.environ.get('PROF', '').split(',') if n}
-for x in PROF: a.set_breakpoint(x)
-prof, pcalls, open_calls = {}, {}, {}             # name -> T-states; return address -> (name, sp, start)
-last = {}
-def on_flush(i, z):                                # every frame of each machine
-    name = 'AB'[i]
-    f = g16(z, FN if z is a else FNB)
-    if f >= HP: seen[name][(f // HP) * HP] = g16(z, SH if z is a else SHB).to_bytes(2, 'little').hex()
-    drive(z, 0 if z is a else 2)
-def step_a():                                      # A's own quanta, to time its frames
-    pc = a.step()
-    if pc in PROF and work:                         # an entry, in the game: its return is the address on the stack
-        ret = a.read16(a.sp)
-        if ret not in open_calls:
-            open_calls[ret] = (PROF[pc], a.sp, a.now()); a.set_breakpoint(ret)
-    if pc in open_calls and a.sp == open_calls[pc][1] + 2:
-        n, _, t = open_calls.pop(pc)
-        prof[n] = prof.get(n, 0) + a.now() - t; pcalls[n] = pcalls.get(n, 0) + 1
-    if pc == SYNC:
-        if 'flush' in last: work.append((a.now() - last.pop('flush')) / 3500.0)
-    elif pc == IP: last['ip'] = a.now()
-    elif pc == UB:
-        if 'ip' in last: netw.append((a.now() - last.pop('ip')) / 3500.0)
-    elif pc == F: last['flush'] = a.now(); on_flush(0, a); return 1
-    return 0
-done_a = done_b = 0
-BREAK_AT = int(os.environ.get('BREAK_AT', 0))
-CUT_AT = int(os.environ.get('CUT_AT', 0))
+    join(b, LOCAL_B, CODE or code, typed=bool(CODE))
+for m in MS[2:]: join(m, 1, code)
+until(lambda: a.has(f'{len(MS)} ZX'), 300, f'A sees {len(MS)} machines')
+print('A\'s lobby: ' + ' | '.join(r.strip() for r in a.rows() if r.strip()), flush=True)
+
+if CANCEL:
+    until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')
+    tap(a, 'SPACE', 4)
+    until(lambda: a.has('BREAK CANCELS'), 300, 'A: the countdown')
+    a.z.press('CAPS SHIFT', 'SPACE')
+    until(lambda: a.has('START CANCELLED'), 300, 'A: cancelled')
+    frames(60)                                              # held on (about 4 s)
+    check(not a.in_match() and a.has('SPACE START') and b.has('START CANCELLED'), 'the host\'s held BREAK cancels; it stays the host')
+    a.z.release('CAPS SHIFT', 'SPACE'); frames(5)
+
+if SITOUT:
+    until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')
+    tap(a, 'SPACE', 4)
+    until(lambda: b.has('PRESS BREAK TO SIT OUT'), 300, 'B: the countdown')
+    b.z.press('CAPS SHIFT', 'SPACE')
+    until(lambda: b.has('YOU SIT OUT THIS MATCH'), 300, 'B: sitting out')
+    until(lambda: a.in_match(), 1500, 'A in the match')
+    frames(40)                                              # B still holds BREAK
+    check(not b.in_match() and b.has('YOU SIT OUT THIS MATCH') and a.r8('_net_total') == LOCAL_A, 'B sits out, holding BREAK past the start, and stays in the room')
+    b.z.release('CAPS SHIFT', 'SPACE')
+    seed = a.r16('_match_seed')
+    play_out([a])
+    check(b.has('MATCH') or b.has('WINS'), 'B in the lobby after A\'s match: ' + b.rows()[5].strip())
+
+if AWAY:
+    seed = start(a, MS)
+    IDLE.add(b)
+    play_out(MS, winner_machine=b)
+    IDLE.discard(b)
+    until(lambda: b.has('AWAY - PRESS ANY KEY') and a.has('AWAY'), 300, 'B AWAY')
+    check(True, 'B pressed nothing through the match: AWAY')
+    start(a, [a], others=[b])
+    frames(30)
+    check(not b.in_match() and a.r8('_net_total') == LOCAL_A, 'the AWAY machine is out of the next match')
+    play_out([a])
+    tap(b, 'O', 3)
+    until(lambda: not b.has('AWAY'), 300, 'B back after a key')
+    check(True, 'a key clears AWAY')
+
+if MATCHES:
+    for k in range(MATCHES):
+        seed = start(a, MS)
+        play_out(MS)
+        common, mism = compare(seed, MS, f'match {k + 1}')
+        check(common and not mism, f'match {k + 1}: the hashes agree')
+        until(lambda: a.has('WINS THE MATCH') or a.has('GAME OVER'), 300, 'the result in the lobby')
+        print(f'after match {k + 1}: ' + ' | '.join(r.strip() for r in a.rows()[1:1 + len(MS)]) + ' | ' + a.rows()[5].strip(), flush=True)
+        w = MS[-1]                                          # the last seated player wins (seat 2: B with LOCAL_A=1)
+        wrow = a.rows()[1 + MS.index(w)]
+        if LOCAL_A == 1 and LOCAL_B == 1: check(wrow.rstrip().endswith(f' {k + 1}'), f'{w.name}\'s score {k + 1} in the lobby')
+    finish()
+
+# ---- one match: N steps of play (or BREAK_AT / CUT_AT) ----
+seed = start(a, MS)
+if KEYS:
+    for m in MS: DRIVE[m] = recorded(0 if m is a else 2)
+else:
+    DRIVE[a], DRIVE[b] = walker('P'), walker('O')            # both walk: inputs cross the network
+IP, UB, SYNC = a.S('_input_poll'), a.S('_update_bombs'), a.S('_plat_frame_sync')
+for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
+PROF = {a.S(n): n for n in E('PROF', '').split(',') if n}
+for x in PROF: a.z.set_breakpoint(x)
+prof, pcalls, open_calls, last, work, netw = {}, {}, {}, {}, [], []
+fa0 = a.r16('_frame_no')
+done = {m: 0 for m in MS}
 cut_t = cut_after = None
-end = a.now() + 120 * 3500000
-while (done_a < N or done_b < N) and a.now() < end:
-    done_a += step_a()
-    if BREAK_AT and done_a == BREAK_AT: a.press('CAPS SHIFT', 'SPACE')
-    if CUT_AT and done_a == CUT_AT and cut_t is None: a.cut = True; cut_t = a.now()
-    if cut_t is not None and cut_after is None and g8(a, NAB):   # when A gave up (before it hangs up)
-        cut_after = (a.now() - cut_t) / 3500000
-    if b.step() == FB: on_flush(1, b); done_b += 1
-print(f'frames: A {g16(a, FN)} B {g16(b, FNB)} abort {g8(a, NAB)}/{g8(b, NAB_B)}', flush=True)
-common = sorted(set(seen['A']) & set(seen['B']))
-mism = [f for f in common if seen['A'][f] != seen['B'][f]]
-for f in common: print(f'frame {f}: A {seen["A"][f]} B {seen["B"][f]} {"MISMATCH" if f in mism else "ok"}')
-aborts = (g8(a, NAB), g8(b, NAB_B))
+end = a.z.now() + 120 * 3500000
+while min(done.values()) < N and a.z.now() < end:
+    for m in MS:
+        pc = m.z.step()
+        if m is a and pc is not None:                       # A's own quanta, to time its frames
+            if pc in PROF and work:
+                ret = a.z.read16(a.z.sp)
+                if ret not in open_calls:
+                    open_calls[ret] = (PROF[pc], a.z.sp, a.z.now()); a.z.set_breakpoint(ret)
+            if pc in open_calls and a.z.sp == open_calls[pc][1] + 2:
+                n_, _, t = open_calls.pop(pc)
+                prof[n_] = prof.get(n_, 0) + a.z.now() - t; pcalls[n_] = pcalls.get(n_, 0) + 1
+            if pc == SYNC:
+                if 'flush' in last: work.append((a.z.now() - last.pop('flush')) / 3500.0)
+            elif pc == IP: last['ip'] = a.z.now()
+            elif pc == UB:
+                if 'ip' in last: netw.append((a.z.now() - last.pop('ip')) / 3500.0)
+            elif pc == a.F: last['flush'] = a.z.now()
+        if pc == m.F:
+            on_flush(m); done[m] += 1
+            if m is a and BREAK_AT and done[a] == BREAK_AT: DRIVE.pop(a); a.keys(('CAPS SHIFT', 'SPACE'))
+            if m is a and BREAK_AT and done[a] == BREAK_AT + 17: a.keys(())
+            if m is a and CUT_AT and done[a] == CUT_AT and cut_t is None: a.z.cut = True; cut_t = a.z.now()
+        if not m.abort and m.r8('_net_abort'): m.abort = m.r8('_net_abort')
+        if cut_t is not None and cut_after is None and a.abort:   # when A gave up (before it hangs up)
+            cut_after = (a.z.now() - cut_t) / 3500000
+    if CUT_AT and cut_after is not None and a.z.now() > cut_t + int((cut_after + 8) * 3500000): break
+    if BREAK_AT and done[a] > BREAK_AT + 17 and not a.in_match(): break
+aborts = tuple(m.abort or m.r8('_net_abort') for m in MS)
+print(f'frames: ' + ' '.join(f'{m.name} {m.r16("_frame_no")}' for m in MS) + f' abort {aborts}', flush=True)
+common, mism = compare(seed, MS, 'the match')
 if len(work) > 20:
     w, nw = sorted(work[10:]), sorted(netw[10:])
     pc = lambda v, q: v[min(len(v) - 1, int(len(v) * q))]
     print(f'A: flush and colours (flush .. frame sync, not the frame\'s whole work: tools/zx_frametime.py), median {pc(w, .5):.1f} ms, 90th {pc(w, .9):.1f}, max {w[-1]:.1f}; '
           f'over 60 ms {sum(x > 60 for x in w)} of {len(w)} ({sum(x > 60 for x in w) / len(w) * 100:.0f} %); '
           f'network (input_poll) median {pc(nw, .5):.1f} ms, 90th {pc(nw, .9):.1f}')
-    if PROF:
-        for n, t in sorted(prof.items(), key=lambda x: -x[1]):
-            print(f'   {n:22} {t / len(work) / 3500.0:5.2f} ms per frame, {pcalls[n] / len(work):5.1f} calls')
-print(f'done: {N} steps, {len(common)} hashed frames compared, {len(mism)} mismatches; abort flags {aborts}; '
-      f'{a.sn_calls + b.sn_calls} Spectranet calls; {time.time() - t0:.0f} s')
-a.screenshot('build/zx_net_A.png'); b.screenshot('build/zx_net_B.png')
-for name, z in (('A', a), ('B', b)):
-    if z.esp: z.esp._deliver()
-    if z.esp: print(f'{name}: ESP receive FIFO, bytes lost: {z.esp.lost}' + (f', sent with the UART set wrong: {z.esp.garbled}' if hasattr(z.esp, 'garbled') else ''))
-    m = z.read(BSS[z], TOP[z] - BSS[z], page=0)
-    used_from = next((BSS[z] + i for i, v in enumerate(m) if v != 0xa5), TOP[z])
-    print(f'{name}: stack reached {used_from:04x} (marked up to {TOP[z]:04x}), {used_from - BSS[z]} bytes above the program left unused')
-    if os.environ.get('STACK_MIN') and used_from - BSS[z] < int(os.environ['STACK_MIN']):
-        print(f'{name}: FAIL: fewer than STACK_MIN={os.environ["STACK_MIN"]} bytes left unused'); stack_short = True
-    if os.environ.get('STACK_DUMP'):                  # the deepest calls: the code addresses left in the stack's lowest part
-        mp = os.path.join(A_BUILD if z is a else B_BUILD, 'bomber.map')
-        code = sorted((int(m.group(2), 16), m.group(1)) for m in
-                      (re.match(r'(_\w+)\s+= \$([0-9A-F]+) ; addr, public, [^,]*, \S+, code', l) for l in open(mp)) if m)
-        top = z.read(used_from, 0x10000 - used_from, page=0)
-        for off in range(0, min(len(top) - 1, 160), 2):
-            w = top[off] | top[off + 1] << 8
-            fn = max((c for c in code if c[0] <= w), default=None)
-            if fn and w - fn[0] < 3000 and w > 0x5dc0: print(f'   {used_from + off:04x}: {w:04x} {fn[1]}+{w - fn[0]}')
+    for n_, t in sorted(prof.items(), key=lambda x: -x[1]):
+        print(f'   {n_:22} {t / len(work) / 3500.0:5.2f} ms per frame, {pcalls[n_] / len(work):5.1f} calls')
+for m in MS: DRIVE.pop(m, None); m.keys(())
 if BREAK_AT:
-    print(f'BREAK at frame {BREAK_AT}: A abort {aborts[0]} (7 = left), B abort {aborts[1]}, A title_mode {g8(a, TM)}')
-    a.release('CAPS SHIFT', 'SPACE'); frames(30, a, b)
-    if a.esp: print(f'A ESP-01 after it: transparent {a.esp.transparent}, connected {a.esp.sock is not None}, '
-                    f'last commands {a.esp.commands[-3:]}')
-    before = gr(a, NC, 4); tap(a, 'SPACE', 4, b)                # A hosts again (the menu kept its settings)
-    for _ in range(600):
-        if gr(a, NC, 4) != before: break
-        frames(1, a, b)
-    again = gr(a, NC, 4) != before
-    print('A hosts again: room', gr(a, NC, 4).decode() if again else 'none')
-    sys.exit(0 if aborts[0] == 7 and aborts[1] and not mism and again else 1)
-for z in (a, b):
-    if z.esp: z.esp._deliver()                                    # bytes due since the last read: into the FIFO, or lost
-lost = any(z.esp and z.esp.lost for z in (a, b))                 # an ESP receive buffer overflowed
+    until(lambda: a.has('MATCH RUNNING - YOU PLAY NEXT'), 600, 'A: back in its lobby')
+    check(not a.in_match() and b.in_match() and not mism, f'A forfeits with BREAK held at frame {BREAK_AT}: in its lobby, in the room; B plays on')
+    frames(30)
+    check(a.has('MATCH RUNNING'), 'A still in the room')
+    b.keys(('CAPS SHIFT', 'SPACE')); frames(17); b.keys(())        # B forfeits too: nobody left
+    until(lambda: a.has('NOBODY LEFT') and b.has('NOBODY LEFT'), 600, 'both back: NOBODY LEFT - MATCH VOID')
+    check(True, 'both forfeited: the match void, both in the lobby')
+    seed = start(a, MS)
+    DRIVE[a], DRIVE[b] = walker('P'), walker('O')
+    f0 = a.r16('_frame_no')
+    frames(100)
+    common, mism = compare(seed, MS, 'the next match')
+    check(common and not mism, 'the next match after the forfeits')
+    finish()
 if CUT_AT:
     print(f'link cut at frame {CUT_AT}: A abort {aborts[0]} after {cut_after if cut_after is None else round(cut_after, 1)} s, '
-          f'B abort {aborts[1]} (9 = CONNECTION LOST)')
-    sys.exit(0 if aborts == (9, 9) and cut_after and 9 <= cut_after <= 12 and not mism and not lost else 1)
-sys.exit(1 if mism or any(aborts) or not common or stack_short or lost else 0)
+          f'B abort {aborts[1]} (9 = CONNECTION LOST), B in the match {b.in_match()}')
+    check(aborts[0] == 9 and cut_after and 9 <= cut_after <= 12 and not mism, 'A: CONNECTION LOST about 10 s after its link went silent')
+    check(aborts[1] == 0 and (b.in_match() or b.has('WINS')) and b.r16('_frame_no') > CUT_AT + 50,
+          f'B plays on (the relay gave up on A): frame {b.r16("_frame_no")}, in the match {b.in_match()}')
+    finish()
+check(common and not mism and not any(aborts), f'{N} steps of the match: the hashes agree, nobody aborted')
+if SITOUT:
+    check(b.in_match() and b.r8('_net_total') == LOCAL_A + LOCAL_B, 'B, who sat out, plays this match')
+finish()

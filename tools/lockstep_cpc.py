@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Two emulated Amstrad CPCs with an M4 board play a network match through
 the relay (tools/cpcemu.py: the M4 at its port interface, real sockets):
-A hosts, B joins by code, both ready up, then the state hashes of both are
+A hosts a lasting room (a random code), B joins by code, A starts the match
+from the lobby (the relay counts down), then the state hashes of both are
 compared frame by frame.
 
-  tools/lockstep_cpc.py [steps]          local relay (127.0.0.1:8765)
+  tools/lockstep_cpc.py [steps]          local relay (127.0.0.1, RELAY_PORT or 8765)
   RELAY=real tools/lockstep_cpc.py       production, api.mzpico.com
-  PLAYERS=3 LOCAL_A=2 LOCAL_B=1 ...      seats as in tools/lockstep_zx.py
+  LOCAL_A=2 LOCAL_B=1 ...                local players per machine, as in tools/lockstep_zx.py
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,7 +16,7 @@ from cpcemu import CPC, sym_from_map, run_together
 M = 'build/cpc/bomber.map'
 S = lambda n: sym_from_map(M, n)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
-PLAYERS, LOCAL_A, LOCAL_B = int(os.environ.get('PLAYERS', 2)), int(os.environ.get('LOCAL_A', 1)), int(os.environ.get('LOCAL_B', 1))
+LOCAL_A, LOCAL_B = int(os.environ.get('LOCAL_A', 1)), int(os.environ.get('LOCAL_B', 1))
 relay = None if os.environ.get('RELAY') == 'real' else ('127.0.0.1', int(os.environ.get('RELAY_PORT', 8765)))
 F, TM, SH, FN = S('_flush_screen'), S('_title_mode'), S('_state_hash'), S('_frame_no')
 MN, MM, MP, ML, NC, NA, NAB, NS, NT, NTOT, NDLY, ND = (S(n) for n in ('_menu_net', '_menu_mode', '_menu_players', '_menu_local',
@@ -45,25 +46,32 @@ for c in (a, b):
 frames(4, a, b)
 a.poke(S('_hit_x'), [9]); a.poke(S('_hit_y'), [5])                # A played before (a hit spot), B is fresh
 print('network device: A', a.read8(ND), 'B', b.read8(ND), flush=True)
-a.poke(MM, [1]); a.poke(MP, [PLAYERS]); a.poke(MN, [1]); a.poke(ML, [LOCAL_A])
+LL = S('_lobby_lines')
+def rows(c): d = c.read(LL, 8 * 31); return [d[r * 31:r * 31 + 31].split(b'\0')[0].decode('latin-1') for r in range(8)]
+def has(c, t): return any(t in r for r in rows(c))
+def until(cond, n, what):
+    for _ in range(n):
+        if cond(): return
+        frames(1, a, b)
+    if not cond():
+        for nm, c in (('A', a), ('B', b)): print(nm, 'code', c.read(NC, 4), 'rows', ' | '.join(r.strip() for r in rows(c)))
+        sys.exit(f'FAIL: {what}')
+a.poke(MM, [1]); a.poke(MN, [1]); a.poke(ML, [LOCAL_A])
 b.poke(MN, [2]); b.poke(ML, [LOCAL_B])
-before = a.read(NC, 4)
-tap(a, 'SPACE', 4, b)                                            # A creates the room
-for _ in range(600):
-    if a.read(NC, 4) != before: break
-    frames(1, a, b)
+tap(a, 'SPACE', 4, b)                                            # A: the code entry (blank)
+until(lambda: a.read(NC, 4) == b'----' and has(a, 'CHOOSE A ROOM CODE'), 300, 'A: the code entry')
+tap(a, 'SPACE', 4, b)                                            # a random code: A creates the room
+until(lambda: has(a, 'LEFT RIGHT MODE'), 600, 'A: its lobby')
 code = a.read(NC, 4).decode(); print('room code', code, f'{time.time() - t0:.1f} s, CPC time A {a.now() / 4e6:.1f} s B {b.now() / 4e6:.1f} s', flush=True)
+tap(b, 'SPACE', 4, a)                                            # B: the code entry, the code put in, join
+until(lambda: b.read(NC, 4) == b'----' and has(b, 'TYPE THE ROOM CODE'), 300, 'B: the code entry')
 b.poke(NC, code.encode())
-tap(b, 'SPACE', 4, a); frames(4, a, b); tap(b, 'SPACE', 4, a)  # B: code screen, join
-for _ in range(600):
-    if b.read8(NS) == 1 and a.read8(S('_s_members')) >= 2: break
-    frames(1, a, b)
+until(lambda: has(b, 'SPACE JOIN'), 50, 'B: the code in the entry')
+tap(b, 'SPACE', 4, a)
+until(lambda: has(b, 'MACHINE 1 STARTS') and has(a, 'SPACE START'), 900, 'B joined')
 print('slots: A', a.read8(NS), 'B', b.read8(NS), f'{time.time() - t0:.1f} s, CPC time A {a.now() / 4e6:.1f} s B {b.now() / 4e6:.1f} s', flush=True)
-frames(40, a, b)                                                 # lobby: delay measured, seats taken
-tap(b, 'SPACE', 4, a); tap(a, 'SPACE', 4, b)                     # both ready, the host last
-for i in range(300):
-    if a.read8(TM) == 0 and b.read8(TM) == 0: break
-    frames(1, a, b)
+tap(a, 'SPACE', 4, b)                                            # A starts: the relay counts down
+until(lambda: a.read8(TM) == 0 and b.read8(TM) == 0, 1500, 'the match started')
 print('in game: title_mode', a.read8(TM), b.read8(TM), 'net_active', a.read8(NA), b.read8(NA),
       '| seats', a.read8(NTOT), a.read(NT, 4).hex(), '| delay', a.read8(NDLY), b.read8(NDLY), flush=True)
 a.press('RIGHT'); b.press('LEFT')                                # both walk: inputs cross the network
