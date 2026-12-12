@@ -339,7 +339,10 @@ slots are dealt again at the next start.
 it has forwarded for that member. That highest frame starts at -1, so a
 member that sent nothing gets F = 0. A member sends from frame 0, one frame
 per step (two when the delay goes up), and never leaves a gap, so every
-frame below F has already gone out.
+frame below F has already gone out. The relay refuses a frame more than 16
+past a member's highest (or above 65535), and writes markers at most 16 at
+a time, the rest with the next inputs: the devices hold 16 frames, and one
+line with a huge frame number must not cost the relay that many markers.
 
 From then on the relay ignores the member's `input`, `hash` and END, and
 fills its match slot with the marker:
@@ -783,7 +786,11 @@ during it wait for the next match. At its end:
 - The relay keeps forwarding input and writing markers while the machines
   finish their last frames.
 - It waits at most 10 s for END from every roster member that is not gone.
-  A straggler is treated as lost and closed.
+  A straggler is treated as lost and closed. A member that leaves after
+  its END is not gone: it has finished, and its END counts.
+- The deathmatch win (BomberNet module) goes first to the player with 3
+  rounds in the END; only when nobody has them, to the only seated player
+  not gone (gone before the end).
 - The ENDs' `frame` and `hash` must agree. If they differ, it counts a
   desync and keeps no score.
 - It then adds the scores and goes back to LOBBY: `room` to every member
@@ -810,8 +817,9 @@ them for the tests. The defaults:
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 
 `relay.py` has two more: `RELAY_TICK_S` (1), how often its timers are
-checked, and `RELAY_TRUST_PROXY`, which takes the address from
-`X-Forwarded-For` (behind a proxy, and for the tests). With an
+checked, and `RELAY_TRUST_PROXY`, which takes the address from the last
+entry of `X-Forwarded-For`, the one the trusted proxy appended (behind a
+proxy, and for the tests). With an
 `RELAY_IDLE_S` under 120 s, the idle warning comes at half the time.
 
 ### The production relay (`workers/site/net.js`)

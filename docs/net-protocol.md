@@ -268,7 +268,7 @@ leaves the room. Any key clears AWAY.
 | `ready` | ignored |
 | `members` | `{"op":"members","count":n,"ready":0}` on joins and leaves and at the end of a match |
 | `start` | at the end of the countdown, to the match's roster only: a new `seed`, `frame` 0, `mask` = the roster's slots |
-| `input` | relayed only to the roster members still in the match; the relay also writes the gone marker |
+| `input` | relayed only to the roster members still in the match; the relay also writes the gone marker. A frame more than 16 past the member's highest so far, or above 65535, is refused (error 10): the devices hold 16 frames |
 | `dropped` | only to a member the relay removes (its own slot: silent, lost, a missing END), and `slot: -1` to everyone when the room closes (idle) |
 | `desync` | as today, to the players; then the room goes back to the lobby |
 | `pong` | the answer to IDLE: `{"op":"pong"}` |
@@ -325,7 +325,8 @@ END, but not its KEYS and IDLE, and writes its slot's **marker** from frame
 F = 1 + the highest frame forwarded for it (that highest starts at -1, so a
 member that sent nothing gets F = 0): at once for every frame up to the
 highest any other roster member has sent, then for each new frame as soon as
-any other member sends input for it. Each frame of each slot is written
+any other member sends input for it (at most 16 at a time: the rest follow
+with the next inputs, as the devices hold 16 frames). Each frame of each slot is written
 once, so every machine assembles the same vector. The markers continue
 through ENDING, until the room is back in the lobby.
 
@@ -357,11 +358,13 @@ machines give up after their own 10 s.
 
 - **ENDING** begins at the first END. Inputs and markers keep flowing. The
   relay waits `RELAY_END_S` (10 s) at most for END from every roster member
-  that is not gone; a straggler is lost and closed.
-- The ENDs' frame and hash must agree; then the scores are added (BomberNet:
-  a deathmatch win for the player with 3 rounds, or for the only seated
-  player left; co-op, the best score per local player), otherwise
-  `RESULTS DIFFER - NO SCORE`.
+  that is not gone; a straggler is lost and closed. A member that leaves
+  after its END is not gone: its END counts.
+- The ENDs' frame and hash must agree; then the scores are added, otherwise
+  `RESULTS DIFFER - NO SCORE`. BomberNet: in a deathmatch the win goes first
+  to the player with 3 rounds; only when nobody has them, to the only
+  seated player not gone (gone before the end: an opponent leaving is a
+  win). Co-op: the best score per local player.
 - Back to the lobby: `room` to each player, `members`, then the lines.
 - **Without a score**, also back to the lobby: a `desync` (`DESYNC - MATCH
   VOID`), no seated roster member left that is not gone, and no input from
@@ -431,7 +434,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
-| `RELAY_TRUST_PROXY` | off | `relay.py` only: `1` takes the address from `X-Forwarded-For` (behind a proxy; the tests) |
+| `RELAY_TRUST_PROXY` | off | `relay.py` only: `1` takes the address from the last entry of `X-Forwarded-For`, the one the proxy appended (behind a proxy; the tests) |
 
 ## Frame budget
 

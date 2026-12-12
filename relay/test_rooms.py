@@ -70,8 +70,8 @@ class Client:
         self.inputs = []             # (slot, frame, data hex) of input lines
         self.changed = asyncio.Event()
 
-    async def open(self, query="", ip=None, bin=False):
-        url = URL + "?game=%d" % GAME + query + ("&bin=1" if bin else "")
+    async def open(self, query="", ip=None, bin=False, game=GAME):
+        url = URL + "?game=%d" % game + query + ("&bin=1" if bin else "")
         headers = {"X-Forwarded-For": ip} if ip else None
         self.ws = await websockets.connect(url, additional_headers=headers)
         self.reader = asyncio.create_task(self._read())
@@ -553,7 +553,17 @@ async def t_forfeit():
     check(not b.closed() and not b.ops("dropped"), "its KEYS and IDLE keep it in the room beyond the silence limit")
     check(await b.wait(lambda: "YOU PLAY NEXT" in b.rows[5]), "it is in the lobby, its lines say so")
     await play([a, c], range(10, 12), data=["00000000", "00000000"])
-    await finish([a, c])
+    await a.send({"op": "hash", "frame": 11, "hash": 0x1234}); await c.send({"op": "hash", "frame": 11, "hash": 0x1234})
+    await b.send({"op": "hash", "frame": 11, "hash": 0x9999})
+    await b.up(end_msg(frame=12, h=0x9999))        # a gone member's hash and END are ignored
+    await a.up(end_msg(frame=12))                  # A has ended: ENDING
+    await c.input(12)
+    check(await a.wait(lambda: (1, 12, MARK) in a.inputs), "markers keep coming in ENDING")
+    n0 = len(c.ops("room"))
+    await c.up(end_msg(frame=12))
+    await c.wait(lambda: len(c.ops("room")) > n0)
+    check(not a.ops("desync") and await a.wait(lambda: "PLAYER 1 WINS" in a.rows[5]),
+          "a gone member's hash and END are ignored: no desync, the ENDs agree")
     check(await b.wait(lambda: b.rows[5].strip() and "YOU PLAY NEXT" not in b.rows[5]) and not b.rows[2].endswith("AWAY"),
           "a forfeiter is never AWAY")
     await close_all([a, b, c])
@@ -708,12 +718,9 @@ async def t_list():
         await j.join(full.code, build=build)
     await asyncio.sleep(1.5)
     check(v.rows[1].startswith(full.code) and "3P" in v.rows[1], "a room with 3 machines is still listed")
-    await joiners[2].join(full.code, build=build)
-    v.auto_ack = False                           # the viewer does not see the refresh
-    await v.tap(SPACE)
-    v.auto_ack = True
-    await v.press(0)
+    await v.tap(SPACE)                           # picked while listed ...
     g = await v.wait(lambda: v.kinds(3))
+    await joiners[2].join(full.code, build=build)  # ... and full before the join
     check(g and g[0] == b"\x03" + full.code.encode(), "SPACE sends GO with the room's real code")
     n = v.recv
     await hosts[1].tap(LEFT)
@@ -731,8 +738,7 @@ async def t_list():
     v4 = await Client("V4").open()
     await v4.join("LIST", build=0x0FFF)
     check(await v4.wait(lambda: "NO OPEN ROOMS - HOST ONE" in v4.rows[1]), "no rooms: NO OPEN ROOMS - HOST ONE")
-    v4.auto_ack = False
-    await v4.wait(lambda: len(v4.kinds(0)) == 4, 3)
+    check(await v4.wait(lambda: len(v4.kinds(0)) == 4, 3), "a viewer gets its 4 NOPs too")
     await v4.close()
     await close_all(hosts + [hidden, classic, other, more] + joiners)
 
@@ -776,6 +782,8 @@ async def t_join_limit():
     await host.wait(lambda: host.rows[0].startswith("ROOM " + word))
 
     async def try_join(ip, code):
+        """ip: what the proxy appended; the client puts a forged address first"""
+        ip = "198.51.100.%d, %s" % (random.randint(1, 250), ip)
         c = await Client("G").open(ip=ip)
         r = await c.join(code)
         await c.close()
@@ -807,9 +815,133 @@ async def t_join_limit():
     await host.close()
 
 
+async def t_frame_limits():
+    print("-- frames far ahead, the marker catch-up")
+    a, b, c = await lasting_room(3)
+    await start_match([a, b, c])
+    await play([a, b], range(41))
+    await c.close()                              # C sent nothing: F = 0, 41 frames to catch up
+    await b.wait(lambda: (2, 15, MARK) in b.inputs)
+    await asyncio.sleep(0.3)
+    check([x[1] for x in b.inputs if x[0] == 2] == list(range(16)), "markers at most 16 at a time")
+    await a.input(41)
+    check(await b.wait(lambda: (2, 31, MARK) in b.inputs) and (2, 32, MARK) not in b.inputs,
+          "the next input brings the next 16")
+    n = len(b.inputs)
+    await a.input(300000)
+    e = await a.wait(lambda: a.ops("error"))
+    check(e and e[0]["code"] == 10 and e[0]["text"] == "frame too far ahead", "a frame far past the member's highest: error 10")
+    await a.input(41 + 17)
+    await a.wait(lambda: len(a.ops("error")) == 2)
+    check(len(a.ops("error")) == 2, "17 past its highest: refused too")
+    p = await Client("P").open()
+    t0 = time.monotonic()
+    await p.send({"op": "ping", "t": 1})
+    check(await p.wait(lambda: p.ops("pong") or p.ops("error"), 2) and time.monotonic() - t0 < 1,
+          "the relay still answers another connection at once")
+    await a.input(42)
+    await b.wait(lambda: len(b.inputs) > n)
+    check((0, 300000, "01000000") not in b.inputs and (0, 42, "01000000") in b.inputs, "refused frames go nowhere; the next one does")
+    await close_all([a, b, p])
+
+
+async def t_winner_leaves():
+    print("-- a deathmatch winner leaving after its END")
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await play([a, b], range(5))
+    await a.up(end_msg(frame=5))                 # A has 3 rounds
+    await asyncio.sleep(0.2)
+    await a.close()
+    await b.up(end_msg(frame=5))
+    check(await b.wait(lambda: "WINS THE MATCH" in b.rows[5]) and "PLAYER 1 WINS THE MATCH" in b.rows[5],
+          f"the win stays with the player with 3 rounds ({b.rows[5].strip()})")
+    check(b.rows[1].endswith(" 0"), "the survivor gets no win")
+    await b.close()
+
+    a, b, c = await lasting_room(3)              # nobody has 3 rounds: the only one not gone wins
+    await start_match([a, b, c])
+    await play([a, b, c], range(3))
+    await a.up(b"\x84"); await c.close()
+    await asyncio.sleep(0.2)
+    await b.up(end_msg(frame=3, players=((1, 0), (2, 0), (1, 0), (0, 0))))
+    check(await b.wait(lambda: "PLAYER 2 WINS THE MATCH" in b.rows[5]), "nobody with 3 rounds: the sole player left wins")
+    await close_all([a, b])
+
+
+async def t_held_keys():
+    print("-- a key held from the match")
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await a.press(SPACE)                         # fire held at the end of the match
+    await play([a, b], range(3), data=["10000000", "01000000"])
+    await finish([a, b])
+    await a.wait(lambda: "WINS" in a.rows[5])
+    await a.press(SPACE)                         # still held: not a press
+    await asyncio.sleep(0.6)
+    check(len(a.kinds(4)) == 2, "fire held across the end of a match does not start")
+    await a.press(0)
+    await a.tap(SPACE)
+    check(await a.wait(lambda: len(a.kinds(4)) == 3), "a fresh press does")
+    await close_all([a, b])
+
+
+async def t_flags_wait():
+    print("-- a member that stops acknowledging: the FLAGS wait, SETUP lost at frame 0")
+    a, b = await lasting_room(2)
+    await b.wait(lambda: len(b.kinds(0)) == 4)
+    await asyncio.sleep(0.3)
+    b.auto_ack = False
+    t0 = time.monotonic()
+    await a.tap(SPACE)
+    await a.wait(lambda: a.ops("start"), 10)
+    t = time.monotonic() - t0
+    check(a.ops("start") and 2 + COUNTDOWN_S + 2 - 0.3 <= t <= 2 + COUNTDOWN_S + 2 + 1,
+          f"the count waits 2 s for FLAGS, the start 2 s for SETUP ({t:.1f} s)")
+    d = await b.wait(lambda: b.ops("dropped"))
+    check(d and d[0]["slot"] == 1 and not b.ops("start"), "the member whose window stayed full is lost before frame 0")
+    await a.input(0)
+    check(await a.wait(lambda: (1, 0, MARK) in a.inputs), "its slot carries the marker from F = 0")
+    await close_all([a, b])
+
+
+async def t_two_marked():
+    print("-- gone: two members lost in one check")
+    a, b, c, d = await lasting_room(4)
+    await start_match([a, b, c, d])
+    await play([a, b], range(10))
+    await play([c, d], range(5))
+    c.auto_ack = d.auto_ack = False
+    t0 = time.monotonic()
+    await c.wait(lambda: c.ops("dropped"), GONE_S + 3)
+    await d.wait(lambda: d.ops("dropped"), 1)
+    check(c.ops("dropped") and d.ops("dropped") and time.monotonic() - t0 <= GONE_S + 1.2, "C and D are marked together")
+    check(await a.wait(lambda: (2, 9, MARK) in a.inputs and (3, 9, MARK) in a.inputs)
+          and (2, 5, MARK) in a.inputs and (3, 5, MARK) in a.inputs and not b.ops("dropped"), "markers for both from F = 5")
+    await close_all([a, b, c, d])
+
+
+async def t_unit():
+    """in-process: what a black-box test cannot see"""
+    print("-- in-process: the list rooms are freed")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import relay
+
+    class Fake:
+        binary, closed, platform, ip = False, False, "browser", ""
+        def post(self, data): pass
+    now = time.monotonic()
+    for game in range(100, 110):
+        lr = relay.list_rooms.setdefault(game, relay.ListRoom(game))
+        v = lr.add(Fake(), 1, now)
+        lr.remove(v, now)
+    check(not relay.list_rooms, "a list room goes with its last viewer")
+
+
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
-             t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit]
+             t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
+             t_frame_limits, t_winner_leaves, t_held_keys, t_flags_wait, t_two_marked, t_unit]
     only = os.environ.get("ONLY")
     for t in tests:
         if only and t.__name__ not in only.split(","):
