@@ -99,14 +99,13 @@ class ZE:
         from zxemu import ZX
         self.z = ZX(bank6=os.path.join(BUILD, 'bank6') if is128 else None)
         self.z.load(os.path.join(BUILD, 'bomber'))
-        self.bps = set(); self.last = None
+        self.bps = set()
     def setbp(self, a): self.z.set_breakpoint(a); self.bps.add(a)
     def clearbp(self, a): self.bps.discard(a)          # the package cannot clear them: ignored instead
     def run(self):
         while True:
             pc = self.z.step()
-            if pc in self.bps and (pc, self.z.now()) != self.last:
-                self.last = (pc, self.z.now()); return pc, self.z.now()
+            if pc in self.bps: return pc, self.z.now()   # (a stop reported twice comes once: zxemu.py step)
     def read(self, a, n): return self.z.read(a, n, page=0)
     def write(self, a, d): self.z.poke(a, d, page=0)
     def ret_key(self, mask):                           # the pressed key instead of an answered call

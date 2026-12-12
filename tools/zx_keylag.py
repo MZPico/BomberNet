@@ -66,12 +66,12 @@ if backend == 'fusex':
 else:
     from zxemu import ZX
     z = ZX(bank6=os.path.join(BUILD, 'bank6') if is128 else None); z.load(os.path.join(BUILD, 'bomber'))
-    bps = set(); last = [None]
+    bps = set()
     def setbp(a): z.set_breakpoint(a); bps.add(a)
     def run():
         while True:
             pc = z.step()
-            if pc in bps and (pc, z.now()) != last[0]: last[0] = (pc, z.now()); return pc, z.now()
+            if pc in bps: return pc, z.now()   # (a stop reported twice comes once: zxemu.py step)
     read = lambda a, n: z.read(a, n, page=0); write = lambda a, d: z.poke(a, d, page=0)
 
 setbp(F)
