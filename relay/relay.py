@@ -57,6 +57,7 @@ WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this lo
 AHEAD_MAX = 16                                  # an input at most this far past the member's highest frame
                                                 # (the device's window, WIN in netdev_soft.c)
 POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
+OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 SETTINGS = {"RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
             "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
@@ -423,7 +424,13 @@ class Peer:
         self.conn.post(msg)
 
     def queue(self, payload: bytes, tag: str | None = None):
+        """a relay message for the window. A member that does not acknowledge must not grow it without
+        end: a queued FLAGS gives way to the next one (only the latest state matters), and it is capped"""
+        if payload[0] == DN_FLAGS:
+            self.outbox = deque(x for x in self.outbox if x[0][0] != DN_FLAGS)
         self.outbox.append((payload, tag))
+        while len(self.outbox) > OUTBOX_MAX:
+            self.outbox.popleft()
 
     def ack(self, count: int, now: float):
         """KEYS' received count: acknowledges up to it, unless it is above what was sent"""
