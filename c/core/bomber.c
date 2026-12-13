@@ -559,7 +559,8 @@ static uint8_t lobby_enter_code(void) {
     lb_line(7, "BREAK CANCEL");
     edge = lobby_frame();
     *draw_at(MENU_X + 13 + pos * 2, MENU_Y + 5) = T_ARR_UP;
-    key = (lobby_keys & KEY_SPACE) ? 0 : lobby_chr;   /* fire: not a typed key (a Sinclair stick's fire is 0, DEL) */
+    key = ((lobby_keys & KEY_SPACE) && lobby_chr != 0x1b) ? 0 : lobby_chr;   /* fire: not a typed key (a Sinclair
+                                                                            stick's fire is 0, DEL); BREAK stays BREAK */
     if (key != last_key) {                /* a key typed: not a direction too (the Spectrum's Q A O P) */
       last_key = key;
       if (key == 0x1b) return 0;
@@ -688,6 +689,7 @@ static uint8_t lobby(void) {
     }
     if (st.state == NETST_RUNNING && lb_setup && net_ready(1, &seed, &start) == 0 && seed != 0xffff) {
       match_seed = seed;
+      lb_clear();                     /* the lines of before the match are stale after it */
       net_slot = st.slot;             /* the relay deals the slots anew for each match */
       menu_players = net_total;
       return 1;
@@ -707,7 +709,7 @@ static uint8_t lobby(void) {
     if (lb_deaf != 255) lb_deaf++;
     if (lobby_brk) {
       k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE: its SPACE counts */
-      lb_held |= KEY_SPACE;           /* only after it was let go, CAPS SHIFT let go first or not) */
+      lb_held |= (uint8_t)(lobby_keys & KEY_SPACE);   /* only after it was let go, CAPS SHIFT let go first or not) */
       if (lb_brk) {
         if (!(lb_flags & FLAG_BREAK) || lb_deaf >= LB_DEAF) { lobby_leave(); return 0; }
         k |= KEY_BREAK;               /* one press, sent: it acts again only after a release */
