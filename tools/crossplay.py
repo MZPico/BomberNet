@@ -26,6 +26,10 @@ TV frame is 20 ms of waiting, and it stands still while it is read.
                                         (BREAK in the lobby) and joins it again for the next
   LIST=mz                               that joiner (mz, zx or cpc) takes the room from the list of open rooms
                                         (its code entry left blank) instead of typing the code
+  CUT_AT=150                            the last joiner (mz, zx or cpc) stops at its game frame 150, its
+                                        connection open, as a machine whose link died: the relay marks it gone,
+                                        its players die in the same frame on the others, which play the match
+                                        out to a result (one match)
   RELAY_PORT=18810 RELAY_TCP_PORT=18811 the relay's ports, if not 8765 and 8766
   MODE=0                                co-op (default 1, deathmatch)
   GAP=100                               the C64 stops polling the network for 5 s at game frame 100
@@ -512,6 +516,7 @@ LOCAL_H, LOCAL_J = int(os.environ.get('LOCAL_HOST', 1)), int(os.environ.get('LOC
 MATCHES = int(os.environ.get('MATCHES', 1))
 LEAVE = os.environ.get('LEAVE') == '1'
 LIST = os.environ.get('LIST', '')
+CUT_AT = int(os.environ.get('CUT_AT', 0))
 READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC')                     # the lobby's lines read from memory
 
 
@@ -627,12 +632,21 @@ GAP = int(os.environ.get('GAP', 0))       # GAP=n: at game frame n the C64 stops
 WALL = ('left', 'right', 'up', 'down')    # per seat: into the wall of its deathmatch corner (no step)
 
 
+def gone_bits(m):
+    """the players m holds gone (input INPUT_NONE in a network match; machines read from memory)"""
+    if m.kind not in READABLE or m.r8('_title_mode') or not m.r8('_net_active'): return 0
+    p = m.rd('_players', 64)
+    return sum(1 << i for i in range(4) if p[i * 16] and p[i * 16 + 1] == 0)
+
+
 def play(end):
     """N frames walking (inputs cross between the machines), or (end) the match to its end: every player
     but one bombs itself where it stands (and its fire leaves a round's box), the one left (a PC if there is
-    one: its test build drops no bombs) pushes into its corner's wall now and then"""
+    one: its test build drops no bombs) pushes into its corner's wall now and then. CUT_AT: the last joiner
+    stops there (no more TV frames for it), and the others play on"""
     global GAP
-    ms = everyone
+    ms = list(everyone)
+    cut, gone_at = None, {}
     if not end and not os.environ.get('NOWALK'):
         for m in ms: m.press('walk')
     winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
@@ -649,6 +663,19 @@ def play(end):
                 if (n % 80 < 4) if m is winner else (n % 12 < 4): m.press(k)
                 else: m.release(k)
         run(1, *ms)
+        if CUT_AT and cut is None and ms[-1].r16('_frame_no') >= CUT_AT:
+            cut = ms.pop()                            # no more TV frames for it: its link dead, its connection open
+            t = cut.rd('_net_table', 4); sl = cut.r8('_net_slot')
+            cut_bits = sum(1 << i for i, b in enumerate(t[:cut.r8('_net_total')]) if b != 0xFF and b >> 2 == sl)
+            cut_t = time.time()
+            for k in ('walk', 'fire') + WALL: cut.release(k)
+            winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
+            print(f'{nm(cut)} stops at its frame {cut.r16("_frame_no")} (players {cut_bits:x})', flush=True)
+        if cut is not None:
+            for m in ms:
+                if m not in gone_at and gone_bits(m) & cut_bits == cut_bits:
+                    gone_at[m] = (m.r16('_frame_no'), time.time() - cut_t)
+                    print(f'{nm(m)}: {nm(cut)}\'s players gone at frame {gone_at[m][0]}, {gone_at[m][1]:.1f} s after the stop', flush=True)
         now_frames = tuple(m.r16('_frame_no') for m in ms)
         still = still + 1 if now_frames == last else 0
         last = now_frames
@@ -672,6 +699,14 @@ def play(end):
         for k in ('walk', 'fire') + WALL: m.release(k)
     if end: run(150, *ms)                  # the logs' last lines
     for m in ms: collect(m)
+    if CUT_AT:
+        rd = [m for m in ms if m.kind in READABLE]
+        frames_ = {gone_at[m][0] for m in rd if m in gone_at}
+        ok = cut is not None and all(m in gone_at for m in rd) and len(frames_) <= 1
+        print(('ok:   ' if ok else 'FAIL: ') + f'{nm(cut) if cut else "the last joiner"}\'s players gone in one frame on '
+              + ', '.join(f'{nm(m)} {gone_at.get(m, ("never",))[0]}' for m in rd), flush=True)
+        return ok
+    return True
 
 
 def compare(label):
@@ -703,14 +738,14 @@ fail = False
 for k in range(MATCHES):
     match[0] = k
     start_match()
-    play(end=MATCHES > 1)
+    gone_ok = play(end=MATCHES > 1 or bool(CUT_AT))
     total, bad = compare(f'match {k + 1}')
-    fail = fail or bad or not total or (MATCHES == 1 and any(m.r8('_title_mode') == 1 for m in everyone))
-    if MATCHES > 1:
+    fail = fail or bad or not total or not gone_ok or (MATCHES == 1 and not CUT_AT and any(m.r8('_title_mode') == 1 for m in everyone))
+    if MATCHES > 1 or CUT_AT:
         rd = next((m for m in everyone if m.kind in READABLE), None)   # the result as the relay tells it
         if rd is not None:
             res = lambda: next((x.strip() for x in lines(rd) if any(w in x for w in ('WINS', 'GAME OVER', 'VOID', 'DIFFER'))), None)
-            until(lambda: res() is not None, 1500, *everyone)
+            until(lambda: res() is not None, 1500, *(everyone[:-1] if CUT_AT else everyone))
             print(f'match {k + 1} result ({nm(rd)}): {res()}', flush=True)
             if res() is None or 'VOID' in res() or 'DIFFER' in res(): print('FAIL: no proper result'); fail = True
         r = lines(host)
@@ -743,4 +778,4 @@ for m in everyone:
     elif m.kind == 'WEB': m.t.screenshot('build/cross_web.png')
     else: m.e.screenshot('build/cross_mz.png')
 for m in everyone: m.close()
-sys.exit(1 if fail or (MATCHES == 1 and any(aborts)) else 0)
+sys.exit(1 if fail or (MATCHES == 1 and any(aborts[:-1] if CUT_AT else aborts)) else 0)

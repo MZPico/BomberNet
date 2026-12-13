@@ -476,6 +476,11 @@ jobs:
         run: |
           LIST=mz tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 150 zx mz | tail -3
           echo "- cross-play zx mz, the MZ-800 from the list: passed" >> "$GITHUB_STEP_SUMMARY"
+      - name: cross-play, the MZ-800 lost in the match (its players gone on the Spectrum, which plays the match out)
+        if: matrix.test == 'zx mz'
+        run: |
+          CUT_AT=150 tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 zx mz | tail -6
+          echo "- cross-play zx mz, the MZ-800 lost: passed" >> "$GITHUB_STEP_SUMMARY"
       - name: cross-play, two matches played out, leaving and joining again (the nightly run only, about 11 minutes)
         if: matrix.test == 'zx mz' && github.event_name == 'schedule'
         run: |

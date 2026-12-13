@@ -12,9 +12,16 @@
  *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
  *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
  *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players
+ *   clearat <n>      the stage cleared after game frame n (stage_cleared at the first flush with
+ *                    frame_no n: give every machine of the match the same n, or they differ)
  *   quit
- * Output: a line "S key value ..." whenever the state changes, and
- * "L row hl text" whenever a lobby row changes.
+ * Output: a line "S key value ..." whenever the state changes,
+ * "L row hl text" whenever a lobby row changes, and "G mask frame seed"
+ * whenever the players gone from the match (input INPUT_NONE: the relay's
+ * gone marker, netplay.c) change: their bits, the game frame, the match.
+ * Built with -DPLAT_RUNAHEAD (tools/build_netsim.sh -DPLAT_RUNAHEAD -o
+ * build/netsim_ra) it runs a frame ahead as the browser and the PC do,
+ * with NETSIM_IDLE ms of idle time reported a frame (default 20).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +41,10 @@ static uint8_t keys_a, keys_b, break_down;
 static char typing[16];
 static uint8_t type_pos, type_tick;
 static unsigned long ms_frame = 60;
+static unsigned clear_at;
+#ifdef PLAT_RUNAHEAD
+uint8_t plat_frame_idle = 20;
+#endif
 
 uint8_t plat_keys_a(void) { return keys_a; }
 uint8_t plat_keys_b(void) { return keys_b; }
@@ -72,7 +83,8 @@ static int command(char *l) {
     else if (!strcmp(b, "menu_local")) menu_local = v;
     else if (!strcmp(b, "menu_mode")) menu_mode = v;
     else if (!strcmp(b, "menu_players")) menu_players = v;
-  } else if (!strcmp(a, "quit")) exit(0);
+  } else if (!strcmp(a, "clearat") && b) clear_at = (unsigned)atoi(b);
+  else if (!strcmp(a, "quit")) exit(0);
   return !strcmp(a, "keys") || !strcmp(a, "keysb") || !strcmp(a, "brk");
 }
 
@@ -99,18 +111,27 @@ static void read_commands(void) {
 
 static void report(void) {
   static char last[320], rows[8][32];
-  static uint8_t hl = 0xff;
+  static uint8_t hl = 0xff, gone;
   char s[320];
-  uint8_t r;
+  uint8_t r, g = 0;
+  for (r = 0; r < MAX_PLAYERS; r++)
+    if (net_active && players[r].input == INPUT_NONE) g |= (uint8_t)(1 << r);
+  if (g != gone) { gone = g; printf("G %x %u %04x\n", g, frame_no, match_seed); }
   snprintf(s, sizeof(s), "S menu %u title %u frame %u hash %04x active %u abort %u slot %u total %u table %02x%02x%02x%02x delay %u "
-           "code %.4s mode %u wins %u%u%u%u score %u,%u,%u,%u seed %04x p1 %u,%u,%u p2 %u,%u,%u bombs %u%u%u%u",
+           "code %.4s mode %u wins %u%u%u%u score %u,%u,%u,%u seed %04x p1 %u,%u,%u p2 %u,%u,%u bombs %u%u%u%u "
+           "stage %u lives %u%u%u%u playing %u%u%u%u",
            title_mode && shadow_vram[(SCREEN_H - PLAT_ROWS + 20) * SCREEN_W + 3] == T_ARR_UP,   /* the title's menu, not the lobby */
            title_mode, frame_no, state_hash, net_active, net_abort, net_slot, net_total,
            net_table[0], net_table[1], net_table[2], net_table[3], net_delay, net_code, game_mode,
            players[0].wins, players[1].wins, players[2].wins, players[3].wins,
            players[0].score, players[1].score, players[2].score, players[3].score, match_seed,
            players[0].x, players[0].y, players[0].state, players[1].x, players[1].y, players[1].state,
-           bombs[0].state, bombs[1].state, bombs[2].state, bombs[3].state);
+           bombs[0].state, bombs[1].state, bombs[2].state, bombs[3].state,
+           stage, players[0].lives, players[1].lives, players[2].lives, players[3].lives,
+           players[0].active, players[1].active, players[2].active, players[3].active);
+#ifdef PLAT_RUNAHEAD
+  if (net_active && !title_mode) snprintf(s + strlen(s), sizeof(s) - strlen(s), " lead %u", net_runahead_lead());
+#endif
   if (strcmp(s, last)) { strcpy(last, s); puts(s); }
   for (r = 0; r < 8; r++)
     if (strcmp(rows[r], lobby_lines[r]) || ((hl ^ lobby_hl) & (1 << r))) {
@@ -143,6 +164,7 @@ void flush_screen(void) {
 #ifdef DIRTY_CHECK
   if (!title_mode) dirty_check_flush();
 #endif
+  if (clear_at && !title_mode && net_active && frame_no == clear_at) { stage_cleared = 1; clear_at = 0; }
   memcpy(shadow_vram, draw_buf, SCREEN_CELLS);
   if (title_mode) memset(draw_buf, C_SPACE, SCREEN_CELLS);
   else {
@@ -161,6 +183,9 @@ int main(void) {
   if (strchr(host, ':')) { net_relay_port = (uint16_t)atoi(strchr(host, ':') + 1); *strchr(host, ':') = 0; }
   net_relay_host = host;
   if ((v = getenv("NETSIM_MS"))) ms_frame = strtoul(v, 0, 10);
+#ifdef PLAT_RUNAHEAD
+  if ((v = getenv("NETSIM_IDLE"))) plat_frame_idle = (uint8_t)atoi(v);
+#endif
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   setvbuf(stdout, 0, _IOLBF, 0);
   game_main();
