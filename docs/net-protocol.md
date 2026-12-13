@@ -430,7 +430,7 @@ it. A create and a join to LIST are allowed throughout. A chosen code in
 HELLO obeys the limit too, as its answer tells whether a code is live:
 every claim of a code within the alphabet, granted or not, counts as one
 attempt in the same count, and from a blocked address every chosen code
-is refused (TAKEN) before any lookup.
+is refused (TAKEN) before any lookup (not counted, as a refused join).
 
 ### Relay settings
 

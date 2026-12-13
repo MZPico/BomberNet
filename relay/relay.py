@@ -399,8 +399,9 @@ class JoinLimit:
 
     def fail(self, ip: str, now: float):
         self._recent(ip, now).append(now)
-        for k in [k for k, q in self.fails.items() if not q or q[-1] <= now - JOIN_WINDOW_S]:
-            del self.fails[k]
+        if len(self.fails) > 1000:                # (the sweep only when many addresses have counts)
+            for k in [k for k, q in self.fails.items() if not q or q[-1] <= now - JOIN_WINDOW_S]:
+                del self.fails[k]
 
 
 join_limit = JoinLimit()

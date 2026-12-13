@@ -917,10 +917,12 @@ async def t_join_limit():
     async def try_claim(ip, want):
         """a create from ip whose HELLO chooses `want`: the host's row 0"""
         c = await Client("C").open(ip="198.51.100.9, " + ip)
-        r = await c.create(code=want.encode())
-        await c.wait(lambda: c.rows[0].strip())
-        await c.close()
-        return r, c.rows[0].strip()
+        try:
+            r = await c.create(code=want.encode())
+            await c.wait(lambda: c.rows[0].strip())
+            return r, c.rows[0].strip()
+        finally:
+            await c.close()
 
     try:
         window, fails = float(SETTINGS["RELAY_JOIN_WINDOW_S"]), int(SETTINGS["RELAY_JOIN_FAILS"])
@@ -961,18 +963,33 @@ async def t_join_limit():
         r = await try_join(ip, "ZZZY")
         check(r["text"] == "room unknown", "and an unknown code is a plain failure again")
         # every claim of a code within the alphabet counts, granted or not: a free code answers as much as
-        # a live one, so claims cannot test codes more often than joins. Made at once: the count is atomic
+        # a live one, so claims cannot test codes more often than joins. Twice the limit at once: exactly
+        # the limit is granted (the count is atomic)
         ip2 = "203.0.113.%d" % random.choice([x for x in range(1, 251) if "203.0.113.%d" % x != ip])
-        frees = ["".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4)) for _ in range(fails)]
+        frees = set()
+        while len(frees) < 2 * fails + 1:
+            w = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
+            if w not in (word, host.code):
+                frees.add(w)
+        frees = list(frees)
+        free = frees.pop()
         t0 = time.monotonic()
-        got = await asyncio.gather(*(try_claim(ip2, w) for w in frees))
-        check(all(row0.startswith("ROOM " + w) for w, (_, row0) in zip(frees, got)), f"{fails} free chosen codes are granted")
-        free = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
+        got = await asyncio.gather(*(try_claim(ip2, w) for w in frees), return_exceptions=True)
+        rows = [g[1] if isinstance(g, tuple) else repr(g) for g in got]
+        granted = sum(row0.startswith("ROOM " + w) for w, row0 in zip(frees, rows))
+        taken = sum(row0.startswith(w + " TAKEN") for w, row0 in zip(frees, rows))
+        check(granted == fails and taken == fails, f"{2 * fails} free chosen codes at once: {fails} granted, the rest TAKEN ({granted}, {taken})")
         r, row0 = await try_claim(ip2, free)
         r2 = await try_join(ip2, host.code)
         check(time.monotonic() < t0 + window, "(the claims ran inside the window)")
         check(row0.startswith(f"{free} TAKEN") and r2["op"] == "error" and r2["text"] == "too many unknown codes",
               f"after {fails} claims even a free code is refused, and so is a join (one count for both)")
+        # parallel joins to wrong codes from a fresh address: no more than the limit get past the check
+        ip3 = "203.0.113.%d" % random.choice([x for x in range(1, 251) if "203.0.113.%d" % x not in (ip, ip2)])
+        got = await asyncio.gather(*(try_join(ip3, "ZZZY") for _ in range(2 * fails)), return_exceptions=True)
+        texts = [g.get("text") if isinstance(g, dict) else repr(g) for g in got]
+        check(texts.count("room unknown") == fails and texts.count("too many unknown codes") == fails,
+              f"{2 * fails} wrong codes at once: {fails} looked up, the rest refused ({texts.count('room unknown')} looked up)")
         r = await try_join("203.0.113.251" if ip != "203.0.113.251" else "203.0.113.252", "ZZZY")
         check(r["text"] == "room unknown", "another address is not limited")
         for i in range(fails):
