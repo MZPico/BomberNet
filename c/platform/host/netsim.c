@@ -136,8 +136,19 @@ void plat_frame_sync(void) {                     /* the frame's pace, then the c
 }
 
 void flush_screen(void) {
+  uint8_t i;
+  /* a title frame draws everything anew; a game frame keeps the playfield
+   * in draw_buf (platform.h, the dirty groups): only the status row is
+   * cleared, and the marks the flush has taken note of */
+#ifdef DIRTY_CHECK
+  if (!title_mode) dirty_check_flush();
+#endif
   memcpy(shadow_vram, draw_buf, SCREEN_CELLS);
-  memset(draw_buf, C_SPACE, title_mode ? SCREEN_CELLS : SCREEN_CELLS);
+  if (title_mode) memset(draw_buf, C_SPACE, SCREEN_CELLS);
+  else {
+    memset(draw_buf + HUD_ROW * SCREEN_W, C_SPACE, SCREEN_W);
+    for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0;
+  }
   report();
 }
 
