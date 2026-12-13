@@ -29,7 +29,7 @@ GAME, BUILD = 0x424E, 0x0101
 # (the 2 s co-op skew stays under RELAY_GONE_S)
 SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
             "RELAY_IDLE_S": "8", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
-            "RELAY_JOIN_WINDOW_S": "4", "RELAY_TICK_S": "0.1"}
+            "RELAY_JOIN_WINDOW_S": "8", "RELAY_TICK_S": "0.1"}
 GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S = (float(SETTINGS[k]) for k in (
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S"))
 URL = sys.argv[1] if len(sys.argv) > 1 else None
@@ -898,6 +898,7 @@ async def t_join_limit():
     word = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
     await host.create(code=word.encode())
     await host.wait(lambda: host.rows[0].startswith("ROOM " + word))
+    keep = asyncio.create_task(keep_awake([host]))   # (the test outlasts RELAY_IDLE_S)
 
     async def try_join(ip, code):
         """ip: what the proxy appended; the client puts a forged address first"""
@@ -907,40 +908,71 @@ async def t_join_limit():
         await c.close()
         return r
 
-    window = float(SETTINGS["RELAY_JOIN_WINDOW_S"])
-    ip = "203.0.113.%d" % random.randint(1, 250)
-    r = await try_join(ip, "ABIO")
-    check(r["code"] == 7 and r["text"] == "reserved code", "a reserved code: error 7")
-    for _ in range(5):
-        r = await try_join(ip, "ZZZZ" if not ("ZZZZ" in (host.code, word)) else "YYYY")
-    t_fail = time.monotonic()
-    check(r["code"] == 7 and r["text"] == "room unknown", "5 unknown codes (the reserved one did not count)")
-    r = await try_join(ip, "ZZZY")
-    check(r["code"] == 7 and r["text"] == "too many unknown codes", "the 6th: refused")
-    r = await try_join(ip, "LIST")
-    check(r["op"] == "room" and r["code"] == "LIST", "LIST still opens (it shows only public rooms)")
-    c = await Client("C").open(ip="198.51.100.9, " + ip)
-    r = await c.create(lasting=False)
-    await c.close()
-    check(r["op"] == "room", "a create still makes a room")
-    r = await try_join("203.0.113.251" if ip != "203.0.113.251" else "203.0.113.252", "ZZZY")
-    check(r["text"] == "room unknown", "another address is not limited")
-    for i in range(5):
-        await try_join("2001:db8:1:2::%x" % (i + 1), "ZZZY")
-    r = await try_join("2001:db8:1:2::ffff", "ZZZY")
-    check(r["text"] == "too many unknown codes", "IPv6 addresses in one /64 count together")
-    r = await try_join("2001:db8:1:3::1", "ZZZY")
-    check(r["text"] == "room unknown", "another /64 does not")
-    # well into the window: the refusals below, if they counted, would hold the block past its end
-    await asyncio.sleep(max(0.0, t_fail + window / 2 - time.monotonic()))
-    rs = [await try_join(ip, code) for code in (host.code, word, "ZZZY")]
-    check(all(r["op"] == "error" and r["code"] == 7 and r["text"] == "too many unknown codes" for r in rs),
-          "past the limit a correct code and a live alias get the same refusal as a wrong one")
-    await asyncio.sleep(max(0.0, t_fail + window + 0.3 - time.monotonic()))
-    r = await try_join(ip, host.code)
-    check(r["op"] == "room", "once the window has moved on the correct code joins again (refusals were not counted)")
-    r = await try_join(ip, "ZZZY")
-    check(r["text"] == "room unknown", "and an unknown code is a plain failure again")
+    async def try_claim(ip, want):
+        """a create from ip whose HELLO chooses `want`: the host's row 0"""
+        c = await Client("C").open(ip="198.51.100.9, " + ip)
+        r = await c.create(code=want.encode())
+        await c.wait(lambda: c.rows[0].strip())
+        await c.close()
+        return r, c.rows[0].strip()
+
+    try:
+        window, fails = float(SETTINGS["RELAY_JOIN_WINDOW_S"]), int(SETTINGS["RELAY_JOIN_FAILS"])
+        ip = "203.0.113.%d" % random.randint(1, 250)
+        r = await try_join(ip, "ABIO")
+        check(r["code"] == 7 and r["text"] == "reserved code", "a reserved code: error 7")
+        unknown = "ZZZZ" if "ZZZZ" not in (host.code, word) else "YYYY"
+        t_first = time.monotonic()                   # (the block ends a window after the first failure,
+        r = await try_join(ip, unknown)              # between these two times)
+        t_first_done = time.monotonic()
+        for _ in range(fails - 1):
+            r = await try_join(ip, unknown)
+        check(r["code"] == 7 and r["text"] == "room unknown", f"{fails} unknown codes (the reserved one did not count)")
+        r, row0 = await try_claim(ip, word)
+        check(r["op"] == "room" and row0 == f"{word} TAKEN - ROOM {r['code']}", "a create still makes a room, but its chosen code is refused")
+        free = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
+        r, row0 = await try_claim(ip, free)
+        check(row0.startswith(f"{free} TAKEN"), "even a free one: a claim tells a blocked address nothing")
+        r = await try_join(ip, "LIST")
+        check(r["op"] == "room" and r["code"] == "LIST", "LIST still opens (it shows only public rooms)")
+        # the refusals come half a window after the first failure: counted, they would hold the block
+        # until half a window past its end
+        await asyncio.sleep(max(0.0, t_first + window / 2 - time.monotonic()))
+        t_refused = time.monotonic()
+        rs = [await try_join(ip, code) for code in ("ZZZY", host.code, word, "ZZZY", host.code)]   # (as many as the limit)
+        check(all(r["op"] == "error" and r["code"] == 7 and r["text"] == "too many unknown codes" for r in rs),
+              "past the limit a correct code and a live alias get the same refusal as a wrong one")
+        check(time.monotonic() < t_first + window, "(the checks above ran inside the window)")
+        # the correct code, from just past the window's end until just before the counted refusals' would
+        await asyncio.sleep(max(0.0, t_first_done + window + 0.3 - time.monotonic()))
+        while True:
+            r = await try_join(ip, host.code)
+            if r["op"] == "room" or time.monotonic() > t_refused + window - 0.5:
+                break
+            await asyncio.sleep(0.3)
+        check(r["op"] == "room" and time.monotonic() < t_refused + window,
+              "once the window has moved on the correct code joins again (refusals were not counted)")
+        r = await try_join(ip, "ZZZY")
+        check(r["text"] == "room unknown", "and an unknown code is a plain failure again")
+        # a claim refused because the code is live counts as a failure: claims cannot test codes freely
+        # (relay.py counts it with the joins; the production relay in the room's data centre, for claims)
+        ip2 = "203.0.113.%d" % random.choice([x for x in range(1, 251) if "203.0.113.%d" % x != ip])
+        for _ in range(fails):
+            r, row0 = await try_claim(ip2, host.code)
+        check(row0.startswith(f"{host.code} TAKEN"), "the code of a live room as a chosen code: TAKEN")
+        free = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
+        r, row0 = await try_claim(ip2, free)
+        check(row0.startswith(f"{free} TAKEN"), f"after {fails} such claims even a free code is refused")
+        r = await try_join("203.0.113.251" if ip != "203.0.113.251" else "203.0.113.252", "ZZZY")
+        check(r["text"] == "room unknown", "another address is not limited")
+        for i in range(fails):
+            await try_join("2001:db8:1:2::%x" % (i + 1), "ZZZY")
+        r = await try_join("2001:db8:1:2::ffff", "ZZZY")
+        check(r["text"] == "too many unknown codes", "IPv6 addresses in one /64 count together")
+        r = await try_join("2001:db8:1:3::1", "ZZZY")
+        check(r["text"] == "room unknown", "another /64 does not")
+    finally:
+        keep.cancel()
     await host.close()
 
 

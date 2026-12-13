@@ -393,7 +393,8 @@ class JoinLimit:
         return q
 
     def blocked(self, ip: str, now: float) -> bool:
-        return len(self._recent(ip, now)) >= JOIN_FAILS
+        q = self.fails.get(self.key(ip))          # (no entry made: a good join leaves nothing behind)
+        return q is not None and sum(1 for t in q if t > now - JOIN_WINDOW_S) >= JOIN_FAILS
 
     def fail(self, ip: str, now: float):
         self._recent(ip, now).append(now)
@@ -745,17 +746,24 @@ class LastingRoom:
         self.members.clear()
         self.delete()
 
-    def claim(self, code: bytes):
-        """HELLO's chosen code: the alias, when it is free"""
+    def claim(self, code: bytes, ip: str, now: float):
+        """HELLO's chosen code: the alias, when it is free. A claim could tell whether a code is a live
+        room or alias (TAKEN), so it obeys the failed-join limit: from an address past it every claim
+        is refused, before any lookup; one refused because the code is live counts as a failed join"""
         if not any(code):
             return
         want = code.decode("latin-1")
-        if (is_code(want) and (self.game, want) not in rooms and alias_room(self.game, want) is None):
+        if join_limit.blocked(ip, now):
+            self.taken = clean(want)
+            trace(f"room {self.code}: alias {want!r} refused (the address is past the limit)")
+        elif (is_code(want) and (self.game, want) not in rooms and alias_room(self.game, want) is None):
             aliases[(self.game, want)] = self
             self.alias = want
             trace(f"room {self.code}: alias {want}")
         else:
             self.taken = clean(want)
+            if is_code(want):                     # a live room or alias has it: a hit, as a guess would be
+                join_limit.fail(ip, now)
             trace(f"room {self.code}: alias {want!r} refused")
 
     # -- messages --
@@ -1161,7 +1169,7 @@ def to_lasting(room: Room, me: Member | None, ws: Conn, b: bytes, now: float):
     r.up(m, b, now)
     r.mode = b[3] & 1
     if len(b) >= 8:
-        r.claim(b[4:8])
+        r.claim(b[4:8], ws.ip, now)
     trace(f"room {r.code}: lasting, mode {r.mode}, {m.local} local")
     r.refresh(now)
     return r, m
