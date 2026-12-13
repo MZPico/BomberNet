@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
-forfeit, breakhold, caps, coalesce, deaf, members, host,
+forfeit, breakhold, hostforfeit, caps, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay. Every match's
 state hashes are compared between the machines that played it.
 
@@ -357,6 +357,31 @@ def breakhold(port):
     wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
 
 
+def hostforfeit(port):
+    """the host plays alone (B sits out), gives the match up with BREAK held into the lobby; SPACE while
+    BREAK is still down starts nothing, a SPACE after it starts the next match with both"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a, local=2); join(b, code)
+    wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+    a.tap(SPACE)
+    wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 10, 'B: the countdown')
+    b.brk(True)
+    wait(lambda: b.has('YOU SIT OUT THIS MATCH'), 5, 'B: sitting out')
+    wait(lambda: not a.title(), 10, 'A in its match')
+    b.brk(False)
+    time.sleep(1.0)
+    a.brk(True)                                             # held on into the lobby
+    wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
+    a.tap(SPACE)                                            # BREAK still down: not a press
+    time.sleep(1.0)
+    assert a.title() and not a.has('MATCH STARTS'), 'SPACE with BREAK down started: ' + a.text()
+    a.brk(False); time.sleep(0.2)
+    clear(a, b)
+    start(a, (a, b))
+    end_match((a, b))
+    compare((a, b), 'the next match')
+
+
 def caps(port):
     """the Spectrum's BREAK (CAPS SHIFT + SPACE) cancels, CAPS SHIFT let go before SPACE: no new countdown"""
     a, b = Machine('A', port), Machine('B', port)
@@ -510,7 +535,7 @@ def old_relay(port):
 
 
 SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'caps': caps, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay}
 
 

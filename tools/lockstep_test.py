@@ -79,6 +79,12 @@ def until(cond, secs, what):
         if cond(): return
         frames(1)
     for m in (a, b): print(f'{m.name} lines:', ' | '.join(r.strip() for r in m.rows()), flush=True)
+    for m in (a, b):                                     # the lobby's key state (statics: in the map as locals)
+        st = []
+        for n in ('_lobby_keys', '_lobby_brk', '_lb_brk', '_lb_held', '_lb_flags', '_lb_deaf'):
+            try: st.append(f'{n} {m.r8(S(n)):02x}')
+            except Exception: pass
+        print(f'{m.name}:', ', '.join(st), flush=True)
     raise SystemExit(f'FAILED: timed out ({secs} s): {what}')
 
 
@@ -88,6 +94,9 @@ def in_lobby(*ms): return all(m.r8(TM) == 1 for m in ms)
 
 def start(players):
     until(lambda: a.has('SPACE START'), 30, 'A: SPACE START')
+    # BREAK seen up, and no key held over from it: a SPACE while BREAK is down (a release the emulator
+    # has not delivered yet) is not a press, by design, and only a new press would count
+    until(lambda: a.r8(S('_lobby_brk')) == 0 and a.r8(S('_lb_held')) == 0, 30, 'A: BREAK let go')
     tap(a, 'SPACE')
     until(lambda: in_game(*players), 60, 'the match started')
     print('in game: net_active', [m.r8(NA) for m in players], '| seats: total', a.r8(NTOT), 'table', a.rd(NT, 4).hex(),
