@@ -90,6 +90,7 @@ typedef struct {
 #define P_WALK   2          /* 2..5 unused walking frames (kept for features) */
 #define P_DYING  6          /* 6..13 */
 #define P_DEAD   13
+#define P_STEPPED 1         /* in player_t.anim: stepped in the frame before (move_player) */
 
 /* input sources */
 #define INPUT_NONE  0
@@ -112,7 +113,7 @@ typedef struct {
   uint8_t keys;        /* key mask sampled this frame (the only input the logic sees) */
   uint8_t x, y;
   uint8_t state;       /* P_* */
-  uint8_t anim;        /* 0/2 */
+  uint8_t anim;        /* 0/2, + P_STEPPED */
   uint8_t death_tick;  /* per-player death animation counter */
   uint8_t life_lost;   /* death animation finished */
   uint8_t lives;
@@ -251,7 +252,7 @@ extern uint16_t hash_n;
 #define GAME_VERSION "0.3.1"    /* shown on the title; git tag v0.3.1 */
 #define FRAME_MS 60             /* one game frame on every platform: three 50 Hz TV frames */
 #ifndef BUILD_ID                 /* (the tests may build another, an old one's) */
-#define BUILD_ID  0x0700          /* bump on any change of the simulation or protocol (0x0700: the lasting rooms' lobby) */
+#define BUILD_ID  0x0800          /* bump on any change of the simulation or protocol (0x0700: the lasting rooms' lobby; 0x0800: the gone marker, a step on the key's first frame) */
 #endif
 #define NET_OFF   0
 #define NET_HOST  1

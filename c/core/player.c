@@ -47,7 +47,9 @@ void players_stage_reset(void) {
     p->death_tick = 0;
     p->life_lost = 0;
     p->kills = 0;
-    if (game_mode == GAME_COOP && p->active && p->lives == 0) p->active = 0;   /* out of the match */
+    p->anim = 0;                          /* (and its step bit: free to step at once) */
+    if (p->lives == 0) p->active = 0;     /* out of the match: co-op with no lives left; gone from a network
+                                             match (netplay.c), the only way to 0 lives in a deathmatch */
   }
 }
 
@@ -132,10 +134,16 @@ void draw_players(void) {
 }
 
 /* Cursor keys move by one char when none of the four chars ahead is a wall,
- * pillar or fresh brick (in the draw buffer). Players pass through each other. */
+ * pillar or fresh brick (in the draw buffer). Players pass through each other.
+ * A player steps at most every second frame, but on its own rhythm (#65):
+ * on the first frame a key is down, unless it stepped in the frame before
+ * (bit 0 of anim, P_STEPPED: it rests this frame). A press therefore moves
+ * the player in the frame it arrives, not up to a frame later on a fixed
+ * beat. */
 static void move_player(player_t *p) {
   static uint8_t k, d, x, y;              /* static: smaller code on the Z80 (sccz80 above all) */
   static const uint8_t *c;
+  if (p->anim & P_STEPPED) { p->anim ^= P_STEPPED; return; }   /* stepped last frame: rests in this one */
   k = p->keys;
   if (k & KEY_DOWN) d = 0;
   else if (k & KEY_LEFT) d = 1;
@@ -149,21 +157,25 @@ static void move_player(player_t *p) {
   if (BLOCKS(c[0]) || BLOCKS(c[1]) || BLOCKS(c[SCREEN_W]) || BLOCKS(c[SCREEN_W + 1])) return;
   p->x = x;
   p->y = y;
+  p->anim |= P_STEPPED;
   /* hook for walking animation (the original lost the direction here) */
   TONE(((uint16_t)((p->anim >> 1) + 2) << 8) | 0x0a, 14);
 }
 
-/* Every 2nd frame: toggle the animation frame; alive -> move; dying -> step
- * the death animation (every 4th call) and raise life_lost at its end. */
+/* Every frame: alive -> move (move_player keeps each player's rhythm).
+ * Every 2nd frame: toggle the animation frame; dying -> step the death
+ * animation (every 4th such frame) and raise life_lost at its end. */
 void players_anim_step(void) {
-  static uint8_t i;
+  static uint8_t i, beat;
   static player_t *p;
-  if (tmr_player_anim.counter != 0) return;
+  beat = tmr_player_anim.counter == 0;
   for (i = 0; i < MAX_PLAYERS; i++) {
     p = &players[i];
     if (!p->active) continue;
+    if (p->state < P_DYING) move_player(p);
+    if (!beat) continue;
     p->anim ^= 2;
-    if (p->state < P_DYING) { move_player(p); continue; }
+    if (p->state < P_DYING) continue;
     if (p->state == P_DEAD) { p->life_lost = 1; continue; }
     if (++p->death_tick < 4) continue;
     p->death_tick = 0;
