@@ -1287,8 +1287,14 @@ async def t_delay():
 
     # a NOP on its way when a match starts is no round trip after it (the game's first KEYS after the
     # match acknowledges it): B traps one (Client._trap) at each match start, its other NOPs answered at once
-    a, b = await lasting_room(2)
-    b.trap = "lag"
+    a = await Client("A").open()
+    await a.create()
+    b = await Client("B").open()
+    b.trap = "lag"                               # from the join: its 4 NOPs must not all go before the start
+    await b.join(a.code)
+    for c in (a, b):
+        await c.wait(lambda c=c: c.rows[0].startswith("ROOM") and c.rows[2].strip())
+    await a.wait(lambda: "SPACE START" in a.rows[7])
     s1 = await start_match([a, b])
     await play([a, b], range(3))
     # (no pause: the held NOP must stay under 2 s old, where the relay clamps a sample, so that only
