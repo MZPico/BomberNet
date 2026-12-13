@@ -8,7 +8,8 @@ reference relay of its own, with short time limits.
 
 Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, spaceafter, coalesce, deaf, members, host,
-four, full, mismatch, idle, old_relay. Every match's
+four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1. Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
@@ -23,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
 PORT = int(os.environ.get('RELAY_PORT', 18765))
 NETSIM = os.path.join(ROOT, 'c', 'build', 'netsim')
+NETSIM_RA = os.path.join(ROOT, 'c', 'build', 'netsim_ra')    # run-ahead (built by gone_ra when missing or older)
 MS = os.environ.get('NETSIM_MS', '20')
 SPACE, UP, DOWN, RIGHT, LEFT = 0x10, 0x01, 0x02, 0x04, 0x08
 PY = os.path.join(ROOT, 'build', 'venv', 'bin', 'python')
@@ -52,13 +54,15 @@ LIVE = []                                     # the machines of the running scen
 
 
 class Machine:
-    def __init__(self, name, port, binary=NETSIM):
+    def __init__(self, name, port, binary=NETSIM, ms=None):
         self.name = name
         LIVE.append(self)
         self.p = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
-                                  env=dict(os.environ, NET_RELAY=f'127.0.0.1:{port}', NETSIM_MS=MS,
+                                  env=dict(os.environ, NET_RELAY=f'127.0.0.1:{port}', NETSIM_MS=str(ms or MS),
                                            ASAN_OPTIONS='detect_leaks=0'))
         self.st, self.rows, self.hl = {}, [''] * 8, [0] * 8
+        self.lead = 0                         # the run-ahead's largest lead seen (netsim_ra)
+        self.gone = []                        # (the players gone as bits, the frame, the match's seed), as they change
         self.hashes = {}                      # (the match's seed, frame) -> hash
         self.match = 0                        # matches this machine entered
         self.log = []
@@ -75,10 +79,15 @@ class Machine:
                     if self.st.get('title') == '1' and st.get('title') == '0': self.match += 1
                     self.st = st
                     if st['title'] == '0' and st['active'] == '1': self.hashes[(st['seed'], int(st['frame']))] = st['hash']
+                    if self.lead < int(st.get('lead', 0)) <= 8: self.lead = int(st['lead'])   # (255: between rounds)
                 elif l.startswith('L '):
                     _, r, hl, *t = l.split(' ', 3) + ['']
                     self.rows[int(r)], self.hl[int(r)] = (t[0] if t else ''), int(hl)
                     self.log.append(f'{self.name} row {r}{"*" if hl == "1" else " "}: {self.rows[int(r)]}')
+                elif l.startswith('G '):
+                    _, g, fr, seed = l.split()
+                    self.gone.append((int(g, 16), int(fr), seed))
+                    self.log.append(f'{self.name}: {l}')
                 else:
                     self.log.append(f'{self.name}: {l}')
 
@@ -154,18 +163,19 @@ def seats(m):
     return [(i, b & 3) for i, b in enumerate(t[:int(m.get('total'))]) if b != 0xFF and b >> 2 == slot]
 
 
-def end_match(players, secs=120, idle=None):
+def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH'):
     """a deathmatch to its end: every player but the winner drops bombs where it stands (its fire also leaves
-    the round's box), the winner (the last seated) pushes into its corner's wall now and then; or the winner
-    is the idle machine's player, and it presses nothing (AWAY). Until every machine is back in the lobby."""
+    the round's box), the winner (the last seated, or the given player) pushes into its corner's wall now and
+    then; or the winner is the idle machine's player, and it presses nothing (AWAY). In co-op everybody drops
+    bombs, to the game over. Until every machine is back in the lobby."""
     t, n = time.time(), 0
     wait(lambda: all(m.get('total') for m in players), 5, 'the seats')
-    winner = seats(idle)[0][0] if idle else int(players[0].get('total')) - 1
+    if winner is None: winner = seats(idle)[0][0] if idle else int(players[0].get('total')) - 1
     while time.time() - t < secs:
         if all(m.title() for m in players):
             for m in players: m.keys(0); m.cmd('keysb 0')
             h = players[0]                                   # (an AWAY machine's own row 5 says AWAY instead)
-            wait(lambda: h.has('WINS THE MATCH') or h.has('VOID') or h.has('DIFFER'), 10, f'{h.name}: the result')
+            wait(lambda: h.has(result) or h.has('VOID') or h.has('DIFFER'), 10, f'{h.name}: the result')
             assert not (h.has('VOID') or h.has('DIFFER')), 'the match ended without a result: ' + h.rows[5].strip()
             return
         n += 1
@@ -173,7 +183,8 @@ def end_match(players, secs=120, idle=None):
             if m.title() or m is idle: continue
             k = [0, 0]
             for i, local in seats(m):
-                if local < 2: k[local] = (WALL[i] if n % 40 < 2 else 0) if i == winner else (SPACE if n % 6 < 2 else 0)
+                if local < 2: k[local] = (WALL[i] if n % 40 < 2 else 0) if i == winner and m.get('mode') == '1' \
+                                         else (SPACE if n % 6 < 2 else 0)
             m.keys(k[0]); m.cmd(f'keysb {k[1]:x}')
         time.sleep(0.05)
     raise AssertionError('the match did not end')
@@ -548,10 +559,155 @@ def old_relay(port):
     finally:
         r.close()
 
+# ---- the gone marker (docs/rooms-design.md, "The gone marker"): a machine lost or forfeiting in a match ----
+
+def gone_on(ms, bits, secs, what):
+    """every machine of ms has seen the players of bits gone, in the same frame of the same match; the frame"""
+    wait(lambda: all(any(g & bits == bits for g, _, _ in m.gone) for m in ms), secs, what)
+    firsts = [next((fr, seed) for g, fr, seed in m.gone if g & bits == bits) for m in ms]
+    print(f'  gone {bits:x} at ' + ', '.join(f'{m.name} frame {fr}' for m, (fr, _) in zip(ms, firsts)), flush=True)
+    assert len(set(firsts)) == 1, f'not in the same frame: {firsts}'
+    return firsts[0][0]
+
+
+def dismiss(ms, what):
+    """fire on each machine until it is on the title's menu (a box after the match: CONNECTION LOST)"""
+    t = time.time()
+    while time.time() - t < 15:
+        left = [m for m in ms if not m.menu()]
+        if not left: return
+        for m in left: m.keys(SPACE)
+        time.sleep(0.1)
+        for m in left: m.keys(0)
+        time.sleep(0.2)
+    raise AssertionError(what + ': ' + str([m.st for m in ms]))
+
+
+def bits_of(m):
+    return sum(1 << i for i, _ in seats(m))
+
+
+def gone_cut(port):
+    """C's machine dies in a deathmatch of three (its socket closes): its player dies in the same frame on A and
+    B, who play on to a result"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a); join(b, code); join(c, code)
+    start(a, (a, b, c))
+    time.sleep(1.5)
+    cb = bits_of(c)
+    c.p.kill(); c.p.wait()
+    gone_on((a, b), cb, 15, "C's player gone on A and B")
+    assert not a.title() and not b.title() and a.get('abort') == b.get('abort') == '0', (a.st, b.st)
+    end_match((a, b), winner=1)
+    compare((a, b), 'A and B')
+    wait(lambda: a.has('PLAYER 2 WINS THE MATCH') and not a.has('3 PC'), 10, 'B won, C gone from the room')
+
+
+def gone_last(port):
+    """B forfeits a deathmatch of two: B stays in the room, its player dies on A, A takes the round and at the
+    next round's start the match, which the relay counts"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    start(a, (a, b))
+    time.sleep(1.0)
+    b.brk(True); time.sleep(0.5); b.brk(False)
+    wait(lambda: b.title() and b.has('MATCH RUNNING - YOU PLAY NEXT'), 10, 'B: in the lobby')
+    gone_on((a,), bits_of(a) ^ 3, 10, "B's player gone on A")
+    time.sleep(2.0)                                         # (its death and the round's end)
+    t = time.time()
+    while not a.title() and time.time() - t < 30: a.tap(SPACE, 0.2)   # the boxes: the round, then the match
+    wait(lambda: a.title() and a.has('PLAYER 1 WINS THE MATCH'), 10, 'A: the result')
+    wait(lambda: any(r.startswith('1 PC') and r.endswith(' 1') for r in a.rows), 5, 'A scored 1')
+    assert b.has('2 PC'), b.text()
+    clear(a, b)
+    start(a, (a, b))                                        # and both play the next one
+    end_match((a, b))
+    compare((a, b), 'the next match')
+
+
+def gone_stall(port):
+    """C's machine stops in a deathmatch of three, its socket open: the relay marks it gone after its silence
+    rule (5 s), A and B play on after a stall shorter than their 10 s; C, going on, is dropped"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a); join(b, code); join(c, code)
+    start(a, (a, b, c))
+    time.sleep(1.5)
+    cb = bits_of(c)
+    os.kill(c.p.pid, signal.SIGSTOP)
+    t = time.time()
+    gone_on((a, b), cb, 15, "C's player gone on A and B")
+    stall = time.time() - t
+    print(f'  A and B waited {stall:.1f} s', flush=True)
+    assert stall < 9, f'the stall took {stall:.1f} s'
+    os.kill(c.p.pid, signal.SIGCONT)
+    wait(lambda: c.get('active') == '0', 15, 'C: dropped')
+    dismiss((c,), 'C: CONNECTION LOST dismissed')
+    assert not a.title() and not b.title(), (a.st, b.st)
+    end_match((a, b), winner=1)
+    compare((a, b), 'A and B')
+
+
+def gone_coop(port):
+    """co-op, three machines of different speeds: a stage cleared with its bonus count marks nobody; then C's
+    machine dies, its player in the same frame on A and B, and they play on to the game over"""
+    a, b, c = Machine('A', port, ms=20), Machine('B', port, ms=40), Machine('C', port, ms=20)
+    code = host(a, mode=0); join(b, code); join(c, code)
+    for m in (a, b, c): m.cmd('clearat 40')
+    start(a, (a, b, c))
+    wait(lambda: all(m.get('stage') == '2' for m in (a, b, c)), 30, 'stage 2 on every machine')
+    time.sleep(1.0)
+    assert not any(m.gone for m in (a, b, c)), 'marked gone after the stage clear: ' + str([m.gone for m in (a, b, c)])
+    cb = bits_of(c)
+    c.p.kill(); c.p.wait()
+    gone_on((a, b), cb, 15, "C's player gone on A and B")
+    assert not a.title() and not b.title(), (a.st, b.st)
+    end_match((a, b), secs=180, result='GAME OVER')
+    compare((a, b), 'A and B')
+
+
+def gone_ra(port):
+    """run-ahead machines (the browser's and the PC's way) with a lockstep one: the lockstep machine dies, its
+    player goes in the same agreed frame on both run-ahead machines"""
+    if not os.path.exists(NETSIM_RA) or os.path.getmtime(NETSIM_RA) < os.path.getmtime(NETSIM):
+        subprocess.run([os.path.join(HERE, 'build_netsim.sh'), '-DPLAT_RUNAHEAD', '-o', 'build/netsim_ra'], check=True)
+    a, b, c = Machine('A', port, binary=NETSIM_RA), Machine('B', port), Machine('C', port, binary=NETSIM_RA)
+    code = host(a); join(b, code); join(c, code)
+    start(a, (a, b, c))
+    time.sleep(2.0)
+    bb = bits_of(b)
+    b.p.kill(); b.p.wait()
+    gone_on((a, c), bb, 15, "B's player gone on A and C")
+    end_match((a, c))
+    print(f'  the run-ahead leads: A {a.lead}, C {c.lead} frames', flush=True)
+    assert a.lead and c.lead, 'no frame run ahead'
+    compare((a, c), 'A and C')
+
+
+def gone_p1(port):
+    """player 1's machine (the host's) stops: gone on B and C; then their relay dies: CONNECTION LOST, which
+    their keys dismiss though player 1 is gone"""
+    r = Relay(port + 40, RELAY_COUNTDOWN_S=2)
+    try:
+        a, b, c = Machine('A', port + 40), Machine('B', port + 40), Machine('C', port + 40)
+        code = host(a); join(b, code); join(c, code)
+        start(a, (a, b, c))
+        time.sleep(1.5)
+        os.kill(a.p.pid, signal.SIGSTOP)
+        gone_on((b, c), 1, 15, 'player 1 gone on B and C')
+        r.close()
+        wait(lambda: b.get('active') == '0' and c.get('active') == '0', 15, 'B and C: the link lost')
+        dismiss((b, c), 'CONNECTION LOST dismissed on B and C')
+    finally:
+        try: os.kill(a.p.pid, signal.SIGCONT)
+        except (OSError, UnboundLocalError): pass
+        r.close()
+
 
 SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout, 'cancel': cancel, 'away': away,
              'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
-             'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay}
+             'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
+             'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
+             'gone_ra': gone_ra, 'gone_p1': gone_p1}
 
 
 if __name__ == '__main__':

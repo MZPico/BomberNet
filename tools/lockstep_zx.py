@@ -39,8 +39,19 @@ deathmatch: the losers drop bombs where they stand, the winner pushes into its c
                                          forfeits too (NOBODY LEFT) and a new match starts
   CUT_AT=200 ...                         A's link goes silent after 200 frames, its connection
                                          kept open: A must end with CONNECTION LOST (9) about 10 s
-                                         (of A's emulated time) later; B plays on (the relay gives up
-                                         on A; until step 6 of the design A's keys arrive as FFh)
+                                         (of A's emulated time) later; the others play on: the relay
+                                         marks A gone, A's players die in the same frame on each of
+                                         them, within their own 10 s, and they play the match out
+  MODE=0 ...                             co-op (default 1, deathmatch)
+  CLEAR_AT=60 ...                        the stage cleared after game frame 60 on every machine (stage_cleared
+                                         poked at that frame's flush: the same frame everywhere), its bonus count
+                                         run: nobody may be marked gone for it (with CUT_AT: before the cut).
+                                         The time each machine's clear took is shown in emulated seconds, the
+                                         real machines' skew; the relay counts real seconds, and the 48K's tones
+                                         (and the ESP-01's emulation) make the emulators' speeds differ by seconds:
+                                         alike machines then, or a relay with a long RELAY_GONE_S
+  CUT_START=1 ...                        the last machine's link goes silent in the countdown: it never
+                                         sends a frame, the others get its gone marker from frame 0
 """
 import re, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,8 +63,9 @@ relay = None if E('RELAY') == 'real' else ('127.0.0.1', int(E('RELAY_PORT', 8765
 PLAYERS, LOCAL_B = int(E('PLAYERS', 2)), int(E('LOCAL_B', 1))
 MATCHES, CODE, JOIN, SITOUT, CANCEL, AWAY = int(E('MATCHES', 0)), E('CODE', ''), E('JOIN', ''), E('SITOUT'), E('CANCEL'), E('AWAY')
 LOCAL_A = int(E('LOCAL_A', 2 if SITOUT or AWAY else 1))
-BREAK_AT, CUT_AT, KEYS = int(E('BREAK_AT', 0)), int(E('CUT_AT', 0)), E('KEYS')
+BREAK_AT, CUT_AT, KEYS, CUT_START = int(E('BREAK_AT', 0)), int(E('CUT_AT', 0)), E('KEYS'), E('CUT_START')
 NMACH = int(E('MACHINES', 2))
+MODE, CLEAR_AT = int(E('MODE', 1)), int(E('CLEAR_AT', 0))
 HP = 16
 UP, DOWN, RIGHT, LEFT, FIRE = 0x01, 0x02, 0x04, 0x08, 0x10
 SETS = ({0x01: 'Q', 0x02: 'A', 0x08: 'O', 0x04: 'P', 0x10: 'SPACE'},      # key set A (local player 1)
@@ -81,6 +93,8 @@ class Mach:
         self.kpos = 0
         self.last = {}                                      # seed -> the last frame seen
         self.abort = 0                                      # the first abort seen in a match
+        self.gone = {}                                      # seed -> [(the players gone as bits, frame, emulated time)]
+        self.cleared = set()                                # the matches whose stage CLEAR_AT cleared
     def S(self, n): return sym_from_map(self.map, n)
     def rd(self, n, k=1): return self.z.read(self.S(n), k, page=0)
     def r8(self, n): return self.rd(n)[0]
@@ -136,6 +150,14 @@ def on_flush(m):
         sd = m.r16('_match_seed')
         if f >= HP: m.seen[(sd, (f // HP) * HP)] = m.r16('_state_hash').to_bytes(2, 'little').hex()
         m.last[sd] = max(m.last.get(sd, 0), f)
+        if CLEAR_AT and f == CLEAR_AT and sd not in m.cleared: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now()
+        if CLEAR_AT and sd in m.cleared and not hasattr(m, 't_next') and m.r8('_stage') > 1:
+            m.t_next = m.z.now()                            # the next stage's first frame: the bonus count done
+            print(f'{m.name}: the stage clear and its bonus count took {(m.t_next - m.t_clear) / 3500000:.1f} s (emulated)', flush=True)
+        pl = m.rd('_players', 64)                           # gone: input INPUT_NONE (0) in a network match
+        g = sum(1 << i for i in range(4) if pl[i * 16] and pl[i * 16 + 1] == 0)
+        gl = m.gone.setdefault(sd, [])
+        if g != (gl[-1][0] if gl else 0): gl.append((g, f, m.z.now()))
         d = DRIVE.get(m)
         m.kpos += 1
         if d: m.keys(d(m, m.kpos))                          # (by flushes: frame_no stands still in a round's box)
@@ -180,7 +202,7 @@ def recorded(first):
 
 # ---- the lobby, the new builds' ----
 def host(m, local, code=''):
-    m.wr('_menu_mode', [1]); m.wr('_menu_net', [1]); m.wr('_menu_local', [local])
+    m.wr('_menu_mode', [MODE]); m.wr('_menu_net', [1]); m.wr('_menu_local', [local])
     tap(m, 'SPACE', 4)
     until(lambda: m.code() == '----' and m.has('CHOOSE A ROOM CODE'), 200, f'{m.name}: the code entry')
     for ch in code: tap(m, ch, 3)                          # typed on its keys
@@ -229,6 +251,26 @@ def compare(seed, players, label):
     for k in mism: print(f'frame {k[1]}: ' + ' '.join(f'{m.name} {m.seen[k]}' for m in players) + ' MISMATCH')
     print(f'{label}: {len(common)} hashed frames compared, {len(mism)} mismatches', flush=True)
     return common, mism
+
+
+def gone_check(seed, ms, bits, label):
+    """every machine of ms saw the players of bits gone in the same frame of the match: that frame"""
+    firsts = [next(((f, t) for g, f, t in m.gone.get(seed, []) if g & bits == bits), None) for m in ms]
+    print(f'{label}: players {bits:x} gone at ' + ', '.join(f'{m.name} frame {x[0] if x else None}' for m, x in zip(ms, firsts)), flush=True)
+    ok = all(firsts) and len({x[0] for x in firsts}) == 1
+    check(ok, f'{label}: the gone players die in the same frame on ' + ' '.join(m.name for m in ms))
+    return firsts[0] if ok else None
+
+
+def bits_of(m):
+    return sum(1 << i for i, _ in seats(m))
+
+
+def fire_out(players, limit=3000):
+    """the match to its end with fire now and then (the last player left: its boxes)"""
+    for m in players: DRIVE[m] = lambda m, f: {'SPACE'} if f % 8 < 2 else set()
+    until(lambda: not any(m.in_match() for m in players), limit, 'the match ended')
+    for m in players: DRIVE.pop(m, None); m.keys(())
 
 
 IDLE = set()
@@ -410,6 +452,29 @@ if MATCHES:
         if LOCAL_A == 1 and LOCAL_B == 1: check(wrow.rstrip().endswith(f' {k + 1}'), f'{w.name}\'s score {k + 1} in the lobby')
     finish()
 
+if CUT_START:                                               # the last machine silent from the countdown on
+    z = MS[-1]
+    until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')
+    tap(a, 'SPACE', 4)
+    until(lambda: z.has('MATCH STARTS IN') or z.has('SIT OUT'), 300, f'{z.name}: the countdown')
+    z.z.cut = True
+    rest = MS[:-1]
+    until(lambda: all(m.in_match() for m in rest), 1500, 'the match started on ' + ' '.join(m.name for m in rest))
+    seed = a.r16('_match_seed')
+    t = a.z.now()
+    for m in rest: DRIVE[m] = walker('P')
+    until(lambda: all(any(g for g, _, _ in m.gone.get(seed, [])) for m in rest), 1500, f'{z.name}\'s players gone')
+    zb = sum(1 << i for i, b_ in enumerate(a.rd('_net_table', 4)[:a.r8('_net_total')]) if b_ != 0xFF and b_ >> 2 not in
+             {m.r8('_net_slot') for m in rest})
+    g = gone_check(seed, rest, zb, f'{z.name} silent from the countdown')
+    check(g is not None and g[0] <= 1 and not any(m.r8('_net_abort') for m in rest),
+          f'{z.name} never sent a frame: gone from frame 0 (seen after frame {g[0] if g else None}), {(g[1] - t) / 3500000 if g else 0:.1f} s '
+          'into the match, nobody else aborted')
+    fire_out(rest) if len(rest) == 1 else play_out(rest, winner_machine=rest[-1])   # (the last seated is the silent one)
+    common, mism = compare(seed, rest, 'the match')
+    check(common and not mism, 'the others played the match out')
+    finish()
+
 # ---- one match: N steps of play (or BREAK_AT / CUT_AT) ----
 seed = start(a, MS)
 if KEYS:
@@ -446,7 +511,8 @@ while min(done.values()) < N and a.z.now() < end:
             on_flush(m); done[m] += 1
             if m is a and BREAK_AT and done[a] == BREAK_AT: DRIVE.pop(a); a.keys(('CAPS SHIFT', 'SPACE'))
             if m is a and BREAK_AT and done[a] == BREAK_AT + 17: a.keys(())
-            if m is a and CUT_AT and done[a] == CUT_AT and cut_t is None: a.z.cut = True; cut_t = a.z.now()
+            if m is a and CUT_AT and done[a] == CUT_AT and cut_t is None:
+                a.z.cut = True; cut_t = a.z.now(); cut_tm = {x: x.z.now() for x in MS}; abits = bits_of(a)
         if not m.abort and m.r8('_net_abort'): m.abort = m.r8('_net_abort')
         if cut_t is not None and cut_after is None and a.abort:   # when A gave up (before it hangs up)
             cut_after = (a.z.now() - cut_t) / 3500000
@@ -483,10 +549,28 @@ if CUT_AT:
     print(f'link cut at frame {CUT_AT}: A abort {aborts[0]} after {cut_after if cut_after is None else round(cut_after, 1)} s, '
           f'B abort {aborts[1]} (9 = CONNECTION LOST), B in the match {b.in_match()}')
     check(aborts[0] == 9 and cut_after and 9 <= cut_after <= 12 and not mism, 'A: CONNECTION LOST about 10 s after its link went silent')
-    check(aborts[1] == 0 and (b.in_match() or b.has('WINS')) and b.r16('_frame_no') > CUT_AT + 50,
-          f'B plays on (the relay gave up on A): frame {b.r16("_frame_no")}, in the match {b.in_match()}')
+    rest = MS[1:]
+    g = gone_check(seed, rest, abits, 'A cut')
+    if g:
+        waits = [(next(t for gg, f, t in m.gone[seed] if gg & abits == abits) - cut_tm[m]) / 3500000 for m in rest]
+        print('A cut -> its players gone: ' + ', '.join(f'{m.name} {w:.1f} s' for m, w in zip(rest, waits)) + ' (emulated)', flush=True)
+        check(all(w < 10 for w in waits), 'the others saw A gone within their own 10 s')
+    check(not any(aborts[1:]) and all(m.in_match() or m.has('WINS') for m in rest),
+          'the others play on (the relay gave up on A): frames ' + ' '.join(f'{m.name} {m.r16("_frame_no")}' for m in rest))
+    if any(m.in_match() for m in rest): (fire_out if len(rest) == 1 else play_out)(rest)
+    if CLEAR_AT:
+        early = [(m.name, g[:2]) for m in MS for g in m.gone.get(seed, []) if g[0] and g[2] < cut_tm[m]]   # before the cut
+        check(all(seed in m.cleared for m in MS) and not early,
+              f'the stage cleared after frame {CLEAR_AT} on every machine, its bonus count marked nobody gone ({early})')
+    until(lambda: b.has('WINS THE MATCH') or b.has('GAME OVER'), 600, 'the result in B\'s lobby')
+    check(not b.has('VOID') and not b.has('DIFFER'), 'the match after the cut ended with a result: ' + b.rows()[5].strip())
+    common, mism = compare(seed, rest, 'the match, the others')
+    check(common and not mism, 'their hashes agree to the end')
     finish()
 check(common and not mism and not any(aborts), f'{N} steps of the match: the hashes agree, nobody aborted')
+if CLEAR_AT:
+    check(all(seed in m.cleared for m in MS) and not any(g[0] for m in MS for g in m.gone.get(seed, [])) and a.r8('_stage') > 1,
+          f'the stage cleared after frame {CLEAR_AT} on every machine (stage {a.r8("_stage")} now), nobody marked gone')
 if SITOUT:
     check(b.in_match() and b.r8('_net_total') == LOCAL_A + LOCAL_B, 'B, who sat out, plays this match')
 finish()

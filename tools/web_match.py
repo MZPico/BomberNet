@@ -47,8 +47,10 @@ class Web:
     def close(self): self.t.close()
 
 
-def menu(m, net_steps, local):
-    """NETWORK (the second row) net_steps to the right: 1 HOST, 2 JOIN; then LOCAL (the third row in a network game)"""
+def menu(m, net_steps, local, dm=False):
+    """MODE (the first row) to DEATHMATCH for a host that plays matches out (dm); NETWORK (the second row)
+    net_steps to the right: 1 HOST, 2 JOIN; then LOCAL (the third row in a network game)"""
+    if dm: m.tap('Right')
     m.tap('Down')
     for _ in range(net_steps): m.tap('Right')
     m.tap('Down')
@@ -85,7 +87,8 @@ if __name__ == '__main__':
     port = webpage.serve(os.path.join(ROOT, 'build', 'web'))
     host, join = Web(port, 'host'), Web(port, 'join')
     try:
-        menu(host, 1, int(os.environ.get('LOCAL_HOST', 1)))
+        menu(host, 1, int(os.environ.get('LOCAL_HOST', 1)), dm=int(os.environ.get('MATCHES', 1)) > 1)   # (finish: a deathmatch;
+                                                                # in co-op the joiner's player stood until an enemy came)
         host.tap('Space')                                      # the code entry
         host.tap('Space')                                      # blank: a room with a random code
         for _ in range(100):

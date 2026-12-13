@@ -185,7 +185,7 @@ jobs:
           BREAK_AT=40 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
           MACHINES=4 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
           relay
-      - name: Spectrum link gone silent mid-match, 48K, 128K and Next (A ends with CONNECTION LOST in about 10 s, B plays on)
+      - name: Spectrum link gone silent mid-match, 48K, 128K and Next (A ends with CONNECTION LOST in about 10 s, its players gone on the others, who play on)
         run: |
           # the relay with WebSocket pings 5 minutes apart for these: the emulators run slower than
           # real time, and its default (a ping every 20 s, 20 s to answer) hangs up on the silent
@@ -201,7 +201,10 @@ jobs:
           CUT_AT=200 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
           CUT_AT=200 A_BUILD=build/zx128 B_BUILD=build/zx128 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
           CUT_AT=200 A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_NEXT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
-          relay
+          CUT_AT=200 MACHINES=4 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600     # A's players gone on the three others
+          CUT_START=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py                  # gone from frame 0
+          MODE=0 CLEAR_AT=60 CUT_AT=300 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 900   # co-op: a
+          relay                                                                            # stage cleared, its bonus count, marks nobody
       - name: CPC match
         run: build/venv/bin/python tools/lockstep_cpc.py 300
       - name: BomberNet 0.3.1 (two in a classic room on this relay; against this build both ways, BUILD MISMATCH)
