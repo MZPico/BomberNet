@@ -1291,7 +1291,8 @@ async def t_delay():
     b.trap = "lag"
     s1 = await start_match([a, b])
     await play([a, b], range(3))
-    await asyncio.sleep(1.2)                     # a short match, under the relay's 2 s sanity limit
+    # (no pause: the held NOP must stay under 2 s old, where the relay clamps a sample, so that only
+    # forgetting it at the start keeps it out)
     n = len(a.lines)
     await finish([a, b])
     # the host's SPACE must follow a KEYS of its own after the match (keys 0xFF until then: a key held

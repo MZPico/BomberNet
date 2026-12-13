@@ -311,7 +311,7 @@ The match delay in SETUP: with `r1` and `r2` the two largest per-member
 round trips of the roster, `ceil((r1 + r2) / 2 / 60 ms)`, clamped to 1..8;
 a one-machine match `ceil(r1 / 60 ms)`. A member's figure is the largest of its newest 4
 NOP samples (4 NOPs after its HELLO and again after each match; a NOP on
-its way when a match starts is not sampled, nor a sample over 2 s); one
+its way when a match starts is not sampled, and a sample counts as 2 s at most); one
 with no sample yet counts as 180 ms, the default delay 3.
 
 **AWAY** (BomberNet). A seated roster member whose player bytes (bytes 0-2

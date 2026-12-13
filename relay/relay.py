@@ -57,7 +57,7 @@ WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this lo
 AHEAD_MAX = 16                                  # an input at most this far past the member's highest frame
                                                 # (the device's window, WIN in netdev_soft.c)
 POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
-RTT_MAX_S = 2.0                                 # a longer round trip sample is ignored
+RTT_MAX_S = 2.0                                 # a longer round trip sample counts as this
 DEFAULT_RTT_S = 0.180                           # a member without a round-trip sample: the default delay 3
 OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
@@ -442,9 +442,7 @@ class Peer:
         self.acked += delta
         nops = [n for n in self.sent_at if n < self.acked]   # (only NOPs are timed)
         if nops:                                 # the newest NOP acknowledged, even with a line after it
-            t = now - self.sent_at[max(nops)]
-            if t <= RTT_MAX_S:                   # (longer: a held acknowledgement, not the link)
-                self.samples.append(t)
+            self.samples.append(min(now - self.sent_at[max(nops)], RTT_MAX_S))   # (a very slow link: delay 8)
         for n in nops:
             del self.sent_at[n]
 
