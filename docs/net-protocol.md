@@ -346,6 +346,17 @@ that value itself (BomberNet's player bytes are at most 0x1F, its last byte
 | binary (`&bin=1`) | `[s, F lo, F hi, ff, ff, ff, ff]` |
 | card | NETPOLL returns `ff ff ff ff` in slot s's bytes |
 
+**BomberNet and the marker** (since `BUILD_ID` 0x0800). The game tests the
+last byte of each seated slot for 0xFF in agreed frames only (the
+lockstep's deal; a run-ahead machine's agreed frames, never its guesses).
+The first time it sees it, each player of that slot gets input
+`INPUT_NONE` (in the hashed record), no lives, and its death starts,
+without kill credit; from then on its keys are 0. The next stage or round
+leaves it out, and a deathmatch with one player left ends at the next
+round's start with that player's win (none left: no box). The host's
+delay adjustment skips a slot with the marker, and the joiners ignore a
+gone host's byte (0xFF is above the delay's 8).
+
 **The stall rule.** Among the **active** roster members (not gone, no END
 yet), one is lost when (a) its highest frame sent is the lowest, and
 strictly below the highest, and (b) every active member ahead of it has

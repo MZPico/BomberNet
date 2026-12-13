@@ -8,7 +8,11 @@ lasting rooms (without the list room, the aliases and the failed-join
 limit, which come with step 4), is in mz-catalog's `workers/site/net-rooms.js`,
 on staging. Step 5 is implemented: the game's lobby (`c/core/bomber.c`),
 tested by `tools/lobby_test.py` (networked machines on the PC) and the
-emulator harnesses; its builds stay in CI until step 6.
+emulator harnesses. Step 6's game side is implemented: the gone marker in
+the game (`c/core/netplay.c`'s deal, `players_stage_reset`, the
+deathmatch's last-player end) with `BUILD_ID` 0x0800, together with #65
+(a player steps on the first frame its key is down); the 0.4.0 release
+is still to come.
 
 ## Goals and non-goals
 

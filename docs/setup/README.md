@@ -60,6 +60,14 @@ so too once nothing has come from the relay for five seconds). BREAK in a match 
 that match up: your machine goes back to the lobby at once and stays in the
 room for the next match.
 
+**A machine that drops out of a match** (it gave up with BREAK, or lost
+its link) does not end the match for the others. Their screens may stand
+still for about five seconds; then the missing players die on every
+screen at the same moment, and the rest play on. In a deathmatch the
+player left alone wins the round and, at the next round, the match. A
+machine that lost its link shows CONNECTION LOST and can join the room
+again for the next match.
+
 A machine that sent no key through a whole match is shown as **AWAY**: it
 sits the next matches out by itself, until somebody presses a key on it.
 
@@ -137,7 +145,7 @@ Then point each machine at that PC (say 192.168.1.10):
 | AWAY - PRESS ANY KEY | this machine sent no key through the last match: it sits the matches out until a key is pressed |
 | DESYNC - MATCH VOID | the machines disagreed about the game, which they check every sixteen frames: the match ends without a score. It should not happen: please [report it](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml) with the platforms involved |
 | RESULTS DIFFER - NO SCORE | the machines ended the match differently: no score. Please report it, as for DESYNC |
-| CONNECTION LOST | this machine lost the link: nothing came from the others for 10 seconds; it leaves the room |
+| CONNECTION LOST | this machine lost the link: nothing came from the others for 10 seconds; it leaves the room. The others play the match on without it |
 
 ## Tell us how it went
 

@@ -59,11 +59,16 @@ Spectrum). BREAK, ESC or RUN/STOP leaves a match.
 
 ## Network play
 
-1. One player chooses **HOST**. The game shows a four-letter **room code**.
-2. The others choose **JOIN** and type the code in.
-3. In the lobby everybody presses SPACE when ready, and the match begins.
+1. One player chooses **HOST**. The game opens a room with a four-letter
+   **room code**.
+2. The others choose **JOIN** and type the code in, or pick the room from
+   the list of open rooms.
+3. In the lobby the host presses SPACE, and the match begins. After it,
+   everybody is back in the lobby for the next one.
 
-Any machines can play together, each with one or more players at it.
+Any machines can play together, each with one or more players at it. If a
+machine drops out during a match, its players leave the game and the
+others play on.
 
 ## About
 

@@ -263,7 +263,9 @@ Spectrum in `tools/zxemu.py`. For a key pressed at a random moment:
    30 on average.
 2. **The move rhythm.** Players move every second frame
    (`tmr_player_anim`, `players_anim_step`): a key read on the other frame
-   waits one more. 0 to 60 ms, 30 on average. Bombs go every frame.
+   waits one more. 0 to 60 ms, 30 on average. Bombs go every frame. (Gone
+   since `BUILD_ID` 0x0800, #65: each player keeps its own rhythm and steps
+   on the first frame its key is down; see the end of this section.)
 3. **The logic.** 6 to 12 ms on the MZ-800, 12 to 15 on the Spectrum (dm4).
 4. **The picture.** The flush writes the changed cells: 17 ms on the MZ, 16
    to 17 on the Spectrum; the TV shows them at its next pass, 0 to 20 ms.
@@ -312,10 +314,14 @@ plus d x 60 ms. What is left:
   the margins in whole frames; with the settled phase (the waiting machine
   near 0, the other 2d x 60 - round trip) that is exact at the step: it goes
   down to d - 1 exactly when the round trip fits.
-- **The move rhythm**, 30 ms on average: a per-player phase (a standing
-  player steps at the first frame its key arrives, then every second frame)
-  would remove it. A change of the simulation: BUILD_ID, the recordings
-  regenerated, no play against older builds.
+- **The move rhythm**, 30 ms on average: removed in 0.4.0 (#65, `BUILD_ID`
+  0x0800). A player steps on the first frame its key is down, unless it
+  stepped in the frame before (bit 0 of its `anim`, `P_STEPPED`), so it
+  still steps at most every second frame. `tools/zx_keylag.py zxemu` on
+  dm2, the 48K with its tones, key down to the new cell written: mean 80
+  ms before, 48 after; 90th percentile 127 / 72, worst 341 / 85. Before,
+  half the presses waited a frame for the step (mean 112 ms against 49);
+  now every one moves in the first frame (mean 48).
 - **Asymmetric delays.** Each key carries its frame, so each machine's own
   d is its own business; a pair needs the two to cover the round trip
   together. Host 1, joiner 2 fits 130 ms, and one player gets 60 ms, the
