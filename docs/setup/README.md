@@ -126,7 +126,7 @@ Then point each machine at that PC (say 192.168.1.10):
 |---|---|
 | NETWORK row dimmed, reading NONE | no network device was found when the game started; see the platform's guide |
 | NO CONNECTION | the relay did not answer: no network, no DHCP, a wrong relay address, or a Wi-Fi device not joined to its network |
-| ROOM NOT FOUND OR FULL | no room has that code (rooms close when everybody leaves), or four machines are in it already. After many wrong codes from one network (30 in 10 minutes), every join from it is refused like this for a few minutes, even with the right code; hosting a room and the list of open rooms still work |
+| ROOM NOT FOUND OR FULL | no room has that code (rooms close when everybody leaves), or four machines are in it already. After many wrong codes from one network (30 in 10 minutes), every join from it is refused like this for up to 10 minutes, even with the right code; hosting a room and the list of open rooms still work, but a chosen code then reads TAKEN |
 | BUILD MISMATCH, UPDATE TO THE LATEST VERSION | the room was opened by a BomberNet whose game logic or protocol differs: every machine in a room must run the same build; get the latest version on each |
 | RELAY TOO OLD | the relay does not know lasting rooms: a relay of your own from before BomberNet 0.4.0; update it |
 | ROOM CLOSED OR CONNECTION LOST | the room closed (nobody started a match or pressed a key for ten minutes; the lobby warns a minute before), or the link to the relay was lost |

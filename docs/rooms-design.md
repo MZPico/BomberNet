@@ -654,15 +654,25 @@ not count.
   refusal is the same, and as quick, for any code. Refused joins are not
   counted, so the block ends on schedule. Creating a room and joining
   LIST, which shows only public rooms, stay allowed. A meetup behind one
-  public IPv4 or a carrier's NAT that makes 30 typos waits a few minutes
-  to join, and can still host.
+  public IPv4 or a carrier's NAT that makes 30 typos waits up to 10
+  minutes to join, and can still host.
+- **Chosen codes obey it too.** A HELLO's chosen code answers TAKEN when
+  a live room or alias has it, so creates with chosen codes could test
+  codes as joins do. From a blocked address every chosen code is refused
+  (TAKEN, before any lookup), and a claim refused because the code is
+  live counts as a failure. The reference relay counts these with the
+  joins. The production relay counts them in a small Durable Object of
+  their own (in memory: no rows, no alarms), because a room's object
+  cannot reach the front Worker's Cache API; there claims and joins have
+  30 each.
 - **What it means for a guesser.** 30 guesses per 10 minutes against
   331,776 codes takes about 38 days on average to hit one given random
   code. A chosen code that is a dictionary word (ANNA) is far weaker. A
   private room is only as private as its word, so `docs/setup/README.md`
   suggests a non-word for private rooms.
-- **Where the count is kept.** Per data centre, with the Cache API (a
-  synthetic key from a hash of the address and the 10-minute bucket). This
+- **Where the count is kept.** Per data centre, with the Cache API: the
+  times of the failures within the window, under a hash of the address
+  (see "As built at step 4"). This
   costs no D1 or Durable Object writes. It is a soft limit, not atomic.
   It does not protect the account-wide Workers request quota; it only
   keeps a guess from costing more than a request.
@@ -1049,6 +1059,13 @@ written, a delete 1, an alias lookup at most 1 row read):
   request to the room's object (its 404) and an alias read until the
   address is blocked, then only a cache read: every join reads the count
   from the Cache API first (free).
+- a chosen code costs one request to the claims limiter (two when it
+  hits a live code), on top of the claim's own `/exists` and D1 batch.
+- On staging a block ended up to about a second after the window's end:
+  the window of the times is exact, but a cached entry seems to keep its
+  times until its own lifetime, counted from the last failure, ends. A
+  block can therefore last until 10 minutes after the last counted
+  failure, never longer.
 
 ## The game's changes
 
@@ -1437,7 +1454,7 @@ The owner's answers to the earlier open questions:
     must not be able to tell real codes from wrong ones. Creating a room
     and LIST stay allowed. (Decided at step 4, when the review found
     that "a correct code still joins" let a guesser test codes at any
-    rate.)
+    rate.) A chosen code obeys the same limit, as it could test codes too.
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The
