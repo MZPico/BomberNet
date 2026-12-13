@@ -1300,7 +1300,8 @@ async def t_delay():
     await a.wait(lambda: len(a.lines) >= n + 8, 5)
     s2 = await start_match([a, b])
     delay = a.kinds(2)[-1][7] if a.kinds(2) else None
-    check(all(s1) and all(s2) and b.trapped == 2 and delay is not None and delay <= 3,
+    # (the match's time would give 8; up to 5 leaves room for a real network's round trips, staging gives 3)
+    check(all(s1) and all(s2) and b.trapped == 2 and delay is not None and delay <= 5,
           f"a NOP held through a match is not sampled (delay {delay}; NOPs held through a start: {b.trapped}, "
           f"started: {bool(all(s1))} {bool(all(s2))})")
     await close_all([a, b])
