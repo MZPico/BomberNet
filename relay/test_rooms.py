@@ -73,10 +73,8 @@ class Client:
         self.slow_ack = 0            # > 0: relay messages other than NOP are acknowledged this much later
         self.slow_nop = 0            # > 0: NOPs are acknowledged this much later
         self.hold_nop = False        # a NOP is acknowledged only with the next message
-        self.hold_setup = False      # FLAGS off and SETUP not acknowledged: the next KEYS comes after the match
-        self.holding = False
-        self.last_ack = 0            # the received count our last KEYS carried
-        self.unacked_at_setup = None # the relay messages not yet acknowledged when SETUP came
+        self.trap = None             # 'lag', 'nop', 'hold': a NOP on its way when a match starts (t_delay)
+        self.trapped = 0             # how often a NOP was held through a match start
         self.heartbeat = True
         self.in_match = False
         self.violations = []         # relay messages that came during a match
@@ -103,8 +101,6 @@ class Client:
         await self.ws.send(json.dumps(obj, separators=(",", ":")))
 
     async def up(self, b: bytes):
-        if b[0] == 0x82:
-            self.last_ack = b[2]
         await self.send({"op": "msg", "to": 127, "data": b.hex()})
 
     async def press(self, keys):
@@ -137,14 +133,10 @@ class Client:
                             self.rows[b[1] & 7] = b[2:].decode()
                             self.hl[b[1] & 7] = bool(b[1] & 0x80)
                             self.lines.append((b[1] & 7, b[2:].decode()))
-                        if b[0] == 2:
-                            self.unacked_at_setup = self.relay[self.last_ack:-1]
-                        if self.auto_ack and not self.in_match:
-                            if self.hold_setup and (b[0] == 2 or b == bytes([4, 0])):
-                                self.holding = True          # as the game: FLAGS off and SETUP read in one
-                            if self.holding:                 # frame, off to the match, no KEYS till after it
-                                pass
-                            elif self.hold_nop and b[0] == 0:   # a NOP waits for the next message's KEYS
+                        if self.trap and not self.in_match:
+                            await self._trap(b)
+                        elif self.auto_ack and not self.in_match:
+                            if self.hold_nop and b[0] == 0:   # a NOP waits for the next message's KEYS
                                 pass
                             elif (self.slow_ack and b[0] != 0) or (self.slow_nop and b[0] == 0):
                                 asyncio.create_task(self._ack_later(self.slow_ack if b[0] else self.slow_nop))
@@ -153,7 +145,9 @@ class Client:
                     elif op == "start":
                         self.in_match = True
                     elif op == "room":
-                        self.in_match = self.holding = False
+                        self.in_match = False
+                        if self.trap == "hold":
+                            self.trap = "lag"
                     elif op == "input":
                         self.inputs.append((d["slot"], d["frame"], d["data"]))
                 self.changed.set()
@@ -161,6 +155,23 @@ class Client:
             pass
         self.events.append({"op": "_closed"})
         self.changed.set()
+
+    async def _trap(self, b):
+        """'lag': every KEYS leaves the newest relay message unacknowledged, so the window is never empty
+        and the relay sends no NOP. The countdown's last line: everything acknowledged ('nop'), so the
+        relay sends a NOP at once, before FLAGS off and SETUP. That NOP and all after it: no KEYS until
+        the match is over ('hold'), as the game, which leaves for the match without a KEYS."""
+        if self.trap == "hold":
+            return
+        if self.trap == "nop" and b[0] == 0:
+            self.trap, self.trapped = "hold", self.trapped + 1
+            return
+        if self.trap == "lag" and not (b[0] == 1 and b"MATCH STARTS IN 1" in b):
+            if self.recv > 1:
+                await self.up(bytes([0x82, self.keys, (self.recv - 1) & 0xFF]))
+            return
+        self.trap = "nop"
+        await self.up(bytes([0x82, self.keys, self.recv & 0xFF]))
 
     async def _ack_later(self, seconds):
         await asyncio.sleep(seconds)
@@ -1274,24 +1285,23 @@ async def t_delay():
           f"a NOP acknowledged with a line is still sampled ({len(b.kinds(0))} NOPs, delay {delay})")
     await close_all([a, b])
 
-    # a NOP on its way when a match starts is no round trip after it. B acknowledges lines 0.9 s late
-    # (not sampled; they keep its window busy, so its NOPs last into the countdown) and NOPs 0.5 s late,
-    # so a NOP is on its way when the countdown ends; it holds its KEYS from FLAGS off and SETUP to the
-    # end of the match, as the game does
+    # a NOP on its way when a match starts is no round trip after it (the game's first KEYS after the
+    # match acknowledges it): B traps one (Client._trap) at each match start, its other NOPs answered at once
     a, b = await lasting_room(2)
-    await start_match([a, b])
-    await play([a, b], range(3))
-    b.slow_ack, b.slow_nop, b.hold_setup = 0.9, 0.5, True
-    await finish([a, b])
-    await start_match([a, b])                    # at once: B's new NOPs still coming
-    held = b.unacked_at_setup and 0 in [x[0] for x in b.unacked_at_setup]
+    b.trap = "lag"
+    s1 = await start_match([a, b])
     await play([a, b], range(3))
     await asyncio.sleep(1.2)                     # a short match, under the relay's 2 s sanity limit
+    n = len(a.lines)
     await finish([a, b])
-    await start_match([a, b])                    # at once again: the old NOP would still be among B's newest 4
-    delay = a.kinds(2)[-1][7]
-    check(held and delay <= 5, f"a NOP held through a match is not sampled (delay {delay}, from 0.5 s NOPs; "
-                               f"a NOP was on its way at the start: {bool(held)})")
+    # the host's SPACE must follow a KEYS of its own after the match (keys 0xFF until then: a key held
+    # from the match is not a press): its lobby redrawn, which it acknowledges
+    await a.wait(lambda: len(a.lines) >= n + 8, 5)
+    s2 = await start_match([a, b])
+    delay = a.kinds(2)[-1][7] if a.kinds(2) else None
+    check(all(s1) and all(s2) and b.trapped == 2 and delay is not None and delay <= 3,
+          f"a NOP held through a match is not sampled (delay {delay}; NOPs held through a start: {b.trapped}, "
+          f"started: {bool(all(s1))} {bool(all(s2))})")
     await close_all([a, b])
 
     a, b = await lasting_room(2)                 # after a match: fresh NOPs
