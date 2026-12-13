@@ -844,6 +844,7 @@ static uint8_t round_winner(void) {
     player_t *p = &players[i];
     if (!p->active) continue;
     if (p->state < P_DYING) { alive++; last = i; }
+    if (p->input == INPUT_NONE) continue;    /* gone from a network match: its bombs' kills win it nothing */
     if (p->kills > best_kills) { best_kills = p->kills; best = i; tie = 0; }
     else if (p->kills == best_kills && best != 0xff) tie = 1;
   }
@@ -881,10 +882,12 @@ static void box_line(uint8_t row, const char *s) {
 }
 
 /* framed message in the middle of the arena until fire is pressed (min 40 frames) */
+static const char the_match[] = "THE MATCH";
 static void show_message(const char *l1, const char *l2) {
   uint8_t n = 40, i, any;
   for (;;) {
-    frame_break();                      /* (a forfeit in a round's box too: a network match goes on behind it) */
+    if (l2 != the_match) frame_break(); /* a forfeit in a round's box too: a network match goes on behind it
+                                           (not once the match is won: its END must go out, not a FORFEIT) */
     frame_minimal();
     draw_box();
     box_line(BOX_Y + 2, l1);
@@ -926,7 +929,7 @@ static void run_deathmatch(void) {
     stage_start();
     n = players_alive();                /* (every player in the match stands at a round's start) */
     if (n < 2) {
-      if (n) show_message(win_line(line, nearest_player(0, 0)), "THE MATCH");   /* (the only one there is) */
+      if (n) show_message(win_line(line, nearest_player(0, 0)), the_match);   /* (the only one there is) */
       return;
     }
     do { frame(); } while (round_running() && !timeout_flag && !net_abort);
@@ -938,7 +941,7 @@ static void run_deathmatch(void) {
     } else {
       players[w].wins++;
       if (players[w].wins >= DM_ROUNDS_TO_WIN) {
-        show_message(win_line(line, w), "THE MATCH");
+        show_message(win_line(line, w), the_match);
         return;
       }
       show_message(win_line(line, w), "THE ROUND");

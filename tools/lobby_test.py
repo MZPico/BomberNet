@@ -638,7 +638,7 @@ def gone_stall(port):
     gone_on((a, b), cb, 15, "C's player gone on A and B")
     stall = time.time() - t
     print(f'  A and B waited {stall:.1f} s', flush=True)
-    assert stall < 9, f'the stall took {stall:.1f} s'
+    assert 4 <= stall < 9, f'the stall took {stall:.1f} s (the relay waits 5 s for the others to stall)'
     os.kill(c.p.pid, signal.SIGCONT)
     wait(lambda: c.get('active') == '0', 15, 'C: dropped')
     dismiss((c,), 'C: CONNECTION LOST dismissed')

@@ -62,7 +62,7 @@ JOIN = JOINS[0]
 HP = 16
 TAP = 24         # TV frames a key is held or released: the Spectrum's title runs at 6 TV frames a frame
 NAMES = ('_flush_screen', '_title_mode', '_state_hash', '_frame_no', '_menu_net', '_menu_mode', '_menu_players',
-         '_menu_local', '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_delay', '_net_table',
+         '_menu_local', '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_delay', '_net_table', '_net_total',
          '_map_layer', '_players', '_lobby_lines', '_lobby_hl')
 
 
@@ -679,7 +679,8 @@ def play(end):
         now_frames = tuple(m.r16('_frame_no') for m in ms)
         still = still + 1 if now_frames == last else 0
         last = now_frames
-        if still == 300 and not end:      # no game frame for a while: a message waiting for fire (a round won): fire, as players would
+        if still == 300 and (not end or cut is not None):   # no game frame for a while: a message waiting for fire (a round
+                                          # won; after the cut a lone survivor's boxes): fire, as players would
             print(f'no progress at frames {now_frames}: fire on all', flush=True)
             for m in ms: m.press('fire')
             run(TAP, *ms)
