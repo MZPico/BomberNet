@@ -647,22 +647,24 @@ not count.
 
 - **Who is counted.** An IPv4 address, or an IPv6 /64, since a guesser can
   rotate addresses within that.
-- **The limit.** 30 failed joins per address in 10 minutes. After that,
+- **The limit.** 30 attempts per address in 10 minutes: joins to unknown
+  codes and claims of a chosen code (below). After that,
   every join from that address is refused with error 7, a correct code
   or a live alias too (Decision 14), until the sliding window has fewer
   than 30 failures in it. The check comes before any lookup, so the
   refusal is the same, and as quick, for any code. Refused joins are not
   counted, so the block ends on schedule. Creating a room and joining
   LIST, which shows only public rooms, stay allowed. A meetup behind one
-  public IPv4 or a carrier's NAT that makes 30 typos waits up to 10
-  minutes to join, and can still host.
+  public IPv4 or a carrier's NAT that makes 30 typos, or whose hosts
+  choose 30 codes, waits up to 10 minutes to join; it can still host,
+  with random codes (a chosen code then reads TAKEN).
 - **Chosen codes obey it too.** A HELLO's chosen code is granted or
   answers TAKEN, which tells whether a live room or alias has it, so
   creates with chosen codes could test codes as joins do. Every claim of
   a code within the alphabet, granted or not, therefore counts as one
   attempt in the same count (a host chooses one code per room), and from
   a blocked address every chosen code is refused (TAKEN) before any
-  lookup.
+  lookup; such a refusal does not count, as a refused join does not.
 - **What it means for a guesser.** 30 guesses per 10 minutes against
   331,776 codes takes about 38 days on average to hit one given random
   code. A chosen code that is a dictionary word (ANNA) is far weaker. A
@@ -671,9 +673,11 @@ not count.
 - **Where the count is kept.** In production, in the memory of one
   Durable Object, the limiter: the times of the attempts within the
   window, under a hash of the address (see "As built at step 4"). It
-  costs one Durable Object request per join or claim and no D1 or
-  storage writes. It is a soft limit: an eviction after a quiet spell
-  forgets it. It does not protect the account-wide Workers request quota;
+  costs a Durable Object request per join or claim (two for a join that
+  finds a room: its count is taken back) and no D1; a block, the limit
+  reached, is written as one storage row, so that an eviction or a
+  deploy does not lift it. The counts below the limit are lost when the
+  object is evicted after a quiet minute or two, so it is a soft limit. It does not protect the account-wide Workers request quota;
   it only keeps a guess from costing more than a request.
 - **The reference relay** keeps the same count in memory.
 - **Per connection.** An unknown code already closes the socket (`net.js`
@@ -1031,7 +1035,10 @@ mz-catalog's `net-registry.js` and `net-list.js` follow this design, and
   (`limits`), not in the Cache API: a room's object, which handles the
   claims, cannot reach the front Worker's cache (tried on staging), and
   one count for joins and claims needs one place. The limiter checks and
-  counts a claim in one request, so parallel claims cannot all pass. It
+  counts in one request: a join counts at once, provisionally, and is
+  taken back when it finds a room, so parallel joins or claims cannot all
+  pass before any is counted. A limiter that does not answer within 1 s
+  blocks nothing. A block is kept in storage (one row each). It
   keeps the times of the attempts within the window under a hash of the
   address with a fixed salt (IPv6: the /64; one count for mzpico.com and
   the api.mzpico.com shim), for at most 20,000 addresses, the oldest
@@ -1060,10 +1067,12 @@ written, a delete 1, an alias lookup at most 1 row read):
 - the list room: one alarm (a row written and a request) and one query
   every 10 s while someone views, and the viewers' IDLE as messages
   (20:1); a viewer usually stays well under a minute;
-- the limit: one request to the limiter per join (two for a wrong code)
-  and per chosen-code claim, no D1 and no storage; a guess also costs a
-  request to the room's object (its 404) and an alias read until the
-  address is blocked, then only the limiter's request.
+- the limit: one request to the limiter per join (two for one that finds
+  a room, the refund going in the background) and per chosen-code claim,
+  no D1, and a storage row per block; a guess also costs a request to the
+  room's object (its 404) and an alias read until the address is
+  blocked, then only the limiter's request. Every join waits for one
+  round trip to the limiter, wherever it was placed (at most 1 s).
 
 ## The game's changes
 
@@ -1368,7 +1377,7 @@ on mzpico.com:
    - The `<game>:LIST` room.
    - Aliases: granted by the room, looked up in `netUpgrade` for both entry
      points (the shim gets `STATS`), and checked against random codes.
-   - The failed-join limit with the Cache API.
+   - The failed-join limit (built in a limiter object, not the Cache API).
    - `GET /net/rooms`.
    - Tested the same way. This step comes before the game's lobby, because
      the list and the chosen codes need it.
