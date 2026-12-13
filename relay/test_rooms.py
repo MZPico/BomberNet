@@ -774,89 +774,91 @@ async def t_list():
     build = random.randint(0x2000, 0x7000)
     hosts, awake = [], []
     keep = asyncio.create_task(keep_awake(awake))
-    for i in range(7):
-        h = await Client("H%d" % i).open(query="&pf=zx-spectrum-48k")
-        await h.create(build=build, mode=i & 1)
-        hosts.append(h)
-        awake.append(h)
-    hidden = await Client("X").open()
-    await hidden.create(build=build)
-    awake.append(hidden)
-    await hidden.wait(lambda: "LISTED YES" in hidden.rows[6])
-    await hidden.tap(UP)
-    await hidden.wait(lambda: "LISTED NO" in hidden.rows[6])
-    classic = await Client("K").open()
-    await classic.create(build=build, lasting=False)
-    other = await Client("O").open()
-    await other.create(build=build + 1)
-    awake.append(other)
-    v = await Client("V").open()
-    r = await v.join("LIST", build=build)
-    awake.append(v)
-    check(r["op"] == "room" and r["code"] == "LIST" and r["slot"] == 0 and r["slots"] == 4, "LIST: room, slot 0")
-    check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.rows[6].strip()), "7 rooms: page 1 of 2")
-    codes = [h.code for h in hosts]
-    shown = [v.rows[i][:4] for i in range(1, 7)]
-    check(shown == codes[:6] and v.hl[1], "rooms in order, the first highlighted")
-    check(v.rows[1].split() == [codes[0], "CO", "1P", "WAIT", "ZX48"], f"a room's row: {v.rows[1]!r}")
-    check(hidden.code not in str(v.rows) and classic.code not in str(v.rows) and other.code not in str(v.rows),
-          "hidden, classic and other builds' rooms are not listed")
-    for _ in range(6):
-        await v.tap(DOWN)
-    check(await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0] and v.rows[1].startswith(codes[6]) and v.hl[1]),
-          "DOWN past the bottom goes on to the next page")
-    await v.tap(LEFT)
-    check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.hl[1]), "LEFT turns the page back")
-    await v.tap(RIGHT)
-    await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0])
-    await v.tap(LEFT)
-    await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0])
-    await asyncio.sleep(1.5)
-    n = len(v.lines)
-    more = await Client("H7").open()
-    await more.create(build=build)
-    awake.append(more)
-    await asyncio.sleep(1.5)
-    check(len(v.lines) == n, "a refresh that changes nothing shown sends nothing")
-    await hosts[2].tap(LEFT)                     # room 3's mode changes
-    await v.wait(lambda: len(v.lines) > n, 3)
-    await asyncio.sleep(0.5)
-    check([r for r, _ in v.lines[n:]] == [3], "a refresh sends only the changed row")
-    # a room that fills up meanwhile
-    full = hosts[0]
-    joiners = [await Client("J%d" % i).open() for i in range(3)]
-    for j in joiners[:2]:
-        await j.join(full.code, build=build)
-    await asyncio.sleep(1.5)
-    check(v.rows[1].startswith(full.code) and "3P" in v.rows[1], "a room with 3 machines is still listed")
-    awake.remove(v)                              # (its keys stop: after GO nothing goes to it)
-    await asyncio.sleep(0.1)
-    await v.tap(SPACE)                           # picked while listed ...
-    g = await v.wait(lambda: v.kinds(3))
-    await joiners[2].join(full.code, build=build)  # ... and full before the join
-    check(g and g[0] == b"\x03" + full.code.encode(), "SPACE sends GO with the room's real code")
-    await asyncio.sleep(0.3)
-    n = len(v.events)
-    await hosts[1].tap(LEFT)
-    await v.up(b"\x80")                         # an IDLE: not even a pong comes back
-    await asyncio.sleep(1.5)
-    check(len(v.events) == n, f"nothing reaches a viewer after GO ({v.events[n:]})")
-    await v.close()
-    v2 = await Client("V2").open()
-    r = await v2.join(full.code, build=build)
-    check(r["op"] == "error" and r["code"] == 7, "the room filled up meanwhile: error 7")
-    await v2.close()
-    v3 = await Client("V3").open()
-    await v3.join("LIST", build=build + 1)
-    check(await v3.wait(lambda: v3.rows[1].startswith(other.code) and "PAGE 1 OF 1" in v3.rows[0]), "LIST accepts any build and filters by it")
-    await v3.close()
-    v4 = await Client("V4").open()
-    await v4.join("LIST", build=0x0FFF)
-    check(await v4.wait(lambda: "NO OPEN ROOMS - HOST ONE" in v4.rows[1]), "no rooms: NO OPEN ROOMS - HOST ONE")
-    check(await v4.wait(lambda: len(v4.kinds(0)) == 4, 3), "a viewer gets its 4 NOPs too")
-    await v4.close()
-    keep.cancel()
-    await close_all(hosts + [hidden, classic, other, more] + joiners)
+    try:
+        for i in range(7):
+            h = await Client("H%d" % i).open(query="&pf=zx-spectrum-48k")
+            await h.create(build=build, mode=i & 1)
+            hosts.append(h)
+            awake.append(h)
+        hidden = await Client("X").open()
+        await hidden.create(build=build)
+        awake.append(hidden)
+        await hidden.wait(lambda: "LISTED YES" in hidden.rows[6])
+        await hidden.tap(UP)
+        await hidden.wait(lambda: "LISTED NO" in hidden.rows[6])
+        classic = await Client("K").open()
+        await classic.create(build=build, lasting=False)
+        other = await Client("O").open()
+        await other.create(build=build + 1)
+        awake.append(other)
+        v = await Client("V").open()
+        r = await v.join("LIST", build=build)
+        awake.append(v)
+        check(r["op"] == "room" and r["code"] == "LIST" and r["slot"] == 0 and r["slots"] == 4, "LIST: room, slot 0")
+        check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.rows[6].strip()), "7 rooms: page 1 of 2")
+        codes = [h.code for h in hosts]
+        shown = [v.rows[i][:4] for i in range(1, 7)]
+        check(shown == codes[:6] and v.hl[1], "rooms in order, the first highlighted")
+        check(v.rows[1].split() == [codes[0], "CO", "1P", "WAIT", "ZX48"], f"a room's row: {v.rows[1]!r}")
+        check(hidden.code not in str(v.rows) and classic.code not in str(v.rows) and other.code not in str(v.rows),
+              "hidden, classic and other builds' rooms are not listed")
+        for _ in range(6):
+            await v.tap(DOWN)
+        check(await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0] and v.rows[1].startswith(codes[6]) and v.hl[1]),
+              "DOWN past the bottom goes on to the next page")
+        await v.tap(LEFT)
+        check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.hl[1]), "LEFT turns the page back")
+        await v.tap(RIGHT)
+        await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0])
+        await v.tap(LEFT)
+        await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0])
+        await asyncio.sleep(1.5)
+        n = len(v.lines)
+        more = await Client("H7").open()
+        await more.create(build=build)
+        awake.append(more)
+        await asyncio.sleep(1.5)
+        check(len(v.lines) == n, "a refresh that changes nothing shown sends nothing")
+        await hosts[2].tap(LEFT)                     # room 3's mode changes
+        await v.wait(lambda: len(v.lines) > n, 3)
+        await asyncio.sleep(0.5)
+        check([r for r, _ in v.lines[n:]] == [3], "a refresh sends only the changed row")
+        # a room that fills up meanwhile
+        full = hosts[0]
+        joiners = [await Client("J%d" % i).open() for i in range(3)]
+        for j in joiners[:2]:
+            await j.join(full.code, build=build)
+        await asyncio.sleep(1.5)
+        check(v.rows[1].startswith(full.code) and "3P" in v.rows[1], "a room with 3 machines is still listed")
+        awake.remove(v)                              # (its keys stop: after GO nothing goes to it)
+        await asyncio.sleep(0.1)
+        await v.tap(SPACE)                           # picked while listed ...
+        g = await v.wait(lambda: v.kinds(3))
+        await joiners[2].join(full.code, build=build)  # ... and full before the join
+        check(g and g[0] == b"\x03" + full.code.encode(), "SPACE sends GO with the room's real code")
+        await asyncio.sleep(0.3)
+        n = len(v.events)
+        await hosts[1].tap(LEFT)
+        await v.up(b"\x80")                         # an IDLE: not even a pong comes back
+        await asyncio.sleep(1.5)
+        check(len(v.events) == n, f"nothing reaches a viewer after GO ({v.events[n:]})")
+        await v.close()
+        v2 = await Client("V2").open()
+        r = await v2.join(full.code, build=build)
+        check(r["op"] == "error" and r["code"] == 7, "the room filled up meanwhile: error 7")
+        await v2.close()
+        v3 = await Client("V3").open()
+        await v3.join("LIST", build=build + 1)
+        check(await v3.wait(lambda: v3.rows[1].startswith(other.code) and "PAGE 1 OF 1" in v3.rows[0]), "LIST accepts any build and filters by it")
+        await v3.close()
+        v4 = await Client("V4").open()
+        await v4.join("LIST", build=0x0FFF)
+        check(await v4.wait(lambda: "NO OPEN ROOMS - HOST ONE" in v4.rows[1]), "no rooms: NO OPEN ROOMS - HOST ONE")
+        check(await v4.wait(lambda: len(v4.kinds(0)) == 4, 3), "a viewer gets its 4 NOPs too")
+        await v4.close()
+        await close_all(hosts + [hidden, classic, other, more] + joiners)
+    finally:
+        keep.cancel()
 
 
 async def t_alias():
