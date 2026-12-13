@@ -421,9 +421,12 @@ a private room.
 
 **Failed joins.** A join to a code that is neither a live room nor a live
 alias counts against the address (IPv4, or the IPv6 /64). Past
-`RELAY_JOIN_FAILS` (30) in `RELAY_JOIN_WINDOW_S` (10 minutes), further
-unknown codes from that address get error 7 (`too many unknown codes`)
-until the window has moved on; a correct code or a live alias still joins.
+`RELAY_JOIN_FAILS` (30) in `RELAY_JOIN_WINDOW_S` (10 minutes), every join
+from that address gets error 7 (`too many unknown codes`), a correct code
+or a live alias too, before any lookup, so that the answer tells nothing
+about the code. The refused joins do not count: the block ends when the
+window has moved on and fewer than `RELAY_JOIN_FAILS` failures are left in
+it. A create and a join to LIST are allowed throughout.
 
 ### Relay settings
 
