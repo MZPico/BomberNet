@@ -648,10 +648,14 @@ not count.
 - **Who is counted.** An IPv4 address, or an IPv6 /64, since a guesser can
   rotate addresses within that.
 - **The limit.** 30 failed joins per address in 10 minutes. After that,
-  only further unknown-code lookups from that address are refused (error 7)
-  until the window ends. A correct code or a live alias still joins. So a
-  meetup behind one public IPv4 or a carrier's NAT is not locked out by
-  its own typos.
+  every join from that address is refused with error 7, a correct code
+  or a live alias too (Decision 14), until the sliding window has fewer
+  than 30 failures in it. The check comes before any lookup, so the
+  refusal is the same, and as quick, for any code. Refused joins are not
+  counted, so the block ends on schedule. Creating a room and joining
+  LIST, which shows only public rooms, stay allowed. A meetup behind one
+  public IPv4 or a carrier's NAT that makes 30 typos waits a few minutes
+  to join, and can still host.
 - **What it means for a guesser.** 30 guesses per 10 minutes against
   331,776 codes takes about 38 days on average to hit one given random
   code. A chosen code that is a dictionary word (ANNA) is far weaker. A
@@ -1017,13 +1021,6 @@ mz-catalog's `net-registry.js` and `net-list.js` follow this design, and
   window, under a hash of the address with a fixed salt (IPv6: the /64;
   one count for mzpico.com and the api.mzpico.com shim), instead of a count per 10-minute
   bucket, which would reset in the middle of a burst.
-- **Open question for the owner:** an address past the limit can still
-  tell a real code from a wrong one (a room opens, or the error says
-  `too many unknown codes`), as the design and relay.py have it ("a
-  correct code still joins"). The limit therefore does not slow a
-  guesser that keeps trying. Refusing every join from a blocked address,
-  or slowing all of them, would close that, at the cost of locking out a
-  meetup behind one address after its typos.
 - **Expiry.** Rows over an hour stale are deleted by the daily cron, not
   by creates.
 - **The list room answers IDLE itself.** The object `<game>:LIST` clears
@@ -1048,8 +1045,10 @@ written, a delete 1, an alias lookup at most 1 row read):
 - the list room: one alarm (a row written and a request) and one query
   every 10 s while someone views, and the viewers' IDLE as messages
   (20:1); a viewer usually stays well under a minute;
-- counting failed joins costs no D1 or Durable Object; a guess still
-  costs a request to the room's object (its 404) and an alias read.
+- counting failed joins costs no D1 or Durable Object; a guess costs a
+  request to the room's object (its 404) and an alias read until the
+  address is blocked, then only a cache read: every join reads the count
+  from the Cache API first (free).
 
 ## The game's changes
 
@@ -1276,9 +1275,11 @@ relay settings:
   - A stale row, or a row whose room is gone, is replaced by the next claim
     at once.
   - An alias outside the alphabet (LIST, ABIO) is refused.
-  - After 30 failed joins from one address, unknown codes get error 7
-    until the window ends, while a correct code and a live alias still
-    join. IPv6 addresses in one /64 count together.
+  - After 30 failed joins from one address, every join gets error 7, a
+    correct code and a live alias too, while LIST and a create still
+    work; the refusals do not count, and the correct code joins again
+    once the window has moved on. IPv6 addresses in one /64 count
+    together.
 
 The same file runs against `wrangler dev` for `net.js`, which adds the D1
 table to the setup; the `vars` are shortened there.
@@ -1429,6 +1430,14 @@ The owner's answers to the earlier open questions:
     AWAY; any key from that machine clears it. A match of no input is the
     one sure sign that nobody is at the machine, and BREAK needs someone
     there.
+14. **Past the failed-join limit, every join is refused.** An address
+    with 30 failed joins in the last 10 minutes gets error 7 for every
+    join, a correct code included, until its sliding window drops back
+    under the limit; the refusals themselves do not count. A guesser
+    must not be able to tell real codes from wrong ones. Creating a room
+    and LIST stay allowed. (Decided at step 4, when the review found
+    that "a correct code still joins" let a guesser test codes at any
+    rate.)
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The

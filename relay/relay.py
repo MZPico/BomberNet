@@ -366,8 +366,11 @@ def find_room(game: int, code: str):
 
 class JoinLimit:
     """Failed joins (a code that is neither a live room nor a live alias) per
-    address, IPv6 per /64, in the last JOIN_WINDOW_S. Past the limit only
-    unknown codes are refused; a good code or a live alias still joins."""
+    address, IPv6 per /64, in the last JOIN_WINDOW_S. Past the limit every
+    join from the address is refused, a good code or a live alias too, so a
+    guesser cannot tell them from wrong ones; a refused join is not counted,
+    so the block ends when the window has moved on. Creates and LIST are no
+    joins to a room and stay allowed."""
     def __init__(self):
         self.fails: dict[str, deque] = {}
 
@@ -1392,11 +1395,11 @@ async def session(ws: Conn):
                 if reserved(code):                                 # never a room; not a failed join
                     await err(ws, E_ROOM, "reserved code")
                     continue
+                if join_limit.blocked(ws.ip, now):                 # before any lookup: the same answer for any
+                    await err(ws, E_ROOM, "too many unknown codes")  # code, real or not (not counted)
+                    continue
                 r = find_room(game, code)
                 if not r:
-                    if join_limit.blocked(ws.ip, now):
-                        await err(ws, E_ROOM, "too many unknown codes")
-                        continue
                     join_limit.fail(ws.ip, now)
                     print(f"join refused: game={game:#x} build={build:#x} code={code!r} known={[k for k in rooms]}", flush=True)
                     await err(ws, E_ROOM, "room unknown")
