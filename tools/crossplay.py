@@ -30,6 +30,10 @@ TV frame is 20 ms of waiting, and it stands still while it is read.
                                         connection open, as a machine whose link died: the relay marks it gone,
                                         its players die in the same frame on the others, which play the match
                                         out to a result (one match)
+  GONE_TRACE=1                          print each change of the players a machine holds gone (machines read
+                                        from memory). The MZ-800 in mz800emu runs far below real time in a room of
+                                        three playing a match out: the relay's 5 s stall rule marks it gone (also
+                                        on main); CUT_AT with three machines: cpc zx zx
   RELAY_PORT=18810 RELAY_TCP_PORT=18811 the relay's ports, if not 8765 and 8766
   MODE=0                                co-op (default 1, deathmatch)
   GAP=100                               the C64 stops polling the network for 5 s at game frame 100
@@ -671,6 +675,11 @@ def play(end):
             for k in ('walk', 'fire') + WALL: cut.release(k)
             winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
             print(f'{nm(cut)} stops at its frame {cut.r16("_frame_no")} (players {cut_bits:x})', flush=True)
+        if os.environ.get('GONE_TRACE'):
+            for m in ms:
+                g = gone_bits(m)
+                if g != getattr(m, 'gone_seen', 0):
+                    m.gone_seen = g; print(f'{nm(m)}: gone {g:x} at frame {m.r16("_frame_no")}', flush=True)
         if cut is not None:
             for m in ms:
                 if m not in gone_at and gone_bits(m) & cut_bits == cut_bits:
