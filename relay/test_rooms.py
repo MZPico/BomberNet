@@ -260,6 +260,12 @@ class Client:
         self.reader.cancel()
 
 
+def test_ip():
+    """an address of its own (198.18.0.0/15, for tests), for a client whose claims must not count against
+    the test machine's address: every claim counts towards the failed-join limit"""
+    return "198.18.%d.%d" % (random.randint(0, 255), random.randint(1, 254))
+
+
 async def open_clients(n, **kw):
     return [await Client(chr(65 + i)).open(**kw) for i in range(n)]
 
@@ -864,19 +870,19 @@ async def t_list():
 async def t_alias():
     print("-- aliases")
     word = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
-    a, b, c = await open_clients(3)
+    a, b, c = [await Client(n).open(ip=test_ip()) for n in "ABC"]
     await a.create(code=word.encode())
     check(await a.wait(lambda: a.rows[0].startswith("ROOM " + word)), f"a chosen code is granted: ROOM {word}")
     r = await b.join(word)
     check(r["op"] == "room" and r["code"] == a.code and r["slot"] == 1, "a join by the alias reaches the room, with the real code")
     await c.create(code=word.encode())
     check(await c.wait(lambda: c.rows[0].strip() == f"{word} TAKEN - ROOM {c.code}"), "an alias held by a live alias: TAKEN")
-    d = await Client("D").open()
+    d = await Client("D").open(ip=test_ip())
     await d.create(code=c.code.encode())
     check(await d.wait(lambda: f"{c.code} TAKEN" in d.rows[0]), "the code of a live room: TAKEN")
     k = await Client("K").open()
     await k.create(lasting=False)
-    e = await Client("E").open()
+    e = await Client("E").open(ip=test_ip())
     await e.create(code=k.code.encode())
     check(await e.wait(lambda: f"{k.code} TAKEN" in e.rows[0]), "the code of a live classic room: TAKEN")
     f, g = await open_clients(2)
@@ -886,7 +892,7 @@ async def t_alias():
           "an alias outside the alphabet (LIST, ABIO) is refused")
     await close_all([a, b])
     await asyncio.sleep(0.3)
-    h = await Client("H").open()
+    h = await Client("H").open(ip=test_ip())
     await h.create(code=word.encode())
     check(await h.wait(lambda: h.rows[0].startswith("ROOM " + word)), "the alias is released when its room closes")
     await close_all([c, d, e, f, g, h, k])
@@ -954,15 +960,19 @@ async def t_join_limit():
               "once the window has moved on the correct code joins again (refusals were not counted)")
         r = await try_join(ip, "ZZZY")
         check(r["text"] == "room unknown", "and an unknown code is a plain failure again")
-        # a claim refused because the code is live counts as a failure: claims cannot test codes freely
-        # (relay.py counts it with the joins; the production relay in the room's data centre, for claims)
+        # every claim of a code within the alphabet counts, granted or not: a free code answers as much as
+        # a live one, so claims cannot test codes more often than joins. Made at once: the count is atomic
         ip2 = "203.0.113.%d" % random.choice([x for x in range(1, 251) if "203.0.113.%d" % x != ip])
-        for _ in range(fails):
-            r, row0 = await try_claim(ip2, host.code)
-        check(row0.startswith(f"{host.code} TAKEN"), "the code of a live room as a chosen code: TAKEN")
+        frees = ["".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4)) for _ in range(fails)]
+        t0 = time.monotonic()
+        got = await asyncio.gather(*(try_claim(ip2, w) for w in frees))
+        check(all(row0.startswith("ROOM " + w) for w, (_, row0) in zip(frees, got)), f"{fails} free chosen codes are granted")
         free = "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(4))
         r, row0 = await try_claim(ip2, free)
-        check(row0.startswith(f"{free} TAKEN"), f"after {fails} such claims even a free code is refused")
+        r2 = await try_join(ip2, host.code)
+        check(time.monotonic() < t0 + window, "(the claims ran inside the window)")
+        check(row0.startswith(f"{free} TAKEN") and r2["op"] == "error" and r2["text"] == "too many unknown codes",
+              f"after {fails} claims even a free code is refused, and so is a join (one count for both)")
         r = await try_join("203.0.113.251" if ip != "203.0.113.251" else "203.0.113.252", "ZZZY")
         check(r["text"] == "room unknown", "another address is not limited")
         for i in range(fails):

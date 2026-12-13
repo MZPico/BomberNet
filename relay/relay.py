@@ -366,7 +366,8 @@ def find_room(game: int, code: str):
 
 class JoinLimit:
     """Failed joins (a code that is neither a live room nor a live alias) per
-    address, IPv6 per /64, in the last JOIN_WINDOW_S. Past the limit every
+    address, IPv6 per /64, in the last JOIN_WINDOW_S, and claims of a chosen code
+    (LastingRoom.claim), which could test codes as well. Past the limit every
     join from the address is refused, a good code or a live alias too, so a
     guesser cannot tell them from wrong ones; a refused join is not counted,
     so the block ends when the window has moved on. Creates and LIST are no
@@ -747,23 +748,25 @@ class LastingRoom:
         self.delete()
 
     def claim(self, code: bytes, ip: str, now: float):
-        """HELLO's chosen code: the alias, when it is free. A claim could tell whether a code is a live
-        room or alias (TAKEN), so it obeys the failed-join limit: from an address past it every claim
-        is refused, before any lookup; one refused because the code is live counts as a failed join"""
+        """HELLO's chosen code: the alias, when it is free. Its answer (granted or TAKEN) tells whether
+        the code is a live room or alias, so a claim is an attempt as a failed join is: from an address
+        past the limit every claim is refused before any lookup, and every other claim of a code within
+        the alphabet, granted or not, counts against it (a host chooses one code per room)"""
         if not any(code):
             return
         want = code.decode("latin-1")
         if join_limit.blocked(ip, now):
             self.taken = clean(want)
             trace(f"room {self.code}: alias {want!r} refused (the address is past the limit)")
-        elif (is_code(want) and (self.game, want) not in rooms and alias_room(self.game, want) is None):
+            return
+        if is_code(want):
+            join_limit.fail(ip, now)
+        if is_code(want) and (self.game, want) not in rooms and alias_room(self.game, want) is None:
             aliases[(self.game, want)] = self
             self.alias = want
             trace(f"room {self.code}: alias {want}")
         else:
             self.taken = clean(want)
-            if is_code(want):                     # a live room or alias has it: a hit, as a guess would be
-                join_limit.fail(ip, now)
             trace(f"room {self.code}: alias {want!r} refused")
 
     # -- messages --
