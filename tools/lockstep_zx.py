@@ -319,6 +319,22 @@ if a.old or b.old:
 
 
 # ================= the lasting room =================
+def entry_cancel(m, net, letters):
+    """BREAK (CAPS SHIFT + SPACE) in the code entry cancels, blank or partly typed: back on the title
+    menu, no room (its SPACE must not confirm the code)"""
+    m.wr('_menu_net', [net]); m.wr('_menu_local', [1])
+    tap(m, 'SPACE', 4)
+    until(lambda: m.code() == '----' and m.has('ROOM CODE'), 200, f'{m.name}: the code entry')
+    for ch in letters: tap(m, ch, 3)
+    m.z.press('CAPS SHIFT', 'SPACE'); frames(4); m.z.release('CAPS SHIFT', 'SPACE')
+    menu = lambda: m.rd('_shadow_vram', 1000)[19 * 40 + 3] == 0x22   # the title menu's SELECT arrow (row 20, 24 rows)
+    frames(40)
+    check(menu() and not m.has('CONNECTING') and m.code().startswith(letters) and '-' in m.code(),
+          f'{m.name}: BREAK cancels the code entry ({"HOST" if net == 1 else "JOIN"}, "{letters}" typed)')
+
+
+entry_cancel(a, 1, '')
+entry_cancel(b, 2, 'K')
 code = host(a, LOCAL_A, CODE)
 print('room code', code, (f'(chosen {CODE}: ' + a.rows()[0].strip() + ')') if CODE else '', f'{time.time() - t0:.0f} s', flush=True)
 if CODE: check(a.has(f'ROOM {CODE}'), f'A\'s lobby names the chosen code {CODE}')

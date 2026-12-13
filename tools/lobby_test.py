@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
-forfeit, breakhold, hostforfeit, caps, coalesce, deaf, members, host,
+forfeit, breakhold, hostforfeit, caps, spaceafter, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay. Every match's
 state hashes are compared between the machines that played it.
 
@@ -397,6 +397,21 @@ def caps(port):
     assert a.title() and not a.has('BREAK CANCELS') and a.has('SPACE START'), 'the countdown started again: ' + a.text()
 
 
+def spaceafter(port):
+    """SPACE pressed the frame after BREAK is let go (the host's cancel) is a press: the countdown again"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+    a.tap(SPACE)
+    wait(lambda: a.has('BREAK CANCELS'), 10, 'A: the countdown')
+    a.brk(True)
+    wait(lambda: a.has('START CANCELLED'), 5, 'A: cancelled')
+    time.sleep(0.5)
+    a.cmd('brk 0'); a.cmd('keys 10')                        # (netsim: one key change a frame) SPACE the next frame
+    time.sleep(0.3); a.keys(0)
+    wait(lambda: a.has('BREAK CANCELS') or not a.title(), 10, 'A: the countdown again')
+
+
 def coalesce(port):
     """a machine that runs late (descheduled for half a second) still sees a short BREAK"""
     a, b = Machine('A', port), Machine('B', port)
@@ -535,7 +550,7 @@ def old_relay(port):
 
 
 SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay}
 
 
