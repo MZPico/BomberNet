@@ -4,9 +4,10 @@ Status: the design for #41 (#42-#47), with the owner's decisions folded in
 (see "Decisions" at the end). Step 2 is implemented: the protocol is in
 `docs/net-protocol.md` ("Lasting rooms"), and the reference relay
 `relay/relay.py` runs it (`relay/test_rooms.py`). Step 3, the production relay's
-lasting rooms (without the list room, the aliases and the failed-join
-limit, which come with step 4), is in mz-catalog's `workers/site/net-rooms.js`,
-on staging. Step 5 is implemented: the game's lobby (`c/core/bomber.c`),
+lasting rooms, is in mz-catalog's `workers/site/net-rooms.js`, on staging.
+Step 4, the registry with the list room, the aliases, the failed-join
+limit and `GET /net/rooms`, is in mz-catalog's `workers/site/net-registry.js`
+and `net-list.js`, on staging (see "As built at step 4"). Step 5 is implemented: the game's lobby (`c/core/bomber.c`),
 tested by `tools/lobby_test.py` (networked machines on the PC) and the
 emulator harnesses; its builds stay in CI until step 6.
 
@@ -911,9 +912,11 @@ the silence check is the time of the check plus 5 s.
   the start's 2 s) and about 10 storage writes (the countdown, its start,
   the deal, `start`, each END, ENDING, back to the lobby, a gone member);
   at 3 to 4 minutes a match, about 250 an hour;
-- the registry's row updates (step 4).
+- the registry's row (as built at step 4): an upsert at the match's start
+  and end and one every 5 minutes, 3 rows each (the row and two indexes,
+  measured on staging's D1), about 130 an hour.
 
-That is about 1,000, or roughly 100 match-hours a day within 100,000 rows.
+That is about 1,100, or roughly 90 match-hours a day within 100,000 rows.
 Rows are not the binding limit, requests are (below).
 Attachments are not storage rows. Checked at step 3: Cloudflare's pricing
 counts `setAlarm()` and storage writes and deletes as rows written and
@@ -975,6 +978,72 @@ It holds nothing that identifies a person: no addresses, no names.
   without closing.
 - **Free-plan budget.** D1 allows 100,000 rows written and 5 million rows
   read a day. These figures stay far below both.
+
+### As built at step 4
+
+mz-catalog's `net-registry.js` and `net-list.js` follow this design, and
+`relay/relay.py` where the two differ (`relay/test_rooms.py`'s `t_list`,
+`t_alias` and `t_join_limit` pass against both). The differences:
+
+- **Writes.** There are no minor events written once a minute. A room
+  writes its row when anything the list shows changes (a join or leave,
+  a HELLO, LISTED, the mode, a match starting or ending), because
+  relay.py lists a room as it is and `t_list` checks a third machine
+  within 1.5 s. Against a flood of changes (the mode switched over and
+  over), 6 writes go at once and then one every 15 s; a change that
+  waits is a deadline of the room's alarm. What was written last is kept
+  in the members' attachments, so a reload after hibernation writes
+  nothing. A full room leaves the list within `RELAY_LIST_S`, not a
+  minute.
+- **The table** also has `mode` (DM or CO in the list) and `created`
+  (the list's order, as relay.py lists rooms in the order they were
+  made).
+- **Routing a join** costs no extra request: the join goes straight to
+  the room's object, which answers 404, without accepting the socket,
+  when it holds no room; only then is the alias looked up. `/exists`
+  stays for creates and claims. It now says 0, and deletes the room,
+  when a room has no sockets left (a deploy drops them without reliably
+  running the close handlers), and a lasting room removes its silent
+  lobby members before it answers (a dead link stays among the sockets
+  for minutes). A host whose machine went off frees its chosen code
+  after `RELAY_SILENT_S`, as in relay.py.
+- **Claiming** happens before the room becomes lasting, so the host's
+  first row 0 already reads `ROOM ANNA` (or `ANNA TAKEN`).
+- **The failed-join count** is a sliding window, as relay.py's: the times
+  of the failures within the window, kept in the Cache API under a salted
+  hash of the address (IPv6: the /64), instead of a count per 10-minute
+  bucket, which would reset in the middle of a burst.
+- **Open question for the owner:** an address past the limit can still
+  tell a real code from a wrong one (a room opens, or the error says
+  `too many unknown codes`), as the design and relay.py have it ("a
+  correct code still joins"). The limit therefore does not slow a
+  guesser that keeps trying. Refusing every join from a blocked address,
+  or slowing all of them, would close that, at the cost of locking out a
+  meetup behind one address after its typos.
+- **Expiry.** Rows over an hour stale are deleted by the daily cron, not
+  by creates.
+- **The list room answers IDLE itself.** The object `<game>:LIST` clears
+  the runtime's auto-response, because a viewer after GO gets nothing,
+  not even a pong. It reads the registry at a viewer's HELLO and with an
+  alarm every `RELAY_LIST_S` while someone views: one query for the
+  builds being viewed. Viewers are few and stay a short while.
+- **`GET /net/rooms?game=<id>`** answers the open rooms as JSON (code or
+  alias, mode, players, machines, state, build), cached for 10 s.
+
+**The budget, as built** (D1 measured on staging: an upsert is 3 rows
+written, a delete 1, an alias lookup at most 1 row read):
+
+- a room's life: its first write, one per join, HELLO and leave, one per
+  mode or LISTED change, two per match, one every 5 minutes and the
+  delete: some tens of upserts, about 100-150 rows written for an evening
+  of play; under a flood of changes at most 4 upserts a minute and two
+  alarms for each, about 20 rows a minute;
+- a join reads D1 only when the code is no room (an alias or a wrong
+  code), a create one row per random code; neither writes;
+- the list room: one alarm (a row written and a request) and one query
+  every 10 s while someone views, and the viewers' IDLE as messages
+  (20:1); a viewer usually stays well under a minute;
+- the failed-join limit costs no D1 or Durable Object at all.
 
 ## The game's changes
 
