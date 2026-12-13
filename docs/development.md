@@ -140,9 +140,15 @@ The browser player stays on mzpico.com's relay. On a LAN the input delay
 settles at one or two frames.
 
 A match is lockstep: every frame each machine sends its keys for frame F + d
-and waits for everybody's keys of frame F. The host chooses d from the lobby's
-round trips (`ceil(rtt / 2)` frames of 60 ms, 2 to 8); hashes of the game state
-are compared every 16 frames. Protocol: `net-protocol.md`. Timing
+and waits for everybody's keys of frame F. d comes from the lobby's
+round trips (`ceil(rtt / 2)` frames of 60 ms, 1 to 8; the relay measures them and sends d in SETUP); hashes of the game state
+are compared every 16 frames. A machine lost in a match (a closed socket, a
+forfeit, or the others stalled 5 s waiting for it) does not end it: the
+relay fills its slot with the gone marker (0xFF bytes) from the frame after
+its last input, and every machine takes that machine's players out in that
+frame (`deal` in `core/netplay.c`, only in agreed frames on a run-ahead
+machine): they die with no lives left and get no keys; a deathmatch with
+one player left ends at the next round's start. Protocol: `net-protocol.md`. Timing
 measurements and the reasoning behind the delay rule: `net-timing.md`.
 
 ## Testing and tools
@@ -160,6 +166,7 @@ measurements and the reasoning behind the delay rule: `net-timing.md`.
 | `tools/web_test.py`, `tools/web_match.py`, `tools/webpage.py` | the browser build: every recording replayed in Node.js, two browser tabs in a match (Chromium over its DevTools port), the tab driver |
 | `tools/fusex_match.py` | two FuseX with the real Spectranet firmware (`tools/fusex.py` drives FuseX through its GDB server) |
 | `tools/softnet_test.sh` | the software network device on a PC: two processes in one room |
+| `tools/lobby_test.py` | lasting rooms with networked machines on the PC (`c/platform/host/netsim.c`; `netsim_ra` runs ahead as the browser does) through a relay of its own: the lobby, and the gone marker (a machine killed, stopped or forfeiting; a co-op stage clear at different speeds marks nobody; run-ahead machines; CONNECTION LOST with player 1 gone) |
 | `tools/set_relay.py` | not a test: points a release file (Spectrum, CPC, Atari, C64, Amiga) at another relay |
 | `tools/amiga_test.py`, `tools/amiga_play.py`, `tools/amiga_match.py`, `tools/amiga_icon_test.py` | the Amiga build in FS-UAE: a recording replayed (from `DH0:` or the ADF), the inputs played, two Amigas in a match, the icons and a start from Workbench |
 | `tools/test_portable.sh` | the PC simulator natively and on big-endian PowerPC (qemu), replaying `tests/recordings`: the core's byte-order check |
@@ -174,6 +181,16 @@ SIM_MODE=1 SIM_PLAYERS=2 SIM_SEED=0x1234 SIM_RECORD=build/replay/dm.bnr c/build/
 SIM_REPLAY=build/replay/dm.bnr c/build/sim 3000 99     # PC replay, different bot seed
 tools/replay.py build/replay/dm.bnr                    # the same recording on the MZ build
 tools/replay_zx.py build/replay/dm.bnr                 # and on the Spectrum build
+```
+
+A change of the simulation (a new `BUILD_ID`) changes the hashes of
+`tests/recordings`. They are made anew from their own keys, with the
+hashes of the new build, then replayed on every platform:
+
+```
+tools/build_host.sh
+for r in tests/recordings/*.bnr; do SIM_REPLAY=$r SIM_REHASH=build/$(basename $r) c/build/sim 1000000; done
+cp build/*.bnr tests/recordings/                         # (check coop2-score.bnr still changes a score: test_portable.sh)
 ```
 
 The emulator paths come from `$MZ800EMU` (default

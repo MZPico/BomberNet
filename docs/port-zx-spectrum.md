@@ -386,8 +386,10 @@ stop the CPU (a step 13 ms, a bomb 11, a death 30, a bonus 45), caused about
 16 ms (it compares all 960 cells), colours 2.7, `composite_frame` 5.1,
 `draw_hud` 2.3, the logic about 13. A key reaches the screen in 77-112 ms
 on average in local play (worst 144-311): waiting for the next read (0-60
-ms), the players' step every second frame (0 or 60), and 16-30 ms from the
-read to the screen; a network match adds 60 ms per frame of input delay.
+ms), the players' step every second frame (0 or 60; gone in 0.4.0, #65: a
+player steps on the first frame its key is down, and dm2's mean went from
+80 to 48 ms, see `net-timing.md`), and 16-30 ms from the read to the
+screen; a network match adds 60 ms per frame of input delay.
 `tools/lockstep_zx.py`'s "flush and colours" figure is only the part from
 the flush to the sync, not the frame's work.
 
