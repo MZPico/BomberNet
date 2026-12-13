@@ -656,26 +656,25 @@ not count.
   LIST, which shows only public rooms, stay allowed. A meetup behind one
   public IPv4 or a carrier's NAT that makes 30 typos waits up to 10
   minutes to join, and can still host.
-- **Chosen codes obey it too.** A HELLO's chosen code answers TAKEN when
-  a live room or alias has it, so creates with chosen codes could test
-  codes as joins do. From a blocked address every chosen code is refused
-  (TAKEN, before any lookup), and a claim refused because the code is
-  live counts as a failure. The reference relay counts these with the
-  joins. The production relay counts them in a small Durable Object of
-  their own (in memory: no rows, no alarms), because a room's object
-  cannot reach the front Worker's Cache API; there claims and joins have
-  30 each.
+- **Chosen codes obey it too.** A HELLO's chosen code is granted or
+  answers TAKEN, which tells whether a live room or alias has it, so
+  creates with chosen codes could test codes as joins do. Every claim of
+  a code within the alphabet, granted or not, therefore counts as one
+  attempt in the same count (a host chooses one code per room), and from
+  a blocked address every chosen code is refused (TAKEN) before any
+  lookup.
 - **What it means for a guesser.** 30 guesses per 10 minutes against
   331,776 codes takes about 38 days on average to hit one given random
   code. A chosen code that is a dictionary word (ANNA) is far weaker. A
   private room is only as private as its word, so `docs/setup/README.md`
   suggests a non-word for private rooms.
-- **Where the count is kept.** Per data centre, with the Cache API: the
-  times of the failures within the window, under a hash of the address
-  (see "As built at step 4"). This
-  costs no D1 or Durable Object writes. It is a soft limit, not atomic.
-  It does not protect the account-wide Workers request quota; it only
-  keeps a guess from costing more than a request.
+- **Where the count is kept.** In production, in the memory of one
+  Durable Object, the limiter: the times of the attempts within the
+  window, under a hash of the address (see "As built at step 4"). It
+  costs one Durable Object request per join or claim and no D1 or
+  storage writes. It is a soft limit: an eviction after a quiet spell
+  forgets it. It does not protect the account-wide Workers request quota;
+  it only keeps a guess from costing more than a request.
 - **The reference relay** keeps the same count in memory.
 - **Per connection.** An unknown code already closes the socket (`net.js`
   does today), and the MZPico opens a new socket for each NETJOIN. So the
@@ -1026,11 +1025,17 @@ mz-catalog's `net-registry.js` and `net-list.js` follow this design, and
   after `RELAY_SILENT_S`, as in relay.py.
 - **Claiming** happens before the room becomes lasting, so the host's
   first row 0 already reads `ROOM ANNA` (or `ANNA TAKEN`).
-- **The failed-join count** is a sliding window, as relay.py's: the times
-  of the failures within the window, kept in the Cache API only for the
-  window, under a hash of the address with a fixed salt (IPv6: the /64;
-  one count for mzpico.com and the api.mzpico.com shim), instead of a count per 10-minute
-  bucket, which would reset in the middle of a burst.
+- **The failed-join count** is a sliding window, as relay.py's, instead of
+  a count per 10-minute bucket, which would reset in the middle of a
+  burst. It is kept in the memory of one Durable Object, the limiter
+  (`limits`), not in the Cache API: a room's object, which handles the
+  claims, cannot reach the front Worker's cache (tried on staging), and
+  one count for joins and claims needs one place. The limiter checks and
+  counts a claim in one request, so parallel claims cannot all pass. It
+  keeps the times of the attempts within the window under a hash of the
+  address with a fixed salt (IPv6: the /64; one count for mzpico.com and
+  the api.mzpico.com shim), for at most 20,000 addresses, the oldest
+  dropped first; nothing is written to storage.
 - **Expiry.** Rows over an hour stale are deleted by the daily cron, not
   by creates.
 - **The list room answers IDLE itself.** The object `<game>:LIST` clears
@@ -1055,17 +1060,10 @@ written, a delete 1, an alias lookup at most 1 row read):
 - the list room: one alarm (a row written and a request) and one query
   every 10 s while someone views, and the viewers' IDLE as messages
   (20:1); a viewer usually stays well under a minute;
-- counting failed joins costs no D1 or Durable Object; a guess costs a
+- the limit: one request to the limiter per join (two for a wrong code)
+  and per chosen-code claim, no D1 and no storage; a guess also costs a
   request to the room's object (its 404) and an alias read until the
-  address is blocked, then only a cache read: every join reads the count
-  from the Cache API first (free).
-- a chosen code costs one request to the claims limiter (two when it
-  hits a live code), on top of the claim's own `/exists` and D1 batch.
-- On staging a block ended up to about a second after the window's end:
-  the window of the times is exact, but a cached entry seems to keep its
-  times until its own lifetime, counted from the last failure, ends. A
-  block can therefore last until 10 minutes after the last counted
-  failure, never longer.
+  address is blocked, then only the limiter's request.
 
 ## The game's changes
 
@@ -1454,7 +1452,8 @@ The owner's answers to the earlier open questions:
     must not be able to tell real codes from wrong ones. Creating a room
     and LIST stay allowed. (Decided at step 4, when the review found
     that "a correct code still joins" let a guesser test codes at any
-    rate.) A chosen code obeys the same limit, as it could test codes too.
+    rate.) A chosen code obeys the same limit, as it could test codes
+    too: every claim counts as an attempt.
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The

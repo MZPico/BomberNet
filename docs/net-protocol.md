@@ -427,9 +427,10 @@ or a live alias too, before any lookup, so that the answer tells nothing
 about the code. The refused joins do not count: the block ends when the
 window has moved on and fewer than `RELAY_JOIN_FAILS` failures are left in
 it. A create and a join to LIST are allowed throughout. A chosen code in
-HELLO obeys the limit too: from a blocked address it is refused (TAKEN)
-before any lookup, and one refused because a live room or alias has it
-counts as a failure.
+HELLO obeys the limit too, as its answer tells whether a code is live:
+every claim of a code within the alphabet, granted or not, counts as one
+attempt in the same count, and from a blocked address every chosen code
+is refused (TAKEN) before any lookup.
 
 ### Relay settings
 
