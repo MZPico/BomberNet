@@ -992,9 +992,12 @@ mz-catalog's `net-registry.js` and `net-list.js` follow this design, and
   within 1.5 s. Against a flood of changes (the mode switched over and
   over), 6 writes go at once and then one every 15 s; a change that
   waits is a deadline of the room's alarm. What was written last is kept
-  in the members' attachments, so a reload after hibernation writes
-  nothing. A full room leaves the list within `RELAY_LIST_S`, not a
-  minute.
+  in the members' attachments once the write has succeeded (with the
+  next event), so a reload after hibernation writes at most one repeat.
+  A full room leaves the list within `RELAY_LIST_S` (15 s more after a
+  flood of changes), not a minute. The 5-minute refresh comes with a
+  wake: a quiet lobby refreshes at its idle warning, within the 11
+  minutes.
 - **The table** also has `mode` (DM or CO in the list) and `created`
   (the list's order, as relay.py lists rooms in the order they were
   made).
@@ -1010,8 +1013,9 @@ mz-catalog's `net-registry.js` and `net-list.js` follow this design, and
 - **Claiming** happens before the room becomes lasting, so the host's
   first row 0 already reads `ROOM ANNA` (or `ANNA TAKEN`).
 - **The failed-join count** is a sliding window, as relay.py's: the times
-  of the failures within the window, kept in the Cache API under a salted
-  hash of the address (IPv6: the /64), instead of a count per 10-minute
+  of the failures within the window, kept in the Cache API only for the
+  window, under a hash of the address with a fixed salt (IPv6: the /64;
+  one count for mzpico.com and the api.mzpico.com shim), instead of a count per 10-minute
   bucket, which would reset in the middle of a burst.
 - **Open question for the owner:** an address past the limit can still
   tell a real code from a wrong one (a room opens, or the error says
@@ -1033,17 +1037,19 @@ mz-catalog's `net-registry.js` and `net-list.js` follow this design, and
 **The budget, as built** (D1 measured on staging: an upsert is 3 rows
 written, a delete 1, an alias lookup at most 1 row read):
 
-- a room's life: its first write, one per join, HELLO and leave, one per
-  mode or LISTED change, two per match, one every 5 minutes and the
-  delete: some tens of upserts, about 100-150 rows written for an evening
-  of play; under a flood of changes at most 4 upserts a minute and two
+- a room: its first write, one per join, HELLO and leave, one per mode
+  or LISTED change, two per match, one per 5 minutes and the delete:
+  about 50 upserts, 130-150 rows written, an hour of play; under a flood of changes at most 4 upserts a minute and two
   alarms for each, about 20 rows a minute;
 - a join reads D1 only when the code is no room (an alias or a wrong
-  code), a create one row per random code; neither writes;
+  code), a create one row per random code; a wrong code also adds the
+  `net-problem` tally (one `metrics_daily` row) until the address is
+  past the limit;
 - the list room: one alarm (a row written and a request) and one query
   every 10 s while someone views, and the viewers' IDLE as messages
   (20:1); a viewer usually stays well under a minute;
-- the failed-join limit costs no D1 or Durable Object at all.
+- counting failed joins costs no D1 or Durable Object; a guess still
+  costs a request to the room's object (its 404) and an alias read.
 
 ## The game's changes
 
