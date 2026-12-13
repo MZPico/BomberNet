@@ -170,9 +170,13 @@ static void frame_common(void) {        /* a frame without keys: the previous pi
   sim_frame_begin();
 }
 
-static void frame(void) {
+static void frame_break(void) {
   if (!plat_break()) net_brk_ok = 1;               /* (a BREAK held from before the match does not count) */
   else if (net_brk_ok) net_abort = NET_ABORT_BREAK;   /* leaves the match, local or network */
+}
+
+static void frame(void) {
+  frame_break();
   present_frame();
 #ifdef PLAT_RUNAHEAD
   if (net_active && net_runahead_step()) return;  /* the agreed frames again, then the guessed ones (netplay.c) */
@@ -880,6 +884,7 @@ static void box_line(uint8_t row, const char *s) {
 static void show_message(const char *l1, const char *l2) {
   uint8_t n = 40, i, any;
   for (;;) {
+    frame_break();                      /* (a forfeit in a round's box too: a network match goes on behind it) */
     frame_minimal();
     draw_box();
     box_line(BOX_Y + 2, l1);
@@ -891,21 +896,39 @@ static void show_message(const char *l1, const char *l2) {
     /* after a network match ended (abort) the player records still read the
      * lockstep vector, which no longer arrives: listen to the local keys
      * (only then: a local game must see nothing but the players' own input,
-     * or recordings do not replay) */
-    if (!net_active && players[0].input == INPUT_NET && ((plat_keys_a() | plat_keys_b()) & KEY_SPACE)) any = 1;
+     * or recordings do not replay; menu_net, not player 1's input, which is
+     * INPUT_NONE when player 1 went first) */
+    if (!net_active && menu_net != NET_OFF && ((plat_keys_a() | plat_keys_b()) & KEY_SPACE)) any = 1;
     if (net_abort) return;              /* the network match is over: nobody's fire comes any more */
     if (n) n--;
     else if (any) return;
   }
 }
 
+/* Rounds until a player has won DM_ROUNDS_TO_WIN. A network match also ends
+ * at a round's start with one player left, the others gone (netplay.c's
+ * deal; players_stage_reset took them out): that player wins the match,
+ * which the relay counts; with none left (only a seatless machine still in
+ * the match) it ends without a box, which would wait for a fire nobody can
+ * press. */
+static const char *win_line(char *line, uint8_t w) {
+  strcpy(line, "PLAYER 1 WINS");
+  line[7] = '1' + w;
+  return line;
+}
+
 static void run_deathmatch(void) {
-  char line[24];
-  uint8_t w, i;
+  char line[14];                      /* (on the stack: the CPC's room is in its variables) */
+  uint8_t w, i, n;
   players_setup(menu_players);
   stage = 1;
   for (;;) {
     stage_start();
+    n = players_alive();                /* (every player in the match stands at a round's start) */
+    if (n < 2) {
+      if (n) show_message(win_line(line, nearest_player(0, 0)), "THE MATCH");   /* (the only one there is) */
+      return;
+    }
     do { frame(); } while (round_running() && !timeout_flag && !net_abort);
     if (net_abort) return;
     idle_frames(10);
@@ -914,13 +937,11 @@ static void run_deathmatch(void) {
       show_message("DRAW", "PRESS FIRE");
     } else {
       players[w].wins++;
-      strcpy(line, "PLAYER 1 WINS");
-      line[7] = '1' + w;
       if (players[w].wins >= DM_ROUNDS_TO_WIN) {
-        show_message(line, "THE MATCH");
+        show_message(win_line(line, w), "THE MATCH");
         return;
       }
-      show_message(line, "THE ROUND");
+      show_message(win_line(line, w), "THE ROUND");
     }
     for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0;
     stage++;

@@ -28,7 +28,8 @@ uint8_t net_total = 2;
  * one send left out to go down. Every key carries its frame number, so the
  * lockstep stays exact whenever each machine switches. Older builds send 0
  * and ignore the byte; the host decides from the slots with figures (empty
- * slots send 0 too), and only when there are two or more: with an older
+ * slots send 0 too, and a gone machine's slot carries the marker, 0xFF,
+ * which counts as none), and only when there are two or more: with an older
  * joiner in a room of two the delay stays as the lobby set it.
  * The host decides at the end of every window of ADAPT_WINDOW frames
  * (PLAT_NET_NO_ADAPT in plat_config.h: a machine short of memory reports
@@ -51,6 +52,7 @@ uint8_t net_total = 2;
  *    PC - PC test went down to 1 and both waited at once), and not within
  *    ADAPT_HOLD windows of going up. */
 #define ADAPT_BYTE   (NET_BYTES - 1)
+#define NET_GONE     0xff             /* the relay's gone marker in every byte of a slot (deal, below) */
 #define ADAPT_VALID  0x80
 #define ADAPT_WINDOW 32               /* frames, about 2 s */
 #define ADAPT_WAITS  6                /* of the window's 32 frames */
@@ -58,6 +60,8 @@ uint8_t net_total = 2;
 #define ADAPT_HOLD   4
 #ifdef PLAT_RUNAHEAD
 static void ra_start(void);
+static void ra_send(const uint8_t *local);
+static uint16_t shown;
 #endif
 static uint8_t ahead;                 /* our keys went out up to net_frame + ahead (8-bit: small code on the Z80) */
 static uint8_t w_min, w_min2, w_waits;   /* this window: the smallest margin + 1, the second smallest, the frames waited in */
@@ -83,7 +87,7 @@ static void adapt_window(const uint8_t *k) {
 #ifdef NET_ADAPT_TRACE
     net_adapt_seen[s] = v;
 #endif
-    if (!(v & ADAPT_VALID)) continue;               /* an empty slot, an older build, no window yet */
+    if (!(v & ADAPT_VALID) || v == NET_GONE) continue;   /* an empty slot, an older build, no window yet; gone */
     n++;
     v &= 0x7f;                                      /* waits << 4 | margin + 1 */
     if ((v & 7) < lo) lo = v & 7;
@@ -169,6 +173,33 @@ void net_match_start(void) {
 #endif
 }
 
+/* The vector out by the seat table: player i gets the byte of local player
+ * net_table[i] & 3 of slot net_table[i] >> 2. agreed: an agreed frame. In
+ * those, the gone marker (docs/net-protocol.md: the relay fills a lost or
+ * forfeiting machine's slot with 0xFF bytes, from the frame after its last
+ * input on; a slot's last byte is never 0xFF otherwise) takes the slot's
+ * players out on every machine in the same frame: each one dies, without
+ * kill credit, with no lives left (players_stage_reset then removes it,
+ * also from a deathmatch), and gets no keys from then on. input =
+ * INPUT_NONE marks it: in the record, so hashed and in the run-ahead
+ * snapshot. Never from a guessed frame: there a gone slot's last byte reads
+ * 0xEF (the guess drops fire), and the mark set in an agreed frame before
+ * covers the guesses after it. */
+static void deal(const uint8_t *keys, uint8_t agreed) {
+  static player_t *p;                             /* statics: smaller code on the Z80 */
+  static uint8_t i, t;
+  for (i = 0, p = players; i < MAX_PLAYERS; i++, p++) {
+    t = net_table[i];
+    if (net_abort || i >= net_total || t == 0xff || !p->active) { p->keys = 0; continue; }
+    if (agreed && keys[t | ADAPT_BYTE] == NET_GONE && p->input != INPUT_NONE) {   /* (t | 3: the slot's last byte) */
+      p->input = INPUT_NONE;
+      p->lives = 0;
+      if (p->state < P_DYING) p->state = P_DYING;  /* (an alive player's death_tick is 0) */
+    }
+    p->keys = p->input == INPUT_NONE ? 0 : keys[t];
+  }
+}
+
 /* Send the local players' keys for step N+net_delay (one byte per local
  * player; the last byte the delay's, above), wait for the vector of step N
  * and deal it out by the seat table. */
@@ -180,10 +211,14 @@ void net_lockstep_poll(void) {
   if (net_abort) { for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0; return; }
   for (i = 0; i < ADAPT_BYTE; i++) local[i] = i < menu_local ? input_read(menu_inputs[i]) : 0;
   local[ADAPT_BYTE] = report;
+#ifdef PLAT_RUNAHEAD
+  ra_send(local);                                 /* (a run-ahead machine in a round's box: its own count of what went out) */
+#else
   while (ahead < net_delay) {                     /* one frame, two going up, none going down */
     ahead++;                                      /* (not net_frame + ++ahead: the sccz80 build reads that as net_frame++ + ahead) */
     if (net_send(net_frame + ahead, local) != 0) { net_fail(); break; }
   }
+#endif
   while (!net_abort) {
     if (net_poll(net_frame, &avail, keys) != 0) { net_fail(); break; }
     if (avail != 0xffff && avail >= net_frame) {
@@ -204,24 +239,20 @@ void net_lockstep_poll(void) {
       if ((tries & 15) == 0) wait_check();
     }
   }
-  {                                               /* deal the vector out by the seat table */
-    static player_t *p;
-    static uint8_t t;
-    for (i = 0, p = players; i < MAX_PLAYERS; i++, p++) {
-      t = net_table[i];
-      p->keys = (!net_abort && i < net_total && t != 0xff && p->active) ? keys[t] : 0;
-    }
-  }
+  deal(keys, 1);
   if (!net_abort) {
     net_waiting = 0;
     i = keys[ADAPT_BYTE];                         /* the host's delay (slot 0's last byte; 0 from an older host) */
-    if (net_slot && i && i <= NET_DELAY_MAX) net_delay = i;
+    if (net_slot && i && i <= NET_DELAY_MAX) net_delay = i;   /* (the host gone: 0xFF, ignored) */
 #ifndef PLAT_NET_FOLLOW_ONLY
     if (((uint8_t)net_frame & (ADAPT_WINDOW - 1)) == ADAPT_WINDOW - 1) adapt_window(keys);
 #endif
   }
   net_frame++;
   ahead--;
+#ifdef PLAT_RUNAHEAD
+  shown = (uint16_t)(net_frame - 1);              /* the run-ahead goes on from the frame this one deals */
+#endif
 }
 
 #ifdef PLAT_RUNAHEAD
@@ -242,19 +273,10 @@ uint8_t net_runahead_cap = NET_DELAY_MAX;
 #define RUNAHEAD_IDLE_MIN 12
 #define RUNAHEAD_HOLD 32
 #define OWN_WIN 16                            /* our input lines kept by frame & 15 (the device gives a frame back only complete) */
-static uint16_t sent_to, shown;
+static uint16_t sent_to;
 static uint8_t own_keys[OWN_WIN][NET_BYTES], last_vec[NET_SLOTS * NET_BYTES];
 static uint8_t lead_max, ra_hold;
 static uint8_t draw_keep[SCREEN_CELLS];       /* the picture before a guessed frame, kept when that frame is dropped */
-
-static void ra_deal(const uint8_t *keys) {    /* the vector out by the seat table, as the lockstep does */
-  uint8_t i, t;
-  player_t *p;
-  for (i = 0, p = players; i < MAX_PLAYERS; i++, p++) {
-    t = net_table[i];
-    p->keys = (!net_abort && i < net_total && t != 0xff && p->active) ? keys[t] : 0;
-  }
-}
 
 static void ra_start(void) {
   sent_to = (uint16_t)(net_delay - 1);
@@ -263,6 +285,21 @@ static void ra_start(void) {
   memset(own_keys, 0, sizeof(own_keys));
   memset(last_vec, 0, sizeof(last_vec));
   sim_quiet = sim_guessed = 0;
+}
+
+/* our keys out up to net_frame + net_delay: one frame's keys twice to go up,
+ * none to go down. Also for net_lockstep_poll, which a run-ahead machine
+ * runs in a round's box (show_message): its sends and the run-ahead's are
+ * one count, and the run-ahead takes up after the box from the frame the
+ * box dealt last (shown). Counted apart, the run-ahead's frames after a
+ * catch-up of two were missing from the box's sends, and every machine
+ * waited for them for good (a match void after 60 s without input). */
+static void ra_send(const uint8_t *local) {
+  while (sent_to < (uint16_t)(net_frame + net_delay)) {
+    sent_to++;
+    memcpy(own_keys[sent_to & (OWN_WIN - 1)], local, NET_BYTES);
+    if (net_send(sent_to, local) != 0) { net_fail(); return; }
+  }
 }
 
 uint8_t net_runahead_lead(void) { return (uint8_t)(shown + 1 - net_frame); }
@@ -281,11 +318,7 @@ uint8_t net_runahead_step(void) {
   else if (plat_frame_idle >= RUNAHEAD_IDLE_MIN && lead_max < NET_DELAY_MAX) lead_max++;
   for (i = 0; i < ADAPT_BYTE; i++) local[i] = i < menu_local ? input_read(menu_inputs[i]) : 0;
   local[ADAPT_BYTE] = report;
-  while (sent_to < (uint16_t)(net_frame + net_delay)) {   /* one frame's keys twice to go up, none to go down */
-    sent_to++;
-    memcpy(own_keys[sent_to & (OWN_WIN - 1)], local, NET_BYTES);
-    if (net_send(sent_to, local) != 0) { net_fail(); break; }
-  }
+  ra_send(local);
   target = (uint16_t)(shown + 1);
   if (sim_guessed) { snap_restore(); sim_guessed = 0; }
   tries = 0; noted = 0;
@@ -301,7 +334,7 @@ uint8_t net_runahead_step(void) {
         if (i < w_min) { w_min2 = w_min; w_min = i; }
         else if (i < w_min2) w_min2 = i;
       }
-      ra_deal(keys);
+      deal(keys, 1);                              /* (an agreed frame: the gone marker counts) */
       sim_quiet = (net_frame != target);
       sim_frame_begin();
       frame_logic(0);
@@ -333,7 +366,7 @@ uint8_t net_runahead_step(void) {
           keys[s * NET_BYTES + i] = s == net_slot ? own_keys[f & (OWN_WIN - 1)][i]
                                                   : (uint8_t)(last_vec[s * NET_BYTES + i] & (uint8_t)~KEY_SPACE);
       memcpy(draw_keep, draw_buf, SCREEN_CELLS);
-      ra_deal(keys);
+      deal(keys, 0);                              /* (a guess: no gone marker from it) */
       sim_quiet = (f != target);
       sim_frame_begin();
       frame_logic(1);

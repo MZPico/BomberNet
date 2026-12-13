@@ -22,7 +22,10 @@ static unsigned long frames, budget = 20000, tones, vram_writes;
  * File: 16-byte header "BNR1", seed lo/hi, mode, players, inputs[4], hash_period,
  * pad; then one record per game frame (flush with title_mode == 0):
  * keys[4] fed to the frame that follows, then state_hash lo/hi as it stood at
- * that flush (= hash at the end of the previous frame). */
+ * that flush (= hash at the end of the previous frame).
+ * SIM_REPLAY=old SIM_REHASH=new: new gets old's header and keys, with the
+ * hashes of this build (after a change of the simulation; the frame budget
+ * must reach the end of old). */
 static FILE *rec_out, *rec_in;
 static unsigned long rec_frames, mismatches;
 static void record_replay_step(void);
@@ -270,6 +273,7 @@ static void bot_fill_keys(void) {
 }
 
 /* called at every flush of a game frame */
+static FILE *rehash_out;
 static void record_replay_step(void) {
   uint8_t rec[6];
   if (rec_out) {
@@ -282,9 +286,14 @@ static void record_replay_step(void) {
     uint16_t h;
     if (fread(rec, 1, 6, rec_in) != 6) {
       printf("replay: end of file after %lu frames, %lu mismatches\n", rec_frames, mismatches);
+      if (rehash_out) { fclose(rehash_out); exit(0); }
       exit(mismatches ? 1 : 0);
     }
     h = rec[4] | (rec[5] << 8);
+    if (rehash_out) {                     /* the same keys, this build's hashes */
+      fwrite(rec, 1, 4, rehash_out);
+      fputc((uint8_t)state_hash, rehash_out); fputc((uint8_t)(state_hash >> 8), rehash_out);
+    }
     if (h != state_hash) {
       if (mismatches < 10)
         printf("replay: HASH MISMATCH at game frame %lu (frame_no %u): file %04x, here %04x\n",
@@ -336,6 +345,11 @@ int main(int argc, char **argv) {
     memcpy(menu_inputs, hdr + 8, 4); hash_period = hdr[12];
     if (menu_players > 2) joy_type = JOY_800;
     replay_active = 1;
+    if ((v = getenv("SIM_REHASH"))) {     /* a new recording: this one's header and keys, the hashes of this build */
+      rehash_out = fopen(v, "wb");
+      if (!rehash_out) { perror(v); return 2; }
+      fwrite(hdr, 1, 16, rehash_out);
+    }
   }
   game_main();
   return 0;
