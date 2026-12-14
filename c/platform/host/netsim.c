@@ -12,6 +12,10 @@
  *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
  *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
  *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players
+ *   mkeys/mkeysb <hex>  as keys/keysb, but only in a match: dropped in the lobby, and let go when
+ *                    the match is over (a test's keys must not start the next match)
+ *   brkidle          BREAK down (and held) from the second frame running without logic and no box
+ *                    (a stage's or a round's idle frames); prints "B frame"
  *   clearat <n>      the stage cleared in game frame n (stage_cleared set at the end of that agreed
  *                    frame's logic: give every machine of the match the same n, or they differ)
  *   quit
@@ -45,6 +49,7 @@ static char typing[16];
 static uint8_t type_pos, type_tick;
 static unsigned long ms_frame = 60;
 static unsigned clear_at;
+static uint8_t mkeys_on, brk_idle;
 #ifdef PLAT_RUNAHEAD
 uint8_t plat_frame_idle = 20;
 #endif
@@ -76,7 +81,12 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) { (voi
 static int command(char *l) {
   char *a = strtok(l, " \t\r\n"), *b = strtok(0, " \t\r\n"), *c = strtok(0, " \t\r\n");
   if (!a) return 0;
-  if (!strcmp(a, "keys") && b) keys_a = (uint8_t)strtoul(b, 0, 16);
+  if ((!strcmp(a, "mkeys") || !strcmp(a, "mkeysb")) && b) {   /* in a match only (dropped in the lobby) */
+    if (!title_mode) { if (a[5]) keys_b = (uint8_t)strtoul(b, 0, 16); else keys_a = (uint8_t)strtoul(b, 0, 16); mkeys_on = 1; }
+    return 1;
+  }
+  else if (!strcmp(a, "brkidle")) brk_idle = 1;
+  else if (!strcmp(a, "keys") && b) keys_a = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "keysb") && b) keys_b = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "brk") && b) break_down = (uint8_t)atoi(b);
   else if (!strcmp(a, "type") && b) { strncpy(typing, b, sizeof(typing) - 1); type_pos = 0; type_tick = 0; }
@@ -157,7 +167,19 @@ void plat_frame_sync(void) {                     /* the frame's pace, then the c
 }
 
 void flush_screen(void) {
+  static uint8_t was_title = 1;
+  static uint16_t last_frame = 0xffff;
+  static uint8_t still;
   uint8_t i;
+  if (title_mode && !was_title && mkeys_on) keys_a = keys_b = mkeys_on = 0;   /* the match over: its keys let go */
+  was_title = title_mode;
+  if (!title_mode && net_active && frame_no == last_frame && draw_buf[9 * SCREEN_W + 8] != C_BOX_TL) still++;
+  else still = 0;                                  /* (a round's first frame after its box: once, not twice) */
+  if (brk_idle && still >= 2) {                    /* frames without logic, no box: idle frames */
+    break_down = 1; brk_idle = 0;
+    printf("B %u\n", frame_no);
+  }
+  last_frame = title_mode ? 0xffff : frame_no;
   /* a title frame draws everything anew; a game frame keeps the playfield
    * in draw_buf (platform.h, the dirty groups): only the status row is
    * cleared, and the marks the flush has taken note of */

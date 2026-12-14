@@ -9,7 +9,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, spaceafter, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra. Every match's
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break. Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
@@ -63,6 +63,8 @@ class Machine:
                                            ASAN_OPTIONS='detect_leaks=0'))
         self.st, self.rows, self.hl = {}, [''] * 8, [0] * 8
         self.lead = 0                         # the run-ahead's largest lead seen (netsim_ra)
+        self.aborts = set()                   # every net_abort value seen
+        self.brk_at = []                      # brkidle: the frames BREAK went down at
         self.gone = []                        # (the players gone as bits, the frame, the match's seed), as they change
         self.hashes = {}                      # (the match's seed, frame) -> hash
         self.match = 0                        # matches this machine entered
@@ -80,11 +82,14 @@ class Machine:
                     if self.st.get('title') == '1' and st.get('title') == '0': self.match += 1
                     self.st = st
                     if st['title'] == '0' and st['active'] == '1': self.hashes[(st['seed'], int(st['frame']))] = st['hash']
+                    self.aborts.add(st.get('abort'))
                     if self.lead < int(st.get('lead', 0)) <= 8: self.lead = int(st['lead'])   # (255: between rounds)
                 elif l.startswith('L '):
                     _, r, hl, *t = l.split(' ', 3) + ['']
                     self.rows[int(r)], self.hl[int(r)] = (t[0] if t else ''), int(hl)
                     self.log.append(f'{self.name} row {r}{"*" if hl == "1" else " "}: {self.rows[int(r)]}')
+                elif l.startswith('B '):
+                    self.brk_at.append(int(l.split()[1])); self.log.append(f'{self.name}: {l}')
                 elif l.startswith('G '):
                     _, g, fr, seed = l.split()
                     self.gone.append((int(g, 16), int(fr), seed))
@@ -164,7 +169,7 @@ def seats(m):
     return [(i, b & 3) for i, b in enumerate(t[:int(m.get('total'))]) if b != 0xFF and b >> 2 == slot]
 
 
-def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH'):
+def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH', tick=None):
     """a deathmatch to its end: every player but the winner drops bombs where it stands (its fire also leaves
     the round's box), the winner (the last seated, or the given player) pushes into its corner's wall now and
     then; or the winner is the idle machine's player, and it presses nothing (AWAY). In co-op everybody drops
@@ -180,16 +185,14 @@ def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH'
             assert not (h.has('VOID') or h.has('DIFFER')), 'the match ended without a result: ' + h.rows[5].strip()
             return
         n += 1
+        if tick: tick()
         for m in players:
-            if m.title() and not getattr(m, 'hands_off', False):   # back in the lobby: hands off (a held SPACE
-                m.keys(0); m.cmd('keysb 0'); m.hands_off = True        # there would start the next match)
             if m.title() or m is idle: continue
-            m.hands_off = False
             k = [0, 0]
             for i, local in seats(m):
                 if local < 2: k[local] = (WALL[i] if n % 40 < 2 else 0) if i == winner and m.get('mode') == '1' \
                                          else (SPACE if n % 6 < 2 else 0)
-            m.keys(k[0]); m.cmd(f'keysb {k[1]:x}')
+            m.cmd(f'mkeys {k[0]:x}'); m.cmd(f'mkeysb {k[1]:x}')   # (a match's keys only: netsim drops them in the lobby)
         time.sleep(0.05)
     raise AssertionError('the match did not end')
 
@@ -710,6 +713,39 @@ def coop_switch(port, ra=False):
     compare((a, b), 'A and B')
 
 
+def decided_break(port):
+    """BREAK held from the decided match's last idle frames (a deathmatch's last round, a co-op game over)
+    into the lobby: no forfeit, the END goes out, the relay counts the result; the machines stay"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    start(a, (a, b))
+    def last_round():                                        # B (player 2) has 2 rounds: the next decides
+        if not a.brk_at and (a.get('wins') or '')[1:2] == '2' and not getattr(a, 'armed', False):
+            a.armed = True
+            for m in (a, b): m.cmd('brkidle')
+    end_match((a, b), winner=1, tick=last_round)
+    wait(lambda: a.has('PLAYER 2 WINS THE MATCH') and b.has('PLAYER 2 WINS THE MATCH'), 10, 'the result line')
+    wait(lambda: any(r.startswith('2 PC') and r.endswith(' 1') for r in a.rows), 5, 'B scored 1')
+    print(f'  deathmatch: BREAK down at A {a.brk_at}, B {b.brk_at}; aborts seen A {a.aborts} B {b.aborts}', flush=True)
+    assert a.brk_at and b.brk_at and '7' not in a.aborts | b.aborts, 'BREAK not pressed, or a forfeit'
+    for m in (a, b): m.brk(False)
+    time.sleep(0.5)
+    assert not a.menu() and not b.menu(), 'a machine left the room'
+    clear(a, b)
+    for m in (a, b): m.brk_at.clear(); m.aborts.clear()
+    a.setv('menu_mode', 0)
+    a.tap(LEFT)                                              # the host's mode: co-op
+    wait(lambda: a.has('CO-OP'), 5, 'co-op in the lobby')
+    start(a, (a, b))
+    for m in (a, b): m.cmd('brkidle')                        # (co-op: the first idle frames are the game over's)
+    end_match((a, b), secs=180, result='GAME OVER')
+    print(f'  co-op: BREAK down at A {a.brk_at}, B {b.brk_at}; aborts seen A {a.aborts} B {b.aborts}', flush=True)
+    assert a.brk_at and b.brk_at and '7' not in a.aborts | b.aborts, 'BREAK not pressed, or a forfeit'
+    wait(lambda: a.has('GAME OVER') and b.has('GAME OVER'), 10, 'the result line')
+    for m in (a, b): m.brk(False)
+    compare((a, b), 'the co-op match')
+
+
 def coop_switch_ra(port):
     """coop_switch with a run-ahead host and a lockstep joiner"""
     coop_switch(port, ra=True)
@@ -739,7 +775,8 @@ SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout,
              'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
-             'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra}
+             'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
+             'decided_break': decided_break}
 
 
 if __name__ == '__main__':
