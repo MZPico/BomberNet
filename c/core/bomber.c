@@ -247,7 +247,7 @@ static void frame_minimal(void) {
  * flight) was marked gone after 5 s; and a slow machine slows everybody
  * down instead of falling behind. */
 static void net_step(void) {
-  if (net_active) net_lockstep_poll();
+  if (net_active) input_poll();         /* (its lockstep step; one caller of net_lockstep_poll: smaller on the 6502) */
 }
 
 static void idle_frames(uint8_t n) {
