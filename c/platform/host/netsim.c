@@ -18,9 +18,10 @@
  * Output: a line "S key value ..." whenever the state changes,
  * "L row hl text" whenever a lobby row changes, and "G mask frame seed"
  * whenever the players gone from the match (input INPUT_NONE: the relay's
- * gone marker, netplay.c) change: their bits, the agreed game frame whose
- * logic first saw them gone (the same on a run-ahead machine, which may take
- * several agreed frames before a flush), the match.
+ * gone marker, netplay.c) change, from the deal of every agreed vector
+ * (a game frame's, an idle frame's, a box's; the same on a run-ahead
+ * machine, which may take several agreed frames before a flush): their
+ * bits, the game frame, the match.
  * Built with -DPLAT_RUNAHEAD (tools/build_netsim.sh -DPLAT_RUNAHEAD -o
  * build/netsim_ra) it runs a frame ahead as the browser and the PC do,
  * with NETSIM_IDLE ms of idle time reported a frame (default 20).
@@ -175,11 +176,16 @@ void flush_screen(void) {
 /* clearat: in the agreed frame clear_at's logic (bomber.c's hook: a run-ahead machine's guesses are
  * undone, and stage_cleared with them) */
 void host_agreed_frame(void) {
+  if (clear_at && net_active && frame_no == clear_at) { stage_cleared = 1; clear_at = 0; }
+}
+
+/* the G line: after every agreed vector dealt (a game frame's, an idle frame's, a box's), the players
+ * gone and the game frame then (frame_no stands still in a box: the same on every machine) */
+void host_dealt(void) {
   static uint8_t gone;
   uint8_t i, g = 0;
-  if (clear_at && net_active && frame_no == clear_at) { stage_cleared = 1; clear_at = 0; }
-  for (i = 0; i < MAX_PLAYERS; i++)                /* the G line: the agreed frame the players went gone in */
-    if (net_active && players[i].input == INPUT_NONE) g |= (uint8_t)(1 << i);
+  for (i = 0; i < MAX_PLAYERS; i++)
+    if (players[i].input == INPUT_NONE) g |= (uint8_t)(1 << i);
   if (g != gone) { gone = g; printf("G %x %u %04x\n", g, frame_no, match_seed); }
 }
 
