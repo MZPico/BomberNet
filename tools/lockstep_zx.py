@@ -555,7 +555,7 @@ if CUT_AT:
         waits = [(next(t for gg, f, t in m.gone[seed] if gg & abits == abits) - cut_tm[m]) / 3500000 for m in rest]
         print('A cut -> its players gone: ' + ', '.join(f'{m.name} {w:.1f} s' for m, w in zip(rest, waits)) + ' (emulated)', flush=True)
         check(all(w < 10 for w in waits), 'the others saw A gone within their own 10 s')
-    check(not any(aborts[1:]) and all(m.in_match() or m.has('WINS') for m in rest),
+    check(not any(aborts[1:]) and all(m.in_match() or m.has('WINS') or m.has('GAME OVER') for m in rest),   # (co-op: over already)
           'the others play on (the relay gave up on A): frames ' + ' '.join(f'{m.name} {m.r16("_frame_no")}' for m in rest))
     if any(m.in_match() for m in rest): (fire_out if len(rest) == 1 else play_out)(rest)
     if CLEAR_AT:
