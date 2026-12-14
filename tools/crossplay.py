@@ -193,8 +193,8 @@ class Commodore:
         meanwhile."""
         if 'c64_gap' not in self.v.sym: sys.exit('GAP needs a C64_NETTIME build (C64_BUILD=build/c64nt)')
         self.v.poke('c64_gap', [min(250, secs * 50)]); self.v.run()
-        t = time.time()
-        while time.time() - t < secs + 1: run(1, *others)
+        t = time.monotonic()
+        while time.monotonic() - t < secs + 1: run(1, *others)
 
     def reset_net(self):
         """the counters from the game's start on (a C64_NETTIME build)"""
@@ -251,8 +251,8 @@ class Amiga:
                                   + ([f'--kickstart-file={os.environ["AMIGA_KICKSTART"]}'] if os.environ.get('AMIGA_KICKSTART') else [])
                                   + ([f'--kickstart-ext-file={os.environ["AMIGA_KICKSTART_EXT"]}'] if os.environ.get('AMIGA_KICKSTART_EXT') else []),
                                   stdout=open(f'{out}/fsuae.log', 'w'), stderr=subprocess.STDOUT, env=self.env)
-        t = time.time()
-        while time.time() - t < 90:                              # until the program logs (the title screen)
+        t = time.monotonic()
+        while time.monotonic() - t < 90:                              # until the program logs (the title screen)
             time.sleep(1)
             if os.path.exists(f'{self.dh0}/net.log') and os.path.getsize(f'{self.dh0}/net.log') > 0: break
         else: sys.exit(f'the Amiga did not start its program in 90 s (see {out}/fsuae.log)')
@@ -505,7 +505,7 @@ def until(cond, limit, *ms):
     return cond()
 
 
-t0 = time.time()
+t0 = time.monotonic()
 MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage}
 host = MACHINES[HOST]()
 joins = [MACHINES[j]() for j in JOINS]
@@ -671,7 +671,7 @@ def play(end):
             cut = ms.pop()                            # no more TV frames for it: its link dead, its connection open
             t = cut.rd('_net_table', 4); sl = cut.r8('_net_slot')
             cut_bits = sum(1 << i for i, b in enumerate(t[:cut.r8('_net_total')]) if b != 0xFF and b >> 2 == sl)
-            cut_t = time.time()
+            cut_t = time.monotonic()
             for k in ('walk', 'fire') + WALL: cut.release(k)
             winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
             print(f'{nm(cut)} stops at its frame {cut.r16("_frame_no")} (players {cut_bits:x})', flush=True)
@@ -683,7 +683,7 @@ def play(end):
         if cut is not None:
             for m in ms:
                 if m not in gone_at and gone_bits(m) & cut_bits == cut_bits:
-                    gone_at[m] = (m.r16('_frame_no'), time.time() - cut_t)
+                    gone_at[m] = (m.r16('_frame_no'), time.monotonic() - cut_t)
                     print(f'{nm(m)}: {nm(cut)}\'s players gone at frame {gone_at[m][0]}, {gone_at[m][1]:.1f} s after the stop', flush=True)
         now_frames = tuple(m.r16('_frame_no') for m in ms)
         still = still + 1 if now_frames == last else 0
@@ -766,7 +766,7 @@ for k in range(MATCHES):
             join_room(m, len(joins), code, from_list=(LIST == JOINS[-1] and m.kind in READABLE))
             run(60, *everyone)
 aborts = tuple(m.r8('_net_abort') for m in everyone)
-print(f'done: frames ' + ' '.join(f'{nm(m)} {m.r16("_frame_no")}' for m in everyone) + f', abort flags {aborts}; {time.time() - t0:.0f} s')
+print(f'done: frames ' + ' '.join(f'{nm(m)} {m.r16("_frame_no")}' for m in everyone) + f', abort flags {aborts}; {time.monotonic() - t0:.0f} s')
 for m in everyone:
     if m.kind == 'C64': m.report(m.r16('_frame_no'))
     if m.kind == 'C64' and os.environ.get('C64_DUMP'):

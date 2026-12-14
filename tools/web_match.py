@@ -75,9 +75,9 @@ def start(host, join):
 def finish(host, join, secs=120):
     """the match to its end: the host's player bombs itself (its fire also leaves the round's box), the joiner's
     pushes into its corner's wall (a key: not AWAY in the next match); until both are back in the room's lobby"""
-    t = time.time()
+    t = time.monotonic()
     join.tap('Right')
-    while time.time() - t < secs:
+    while time.monotonic() - t < secs:
         if host.state().get('title') == '1' and join.state().get('title') == '1': return
         host.tap('Space'); time.sleep(0.6)
     sys.exit('the match did not end')
@@ -110,10 +110,10 @@ if __name__ == '__main__':
             start(host, join)
             hs, js = host.state(), join.state()
             print(f'match {match + 1}: delay host {hs["delay"]} join {js["delay"]}', flush=True)
-            t0, f0 = time.time(), int(hs['frame'])
+            t0, f0 = time.monotonic(), int(hs['frame'])
             time.sleep(SECS)
             hs, js = host.state(), join.state()
-            fps = (int(hs['frame']) - f0) / (time.time() - t0)
+            fps = (int(hs['frame']) - f0) / (time.monotonic() - t0)
             if match + 1 < int(os.environ.get('MATCHES', 1)):
                 finish(host, join)
                 for _ in range(100):                    # the relay's result in the lobby: a win, never a void

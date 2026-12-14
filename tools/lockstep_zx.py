@@ -150,10 +150,10 @@ def on_flush(m):
         sd = m.r16('_match_seed')
         if f >= HP: m.seen[(sd, (f // HP) * HP)] = m.r16('_state_hash').to_bytes(2, 'little').hex()
         m.last[sd] = max(m.last.get(sd, 0), f)
-        if CLEAR_AT and f == CLEAR_AT and sd not in m.cleared: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now()
+        if CLEAR_AT and f == CLEAR_AT and sd not in m.cleared: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now(); m.d_clear = m.r8('_net_delay')
         if CLEAR_AT and sd in m.cleared and not hasattr(m, 't_next') and m.r8('_stage') > 1:
             m.t_next = m.z.now()                            # the next stage's first frame: the bonus count done
-            print(f'{m.name}: the stage clear and its bonus count took {(m.t_next - m.t_clear) / 3500000:.1f} s (emulated)', flush=True)
+            print(f'{m.name}: the stage clear (its delay then {m.d_clear}) and its bonus count took {(m.t_next - m.t_clear) / 3500000:.1f} s (emulated)', flush=True)
         pl = m.rd('_players', 64)                           # gone: input INPUT_NONE (0) in a network match
         g = sum(1 << i for i in range(4) if pl[i * 16] and pl[i * 16 + 1] == 0)
         gl = m.gone.setdefault(sd, [])
@@ -232,7 +232,7 @@ def start(hm, players, others=()):
     for m in others: assert not m.in_match(), f'{m.name} plays but should not'
     print(f'in game: {" ".join(m.name for m in players)}: seats {hm.r8("_net_total")} {hm.rd("_net_table", 4).hex()} '
           f'| delay {" ".join(str(m.r8("_net_delay")) for m in players)} | slots {" ".join(str(m.r8("_net_slot")) for m in players)} '
-          f'| seed {hm.r16("_match_seed"):04x} | {time.time() - t0:.0f} s', flush=True)
+          f'| seed {hm.r16("_match_seed"):04x} | {time.monotonic() - t0:.0f} s', flush=True)
     return hm.r16('_match_seed')
 
 
@@ -274,7 +274,7 @@ def fire_out(players, limit=3000):
 
 
 IDLE = set()
-t0 = time.time()
+t0 = time.monotonic()
 stack_short = False
 A_BUILD, B_BUILD = E('A_BUILD', 'build/zx'), E('B_BUILD', 'build/zx')
 a = Mach('A', A_BUILD, E('A_NEXT') == '1')
@@ -315,7 +315,7 @@ def finish(extra_ok=True):
                 if fn and w - fn[0] < 3000 and w > 0x5dc0: print(f'   {used_from + off:04x}: {w:04x} {fn[1]}+{w - fn[0]}')
     lost = any(m.z.esp and m.z.esp.lost for m in MS)
     if lost: fails.append('ESP receive FIFO overflowed')
-    print(f'done: {time.time() - t0:.0f} s, {sum(m.z.sn_calls for m in MS)} Spectranet calls; ' + ('passed' if not fails and extra_ok else 'FAILED: ' + '; '.join(fails)))
+    print(f'done: {time.monotonic() - t0:.0f} s, {sum(m.z.sn_calls for m in MS)} Spectranet calls; ' + ('passed' if not fails and extra_ok else 'FAILED: ' + '; '.join(fails)))
     sys.exit(0 if not fails and extra_ok else 1)
 
 
@@ -378,7 +378,7 @@ def entry_cancel(m, net, letters):
 entry_cancel(a, 1, '')
 entry_cancel(b, 2, 'K')
 code = host(a, LOCAL_A, CODE)
-print('room code', code, (f'(chosen {CODE}: ' + a.rows()[0].strip() + ')') if CODE else '', f'{time.time() - t0:.0f} s', flush=True)
+print('room code', code, (f'(chosen {CODE}: ' + a.rows()[0].strip() + ')') if CODE else '', f'{time.monotonic() - t0:.0f} s', flush=True)
 if CODE: check(a.has(f'ROOM {CODE}'), f'A\'s lobby names the chosen code {CODE}')
 if JOIN == 'LIST':
     join(b, LOCAL_B, expect='OPEN ROOMS')

@@ -9,11 +9,12 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, spaceafter, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1. Every match's
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra. Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
   NETSIM_MS=20             the machines' frame (60 ms on the real ones)
+  NETSIM=..., NETSIM_RA=...  other builds of the networked machine (lockstep, run-ahead)
   OLD_NETSIM=c/build/netsim_old   for mismatch: a build with an older BUILD_ID
                                   (tools/build_netsim.sh -DBUILD_ID=0x0604 -o build/netsim_old)
   OLD_RELAY=/path/relay.py        for old_relay: a relay without lasting rooms (v0.3.1's)
@@ -23,8 +24,8 @@ import os, signal, subprocess, sys, threading, time, socket, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
 PORT = int(os.environ.get('RELAY_PORT', 18765))
-NETSIM = os.path.join(ROOT, 'c', 'build', 'netsim')
-NETSIM_RA = os.path.join(ROOT, 'c', 'build', 'netsim_ra')    # run-ahead (built by gone_ra when missing or older)
+NETSIM = os.environ.get('NETSIM') or os.path.join(ROOT, 'c', 'build', 'netsim')
+NETSIM_RA = os.environ.get('NETSIM_RA') or os.path.join(ROOT, 'c', 'build', 'netsim_ra')    # run-ahead (built by gone_ra when missing or older)
 MS = os.environ.get('NETSIM_MS', '20')
 SPACE, UP, DOWN, RIGHT, LEFT = 0x10, 0x01, 0x02, 0x04, 0x08
 PY = os.path.join(ROOT, 'build', 'venv', 'bin', 'python')
@@ -112,8 +113,8 @@ class Machine:
 
 
 def wait(cond, secs, what):
-    t = time.time()
-    while time.time() - t < secs:
+    t = time.monotonic()
+    while time.monotonic() - t < secs:
         if cond(): return
         time.sleep(0.05)
     raise AssertionError(f'timed out ({secs} s): {what}')
@@ -168,10 +169,10 @@ def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH'
     the round's box), the winner (the last seated, or the given player) pushes into its corner's wall now and
     then; or the winner is the idle machine's player, and it presses nothing (AWAY). In co-op everybody drops
     bombs, to the game over. Until every machine is back in the lobby."""
-    t, n = time.time(), 0
+    t, n = time.monotonic(), 0
     wait(lambda: all(m.get('total') for m in players), 5, 'the seats')
     if winner is None: winner = seats(idle)[0][0] if idle else int(players[0].get('total')) - 1
-    while time.time() - t < secs:
+    while time.monotonic() - t < secs:
         if all(m.title() for m in players):
             for m in players: m.keys(0); m.cmd('keysb 0')
             h = players[0]                                   # (an AWAY machine's own row 5 says AWAY instead)
@@ -572,8 +573,8 @@ def gone_on(ms, bits, secs, what):
 
 def dismiss(ms, what):
     """fire on each machine until it is on the title's menu (a box after the match: CONNECTION LOST)"""
-    t = time.time()
-    while time.time() - t < 15:
+    t = time.monotonic()
+    while time.monotonic() - t < 15:
         left = [m for m in ms if not m.menu()]
         if not left: return
         for m in left: m.keys(SPACE)
@@ -614,8 +615,8 @@ def gone_last(port):
     wait(lambda: b.title() and b.has('MATCH RUNNING - YOU PLAY NEXT'), 10, 'B: in the lobby')
     gone_on((a,), bits_of(a) ^ 3, 10, "B's player gone on A")
     time.sleep(2.0)                                         # (its death and the round's end)
-    t = time.time()
-    while not a.title() and time.time() - t < 30: a.tap(SPACE, 0.2)   # the boxes: the round, then the match
+    t = time.monotonic()
+    while not a.title() and time.monotonic() - t < 30: a.tap(SPACE, 0.2)   # the boxes: the round, then the match
     wait(lambda: a.title() and a.has('PLAYER 1 WINS THE MATCH'), 10, 'A: the result')
     wait(lambda: any(r.startswith('1 PC') and r.endswith(' 1') for r in a.rows), 5, 'A scored 1')
     assert b.has('2 PC'), b.text()
@@ -634,9 +635,9 @@ def gone_stall(port):
     time.sleep(1.5)
     cb = bits_of(c)
     os.kill(c.p.pid, signal.SIGSTOP)
-    t = time.time()
+    t = time.monotonic()
     gone_on((a, b), cb, 15, "C's player gone on A and B")
-    stall = time.time() - t
+    stall = time.monotonic() - t
     print(f'  A and B waited {stall:.1f} s', flush=True)
     assert 4 <= stall < 9, f'the stall took {stall:.1f} s (the relay waits 5 s for the others to stall)'
     os.kill(c.p.pid, signal.SIGCONT)
@@ -665,22 +666,50 @@ def gone_coop(port):
     compare((a, b), 'A and B')
 
 
-def gone_ra(port):
-    """run-ahead machines (the browser's and the PC's way) with a lockstep one: the lockstep machine dies, its
-    player goes in the same agreed frame on both run-ahead machines"""
-    if not os.path.exists(NETSIM_RA) or os.path.getmtime(NETSIM_RA) < os.path.getmtime(NETSIM):
+def build_ra():
+    if not os.environ.get('NETSIM_RA') and (not os.path.exists(NETSIM_RA) or os.path.getmtime(NETSIM_RA) < os.path.getmtime(NETSIM)):
         subprocess.run([os.path.join(HERE, 'build_netsim.sh'), '-DPLAT_RUNAHEAD', '-o', 'build/netsim_ra'], check=True)
+
+
+def gone_ra(port):
+    """a run-ahead machine (the browser's and the PC's way) and a lockstep one survive a third, run-ahead,
+    machine's death: its player goes in the same agreed frame on both, and their hashes agree"""
+    build_ra()
     a, b, c = Machine('A', port, binary=NETSIM_RA), Machine('B', port), Machine('C', port, binary=NETSIM_RA)
     code = host(a); join(b, code); join(c, code)
     start(a, (a, b, c))
     time.sleep(2.0)
-    bb = bits_of(b)
-    b.p.kill(); b.p.wait()
-    gone_on((a, c), bb, 15, "B's player gone on A and C")
-    end_match((a, c))
-    print(f'  the run-ahead leads: A {a.lead}, C {c.lead} frames', flush=True)   # (0 when every agreed frame came in time:
-                                                                                   # its agreed frames still go through the run-ahead)
-    compare((a, c), 'A and C')
+    cb = bits_of(c)
+    c.p.kill(); c.p.wait()
+    gone_on((a, b), cb, 15, "C's player gone on A and B")
+    end_match((a, b), winner=1)
+    print(f'  the run-ahead lead: A {a.lead} frames', flush=True)   # (0 when every agreed frame came in time:
+                                                                    # its agreed frames still go through the run-ahead)
+    compare((a, b), 'A and B')
+
+
+def coop_switch(port, ra=False):
+    """co-op at the real 60 ms frame, the stage cleared in frame 97, while the delay's switch from the lobby's
+    2 to 1 at the window ending in frame 95 is in flight (the host switches first, the joiner D frames later:
+    their highest frames sent differ by one). The bonus count is a lockstep step too, so nobody goes silent,
+    and the relay marks nobody gone (it marked the host after 5 s when the count exchanged nothing)"""
+    if ra: build_ra()
+    a, b = Machine('A', port, binary=NETSIM_RA if ra else NETSIM, ms=60), Machine('B', port, ms=60)
+    code = host(a, mode=0); join(b, code)
+    for m in (a, b): m.cmd('clearat 97')
+    start(a, (a, b))
+    d0 = (a.get('delay'), b.get('delay'))
+    wait(lambda: all(m.get('stage') == '2' for m in (a, b)), 40, 'stage 2 on both')
+    print(f'  delay at the start {d0}, after the clear ({a.get("delay")}, {b.get("delay")})', flush=True)
+    time.sleep(3.0)
+    assert not a.gone and not b.gone, f'marked gone: A {a.gone} B {b.gone}'
+    assert a.get('active') == b.get('active') == '1' and a.get('abort') == b.get('abort') == '0', (a.st, b.st)
+    compare((a, b), 'A and B')
+
+
+def coop_switch_ra(port):
+    """coop_switch with a run-ahead host and a lockstep joiner"""
+    coop_switch(port, ra=True)
 
 
 def gone_p1(port):
@@ -707,7 +736,7 @@ SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout,
              'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
-             'gone_ra': gone_ra, 'gone_p1': gone_p1}
+             'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra}
 
 
 if __name__ == '__main__':
@@ -717,10 +746,10 @@ if __name__ == '__main__':
     try:
         for n in names:
             print(f'== {n}', flush=True)
-            t = time.time()
+            t = time.monotonic()
             try:
                 SCENARIOS[n](PORT)
-                print(f'  passed ({time.time() - t:.0f} s)', flush=True)
+                print(f'  passed ({time.monotonic() - t:.0f} s)', flush=True)
             except AssertionError as e:
                 print(f'  FAILED: {e}', flush=True); failed.append(n)
                 for m in LIVE:
