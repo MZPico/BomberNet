@@ -752,7 +752,8 @@ for k in range(MATCHES):
     total, bad = compare(f'match {k + 1}')
     fail = fail or bad or not total or not gone_ok or (MATCHES == 1 and not CUT_AT and any(m.r8('_title_mode') == 1 for m in everyone))
     if MATCHES > 1 or CUT_AT:
-        rd = next((m for m in everyone if m.kind in READABLE), None)   # the result as the relay tells it
+        rd = next((m for m in (everyone[:-1] if CUT_AT else everyone) if m.kind in READABLE), None)   # the result as the relay
+        if rd is None and CUT_AT: print('(no survivor whose lobby can be read: the result not checked)', flush=True)   # tells it
         if rd is not None:
             res = lambda: next((x.strip() for x in lines(rd) if any(w in x for w in ('WINS', 'GAME OVER', 'VOID', 'DIFFER'))), None)
             until(lambda: res() is not None, 1500, *(everyone[:-1] if CUT_AT else everyone))

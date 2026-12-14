@@ -247,7 +247,7 @@ static void frame_minimal(void) {
  * flight) was marked gone after 5 s; and a slow machine slows everybody
  * down instead of falling behind. */
 static void net_step(void) {
-  if (net_active) input_poll();         /* (its lockstep step; one caller of net_lockstep_poll: smaller on the 6502) */
+  if (net_active) { frame_break(); input_poll(); }   /* (BREAK forfeits here too: the match goes on) */         /* (its lockstep step; one caller of net_lockstep_poll: smaller on the 6502) */
 }
 
 static void idle_frames(uint8_t n) {
@@ -906,8 +906,9 @@ static const char the_match[] = "THE MATCH";
 static void show_message(const char *l1, const char *l2) {
   uint8_t n = 40, i, any;
   for (;;) {
-    if (l2 != the_match) frame_break(); /* a forfeit in a round's box too: a network match goes on behind it
-                                           (not once the match is won: its END must go out, not a FORFEIT) */
+    if (l2 != the_match) frame_break(); /* a forfeit in a round's box too: a network match goes on behind it */
+    else net_brk_ok = 0;                /* not once the match is won, nor in its waits (wait_check): its END
+                                           must go out, not a FORFEIT */
     frame_minimal();
     draw_box();
     box_line(BOX_Y + 2, l1);
