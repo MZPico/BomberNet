@@ -430,16 +430,24 @@ Why the rule has this shape:
 - **A second loss.** If D is lost too, after A, the others progress up to
   D's frames, stall again, and the rule marks D 5 s later. Their own 10 s
   timer restarts with each wait.
-- **A stretch without lockstep input.** A co-op stage clear runs
-  `idle_frames(20)` and `time_bonus()`, up to about 120 `frame_minimal`
-  frames (about 7 s with a full timer). During it every machine is silent.
-  The first machine to finish sends its next frames, and then waits only
-  for the skew between the machines, about 1 to 2 s, so (b) does not reach
-  5 s. The match start is similar: some machines' frame 0..D-1 lines can
-  come a little late.
+- **No stretch without lockstep input.** A co-op stage clear runs
+  `idle_frames(20)` and `time_bonus()`, up to about 120 frames (about 7 s
+  with a full timer), and a round's or a stage's end runs idle frames too.
+  The design first had every machine silent through them, trusting that
+  the first to finish waits only for the skew. That fails when two healthy
+  machines are a frame apart as the stretch begins (below): everybody
+  ahead is silent for 7 s, and the one behind is marked gone after 5 s
+  (step 6's review reproduced it with a delay switch in flight at the
+  clear). So since step 6 every such frame is a lockstep step as well
+  (`net_step` in `bomber.c`): its vector is polled and dealt, the gone
+  marker counts, and its keys go unused. Nobody goes silent, and a slow
+  machine slows the others down instead of falling behind. Only the
+  match's start remains, where some machines' frame 0..D-1 lines can come
+  a little late.
 
-  The 5 s threshold must stay above the worst such skew between the slowest
-  and the fastest machine. The tests check this with a co-op stage clear.
+  The 5 s threshold must still stay above the worst skew of a start, and
+  above a slow machine's hiccup. The tests check a co-op stage clear with
+  a delay switch in flight (`tools/lobby_test.py` coop_switch).
 - **Two healthy machines a frame apart.** When the delay changes, the host
   switches at the end of the window and the joiners D frames later, so two
   healthy stalled machines can be one frame apart. Only the lowest is a

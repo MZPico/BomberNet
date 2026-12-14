@@ -10,6 +10,7 @@
 #ifdef HOST
 #include <stdio.h>
 #include <stdlib.h>
+void host_agreed_frame(void) __attribute__((weak));   /* the frame's logic done, an agreed frame (the tests) */
 #endif
 
 /* per stage: enemy count, enemy behaviour-cycle period; stage 5+ uses the last row */
@@ -210,6 +211,9 @@ static void frame_logic_(void) {
 #ifdef PLAT_RUNAHEAD
   if (guessed) return;
 #endif
+#ifdef HOST
+  if (host_agreed_frame) host_agreed_frame();   /* (a test's hook: netsim.c's clearat) */
+#endif
   frame_no++;
   if (hash_period) {
     hash_frame_step();
@@ -235,8 +239,24 @@ static void frame_minimal(void) {
   draw_players();
 }
 
+/* A frame without the logic's keys (a stage's or a round's end, the bonus
+ * count) is still a lockstep step in a network match: its vector is dealt
+ * (the gone marker counts) and its keys go unused. Every machine keeps
+ * sending, so the relay never sees a stretch of silence: a bonus count is
+ * 7 s, and a machine a frame behind the others then (a delay switch in
+ * flight) was marked gone after 5 s; and a slow machine slows everybody
+ * down instead of falling behind. */
+static void net_step(void) {
+  if (net_active) net_lockstep_poll();
+}
+
 static void idle_frames(uint8_t n) {
-  while (n--) frame_no_input();
+  while (n--) { frame_no_input(); net_step(); }
+}
+
+static void frame_counted(void) {        /* the bonus count's */
+  frame_minimal();
+  net_step();
 }
 
 /* The title has a blank row under the logo; a machine with 24 text rows
@@ -778,14 +798,14 @@ static void stage_start(void) {
 static void time_bonus(void) {
   while (time_left) {
     uint8_t i;
-    frame_minimal();
+    frame_counted();
     plat_tone(0x0a00, 10);
     time_left -= 10;
     for (i = 0; i < MAX_PLAYERS; i++)
       if (players[i].active && players[i].state < P_DYING) players[i].score++;
   }
-  frame_minimal();
-  frame_minimal();
+  frame_counted();
+  frame_counted();
 }
 
 /* one stage; returns 0 = stage cleared, 1 = exit taken (replay), 2 = player died */
@@ -946,6 +966,7 @@ static void run_deathmatch(void) {
       }
       show_message(win_line(line, w), "THE ROUND");
     }
+    if (net_abort) return;              /* (BREAK in the box: not the next arena first) */
     for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0;
     stage++;
   }

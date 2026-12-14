@@ -12,8 +12,8 @@
  *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
  *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
  *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players
- *   clearat <n>      the stage cleared after game frame n (stage_cleared at the first flush with
- *                    frame_no n: give every machine of the match the same n, or they differ)
+ *   clearat <n>      the stage cleared in game frame n (stage_cleared set at the end of that agreed
+ *                    frame's logic: give every machine of the match the same n, or they differ)
  *   quit
  * Output: a line "S key value ..." whenever the state changes,
  * "L row hl text" whenever a lobby row changes, and "G mask frame seed"
@@ -164,7 +164,6 @@ void flush_screen(void) {
 #ifdef DIRTY_CHECK
   if (!title_mode) dirty_check_flush();
 #endif
-  if (clear_at && !title_mode && net_active && frame_no == clear_at) { stage_cleared = 1; clear_at = 0; }
   memcpy(shadow_vram, draw_buf, SCREEN_CELLS);
   if (title_mode) memset(draw_buf, C_SPACE, SCREEN_CELLS);
   else {
@@ -172,6 +171,12 @@ void flush_screen(void) {
     for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0;
   }
   report();
+}
+
+/* clearat: in the agreed frame clear_at's logic (bomber.c's hook: a run-ahead machine's guesses are
+ * undone, and stage_cleared with them) */
+void host_agreed_frame(void) {
+  if (clear_at && net_active && frame_no == clear_at) { stage_cleared = 1; clear_at = 0; }
 }
 
 void game_main(void);
