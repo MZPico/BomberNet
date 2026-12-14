@@ -712,8 +712,10 @@ def play(end):
     if CUT_AT:
         rd = [m for m in ms if m.kind in READABLE]
         frames_ = {gone_at[m][0] for m in rd if m in gone_at}
-        ok = cut is not None and all(m in gone_at for m in rd) and len(frames_) <= 1
-        print(('ok:   ' if ok else 'FAIL: ') + f'{nm(cut) if cut else "the last joiner"}\'s players gone in one frame on '
+        # (read between TV frames: the deal is at a frame's start and frame_no counts at its end, so a read in
+        # the frame shows F, one after it F + 1; the hashes after it, compared below, tell the frame exactly)
+        ok = cut is not None and all(m in gone_at for m in rd) and (not frames_ or max(frames_) - min(frames_) <= 1)
+        print(('ok:   ' if ok else 'FAIL: ') + f'{nm(cut) if cut else "the last joiner"}\'s players gone (seen within a frame) on '
               + ', '.join(f'{nm(m)} {gone_at.get(m, ("never",))[0]}' for m in rd), flush=True)
         return ok
     return True
