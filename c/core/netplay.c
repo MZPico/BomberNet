@@ -58,6 +58,9 @@ uint8_t net_total = 2;
 #define ADAPT_WAITS  6                /* of the window's 32 frames */
 #define ADAPT_SLACK  2
 #define ADAPT_HOLD   4
+#ifdef HOST
+void host_dealt(void) __attribute__((weak));   /* an agreed vector dealt (the tests) */
+#endif
 #ifdef PLAT_RUNAHEAD
 static void ra_start(void);
 static void ra_send(const uint8_t *local);
@@ -198,6 +201,9 @@ static void deal(const uint8_t *keys, uint8_t agreed) {
     }
     p->keys = p->input == INPUT_NONE ? 0 : keys[t];
   }
+#ifdef HOST
+  if (agreed && host_dealt) host_dealt();         /* (a test's hook: netsim.c's G lines) */
+#endif
 }
 
 /* Send the local players' keys for step N+net_delay (one byte per local

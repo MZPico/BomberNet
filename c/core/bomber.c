@@ -251,7 +251,7 @@ static void net_step(void) {
 }
 
 static void idle_frames(uint8_t n) {
-  while (n--) { frame_no_input(); net_step(); }
+  while (n-- && !net_abort) { frame_no_input(); net_step(); }   /* (a network match over: no more of them) */
 }
 
 static void frame_counted(void) {        /* the bonus count's */
@@ -799,6 +799,7 @@ static void time_bonus(void) {
   while (time_left) {
     uint8_t i;
     frame_counted();
+    if (net_abort) return;              /* (the match over: the count stops, run_match returns) */
     plat_tone(0x0a00, 10);
     time_left -= 10;
     for (i = 0; i < MAX_PLAYERS; i++)
@@ -947,6 +948,7 @@ static void run_deathmatch(void) {
   players_setup(menu_players);
   stage = 1;
   for (;;) {
+    if (net_abort) return;              /* (over in the last round's idle frames or box: not the next arena) */
     stage_start();
     n = players_alive();                /* (every player in the match stands at a round's start) */
     if (n < 2) {
@@ -967,7 +969,6 @@ static void run_deathmatch(void) {
       }
       show_message(win_line(line, w), "THE ROUND");
     }
-    if (net_abort) return;              /* (BREAK in the box: not the next arena first) */
     for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0;
     stage++;
   }
@@ -986,6 +987,7 @@ static void run_match(void) {
   players_setup(menu_players);
   stage = 1;
   for (;;) {
+    if (net_abort) return;              /* (over in a stage's end or its bonus count: not the next stage) */
     stage_start();
     switch (play_stage()) {
     case 3:
