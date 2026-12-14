@@ -274,6 +274,7 @@ static void bot_fill_keys(void) {
 
 /* called at every flush of a game frame */
 static FILE *rehash_out;
+static int rehash_err;
 static void record_replay_step(void) {
   uint8_t rec[6];
   if (rec_out) {
@@ -286,13 +287,16 @@ static void record_replay_step(void) {
     uint16_t h;
     if (fread(rec, 1, 6, rec_in) != 6) {
       printf("replay: end of file after %lu frames, %lu mismatches\n", rec_frames, mismatches);
-      if (rehash_out) { fclose(rehash_out); exit(0); }
+      if (rehash_out) {                   /* (the old hashes' mismatches are expected: only a failed write fails) */
+        if (fclose(rehash_out) != 0 || rehash_err) { fprintf(stderr, "SIM_REHASH: the new recording was not written\n"); exit(2); }
+        exit(0);
+      }
       exit(mismatches ? 1 : 0);
     }
     h = rec[4] | (rec[5] << 8);
     if (rehash_out) {                     /* the same keys, this build's hashes */
-      fwrite(rec, 1, 4, rehash_out);
-      fputc((uint8_t)state_hash, rehash_out); fputc((uint8_t)(state_hash >> 8), rehash_out);
+      if (fwrite(rec, 1, 4, rehash_out) != 4 || fputc((uint8_t)state_hash, rehash_out) == EOF ||
+          fputc((uint8_t)(state_hash >> 8), rehash_out) == EOF) rehash_err = 1;
     }
     if (h != state_hash) {
       if (mismatches < 10)
@@ -348,7 +352,7 @@ int main(int argc, char **argv) {
     if ((v = getenv("SIM_REHASH"))) {     /* a new recording: this one's header and keys, the hashes of this build */
       rehash_out = fopen(v, "wb");
       if (!rehash_out) { perror(v); return 2; }
-      fwrite(hdr, 1, 16, rehash_out);
+      if (fwrite(hdr, 1, 16, rehash_out) != 16) rehash_err = 1;
     }
   }
   game_main();

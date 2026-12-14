@@ -189,6 +189,7 @@ hashes of the new build, then replayed on every platform:
 
 ```
 tools/build_host.sh
+mkdir -p build
 for r in tests/recordings/*.bnr; do SIM_REPLAY=$r SIM_REHASH=build/$(basename $r) c/build/sim 1000000; done
 cp build/*.bnr tests/recordings/                         # (check coop2-score.bnr still changes a score: test_portable.sh)
 ```
