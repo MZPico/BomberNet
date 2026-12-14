@@ -246,8 +246,13 @@ static void frame_minimal(void) {
  * 7 s, and a machine a frame behind the others then (a delay switch in
  * flight) was marked gone after 5 s; and a slow machine slows everybody
  * down instead of falling behind. */
+static uint8_t brk_off;                   /* the match decided (its last idle frames): BREAK does not forfeit */
 static void net_step(void) {
-  if (net_active) { frame_break(); input_poll(); }   /* (BREAK forfeits here too: the match goes on) */         /* (its lockstep step; one caller of net_lockstep_poll: smaller on the 6502) */
+  if (net_active) {
+    if (brk_off) net_brk_ok = 0;         /* (nor in the waits: wait_check) */
+    else frame_break();                  /* BREAK forfeits here too: the match goes on */
+    input_poll();
+  }         /* (its lockstep step; one caller of net_lockstep_poll: smaller on the 6502) */
 }
 
 static void idle_frames(uint8_t n) {
@@ -957,7 +962,9 @@ static void run_deathmatch(void) {
     }
     do { frame(); } while (round_running() && !timeout_flag && !net_abort);
     if (net_abort) return;
+    brk_off = 1;                        /* (perhaps the last round: BREAK waits for the box, a round's box forfeits) */
     idle_frames(10);
+    brk_off = 0;
     w = round_winner();
     if (w == 0xff) {
       show_message("DRAW", "PRESS FIRE");
@@ -1004,6 +1011,7 @@ static void run_match(void) {
     default:
       plat_delay();
       if (lose_lives() == 0) {
+        brk_off = 1;                  /* game over: its END goes out, not a FORFEIT */
         idle_frames(5);
         return;                       /* game over */
       }
@@ -1017,7 +1025,7 @@ static void run_match(void) {
 static void run_game(void) {
   uint8_t reason, len;
   for (;;) {
-    net_abort = net_waiting = net_brk_ok = 0;   /* an aborted network match must not end this one */
+    net_abort = net_waiting = net_brk_ok = brk_off = 0;   /* an aborted network match must not end this one */
     if (menu_net != NET_OFF && net_device == NETDEV_NET) {
       hash_period = 16;
       net_match_start();
