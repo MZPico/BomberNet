@@ -181,7 +181,10 @@ def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH'
             return
         n += 1
         for m in players:
+            if m.title() and not getattr(m, 'hands_off', False):   # back in the lobby: hands off (a held SPACE
+                m.keys(0); m.cmd('keysb 0'); m.hands_off = True        # there would start the next match)
             if m.title() or m is idle: continue
+            m.hands_off = False
             k = [0, 0]
             for i, local in seats(m):
                 if local < 2: k[local] = (WALL[i] if n % 40 < 2 else 0) if i == winner and m.get('mode') == '1' \
