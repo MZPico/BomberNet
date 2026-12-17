@@ -490,9 +490,9 @@ says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST NOW`). Not while it holds
 SPACE, for `RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
 last member leaves, or it closes idle, it is gone; the next join makes it
 again. The list room shows them first: an empty one as
-`PLAY  EMPTY - JOIN TO HOST` to every build, one in use as its usual row to
-its own build's viewers, full or not. In GET `/net/rooms` an empty one has
-`"state": "empty"`, `"build": null`, no machines.
+`PLAY  EMPTY - JOIN TO HOST`, one in use as its usual row, full or not;
+both only to viewers of `RELAY_PERMANENT_BUILD`. In GET `/net/rooms` an empty
+one has `"state": "empty"`, `"build"` that build, no machines.
 
 ### Relay settings
 
