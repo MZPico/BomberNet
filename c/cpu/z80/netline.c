@@ -47,7 +47,8 @@ fi_c2:
     jr   nz,fi_c2
     call fi_sep
     push hl                 ; HL = hex digits
-    ld   hl,(_s_base)       ; frame in [base, base + 16) ?
+    ld   hl,(_s_base)       ; frame in [base, base + 32) ? (netdev_soft.c's IN_WIN also bounds it by s_next + WIN; not built:
+                            ; every Z80 machine has NET_BINARY_INPUT)
     ld   a,c
     sub  l
     ld   e,a
@@ -57,10 +58,10 @@ fi_c2:
     or   a
     jr   nz,fi_old
     ld   a,e
-    cp   16                 ; WIN
+    cp   32                 ; WIN
     jr   nc,fi_old
     ld   a,c
-    and  15                 ; index
+    and  31                 ; index (WIN - 1)
     ld   (fi_idx),a
     ld   l,a
     ld   h,0

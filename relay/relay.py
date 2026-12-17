@@ -20,8 +20,8 @@ reserved for the relay.
 
 Settings (environment variables, for the tests mostly): RELAY_GONE_S,
 RELAY_END_S, RELAY_STALL_S, RELAY_SILENT_S, RELAY_IDLE_S, RELAY_COUNTDOWN_S,
-RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_REMOVED_S, RELAY_PERMANENT, RELAY_PERMANENT_BUILD, RELAY_PERMANENT_HOST_S
-and RELAY_TICK_S (see
+RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_REMOVED_S, RELAY_PERMANENT, RELAY_PERMANENT_BUILD, RELAY_PERMANENT_HOST_S,
+RELAY_TICK_S and RELAY_DELAY (see
 SETTINGS below and the protocol document). Behind a proxy, give uvicorn
 --forwarded-allow-ips with the proxy's address (127.0.0.1 is its default):
 the failed-join limit counts the client's address from X-Forwarded-For then.
@@ -59,10 +59,13 @@ PERMANENT_BUILD = int(os.environ.get("RELAY_PERMANENT_BUILD") or "0x0800", 0)   
 REMOVE_PENALTY_S = _setting("RELAY_PERMANENT_REMOVE_PENALTY_S", 30)   # ... and each machine it removes costs it this much
 PASS_HOLD_S = _setting("RELAY_PERMANENT_HOLD_S", 10)     # ... nor while its SPACE is held, for this long at most
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
+FIXED_DELAY = int(_setting("RELAY_DELAY", 0))   # a test's: every lasting-room match at this input delay (1..8), not the measured one
 SEND_TIMEOUT_S = 10.0                           # a send that takes longer: the peer does not read, it is cut off
 WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this long before the close
-AHEAD_MAX = 16                                  # an input at most this far past the member's highest frame
-                                                # (the device's window, WIN in netdev_soft.c)
+AHEAD_MAX = 16                                  # an input at most this far past the member's own highest frame (a
+                                                # machine sends its frames in order: a jump is a fault). Not the
+                                                # receivers' window (WIN in netdev_soft.c): a peer's inputs reach
+                                                # up to twice the delay + 1 past the frame a machine deals next
 POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
 RTT_MAX_S = 2.0                                 # a longer round trip sample counts as this
 DEFAULT_RTT_S = 0.180                           # a member without a round-trip sample: the default delay 3
@@ -74,7 +77,7 @@ SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "
             "RELAY_PERMANENT_HOLD_S": PASS_HOLD_S, "RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
             "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
             "RELAY_JOIN_FAILS": JOIN_FAILS, "RELAY_JOIN_WINDOW_S": JOIN_WINDOW_S, "RELAY_REMOVED_S": REMOVED_S,
-            "RELAY_TICK_S": TICK_S}
+            "RELAY_TICK_S": TICK_S, "RELAY_DELAY": FIXED_DELAY}
 
 # The machine behind a connection (as mz-catalog's net.js platformOf): its lobby
 # name and its abbreviation in the list room
@@ -1065,6 +1068,8 @@ class LastingRoom:
         """ceil((r1 + r2) / 2 / 60 ms) for the two slowest machines; one machine: ceil(r1 / 60 ms)"""
         # a machine not sampled yet counts with the default delay's round trip, not left out
         r = sorted((x.rtt() if x.rtt() is not None else DEFAULT_RTT_S for x in ms), reverse=True)
+        if FIXED_DELAY:
+            return min(max(FIXED_DELAY, 1), 8)
         if not r:
             return 3
         d = r[0] if len(ms) == 1 else (r[0] + r[1]) / 2

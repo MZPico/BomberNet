@@ -45,6 +45,7 @@
 
 extern const char *net_relay_host;
 extern uint16_t net_relay_port;
+extern uint8_t net_win_over;
 extern char lobby_lines[8][31];
 extern uint8_t lobby_hl;
 
@@ -136,7 +137,7 @@ static void report(void) {
   uint8_t r;
   snprintf(s, sizeof(s), "S menu %u title %u frame %u hash %04x active %u abort %u slot %u total %u table %02x%02x%02x%02x delay %u "
            "code %.4s mode %u wins %u%u%u%u score %u,%u,%u,%u seed %04x p1 %u,%u,%u p2 %u,%u,%u bombs %u%u%u%u "
-           "stage %u lives %u%u%u%u playing %u%u%u%u",
+           "stage %u lives %u%u%u%u playing %u%u%u%u winover %u",
            title_mode && shadow_vram[(SCREEN_H - PLAT_ROWS + 20) * SCREEN_W + 3] == T_ARR_UP,   /* the title's menu, not the lobby */
            title_mode, frame_no, state_hash, net_active, net_abort, net_slot, net_total,
            net_table[0], net_table[1], net_table[2], net_table[3], net_delay, net_code, game_mode,
@@ -145,7 +146,7 @@ static void report(void) {
            players[0].x, players[0].y, players[0].state, players[1].x, players[1].y, players[1].state,
            bombs[0].state, bombs[1].state, bombs[2].state, bombs[3].state,
            stage, players[0].lives, players[1].lives, players[2].lives, players[3].lives,
-           players[0].active, players[1].active, players[2].active, players[3].active);
+           players[0].active, players[1].active, players[2].active, players[3].active, net_win_over);
 #ifdef PLAT_RUNAHEAD
   if (net_active && !title_mode) snprintf(s + strlen(s), sizeof(s) - strlen(s), " lead %u", net_runahead_lead());
 #endif

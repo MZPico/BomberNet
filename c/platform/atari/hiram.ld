@@ -6,9 +6,11 @@
                     network code); the CPU's vectors above
      0xb800-0xbaff  sprite memory's unused first 0x300 bytes: the variables
                     of hi_netdev_soft.o (zeroed by plat_init, before any
-                    network call)
-     0x0400-0x06ff  the OS's pages 4-6: the variables of hi_ws.o and the
-                    buffers named .bss.lowfree (zeroed by plat_init)
+                    network call), but for its outbuf and path, which do not
+                    fit there with the 32-frame input window
+     0x0400-0x06ff  the OS's pages 4-6: the variables of hi_ws.o, the
+                    buffers named .bss.lowfree and hi_netdev_soft.o's outbuf
+                    and path (zeroed by plat_init)
    (0xb400 the screen, 0xb800 the sprites: tools/build_atari.py.)
    tools/build_atari.py puts the code and fonts into the .xex as segments
    that the loader copies up (atari_hicopy). */
@@ -22,6 +24,6 @@ SECTIONS {
     .hifont : { *(.rodata.atari_field_font) *(.rodata.atari_text_font)
                 *(.rodata.atari_title_font) *(.rodata.atari_logo_font) } >hifont
     .hitext : { *hi_*.o(.text .text.* .rodata .rodata.*) } >hiram
+    .lowbss (NOLOAD) : { *hi_ws.o(.bss .bss.*) *(.bss.lowfree) *hi_netdev_soft.o(.bss.outbuf .bss.path) } >lowfree
     .hibss (NOLOAD) : { *hi_netdev_soft.o(.bss .bss.*) } >pmggap
-    .lowbss (NOLOAD) : { *hi_ws.o(.bss .bss.*) *(.bss.lowfree) } >lowfree
 } INSERT BEFORE .text;

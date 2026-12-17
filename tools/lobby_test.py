@@ -9,7 +9,8 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break. Every match's
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8
+(a match at the delay's most, one machine stopped a moment: the input window). Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
@@ -992,13 +993,44 @@ def gone_p1(port):
         r.close()
 
 
+def delay8(port):
+    """a match at the input delay's most (8, the relay's RELAY_DELAY): A stops for a moment in its first
+    frames, B runs on the 8 frames its keys allow and sends its keys 8 further: up to frame A's next + 17
+    (before 0.4.0 the input window kept 16: B's keys for frame F + 16 took frame F's place on A, a desync
+    voided the match at its first hash); A catches up and the match ends with a result, the hashes agree"""
+    r = Relay(port + 60, RELAY_COUNTDOWN_S=2, RELAY_DELAY=8)
+    try:
+        a, b = Machine('A', port + 60), Machine('B', port + 60)
+        code = host(a); join(b, code)
+        start(a, (a, b))
+        wait(lambda: a.get('active') == '1' and 2 <= int(a.get('frame')) < 20, 5, 'A: its first frames')
+        assert a.get('delay') == b.get('delay') == '8', (a.get('delay'), b.get('delay'))
+        b.cmd(f'mkeys {LEFT:x}')                            # B walks: its keys from now on are not the start's none
+        os.kill(a.p.pid, signal.SIGSTOP)
+        time.sleep(1.0)                                     # (B: 50 frames' time, under the relay's 5 s stall rule)
+        fa, fb = int(a.get('frame')), int(b.get('frame'))
+        os.kill(a.p.pid, signal.SIGCONT)
+        print(f'  A stopped at frame {fa}, B ran on to frame {fb}', flush=True)
+        b.cmd('mkeys 0')
+        assert fb - fa >= 7, f'B only {fb - fa} frames ahead'
+        wait(lambda: int(a.get('frame')) >= 40 or a.title(), 10, 'A: past the first hashes')
+        assert a.get('winover') == b.get('winover') == '0', ('inputs past the window', a.get('winover'), b.get('winover'))
+        assert not (a.title() or b.title()), 'the match ended early (a desync voids it): ' + ' | '.join(r.strip() for r in a.rows if r.strip())
+        end_match((a, b))
+        compare((a, b), 'the match')
+    finally:
+        try: os.kill(a.p.pid, signal.SIGCONT)
+        except (OSError, UnboundLocalError): pass
+        r.close()
+
+
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
              'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch}
+             'aftermatch': aftermatch, 'delay8': delay8}
 
 
 if __name__ == '__main__':
