@@ -97,7 +97,9 @@ through the internet usually two or three.
 The browser, the PC (from a 286 up), the Amiga and the Atari ST show your own
 player without that delay: they run a few frames ahead with your keys, which
 are already known, and guess the others' moves, correcting a wrong guess when
-the real keys arrive (a cell of a jump at most; a bomb is never guessed). The
+the real keys arrive (a cell of a jump at most; a bomb is never guessed). So
+do the ZX Spectrum Next and the eLeMeNt ZX, which the game switches to their
+turbo speeds (28 and 20 MHz; not yet tried on real ones). The
 other platforms have no time for that and show everything after the delay.
 `/NOROLLBACK` on the PC and `?runahead=0` on the browser page switch it off.
 

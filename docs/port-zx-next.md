@@ -17,10 +17,12 @@ What differs is around the UART, and it is a few branches in that driver.
    on a whole emulated Next (ZEsarUX). Done, see below.
 4. **Hardware test** on a Next, then the release (the 128K tape under a
    Next name as well, a catalog card, a setup guide).
-5. Optional: the Next's 28 MHz (nextreg 07h) gives it the time for the
-   run-ahead of docs/rollback-plan.md, the only Z80 machine that has it.
-   The 128K tape has no memory left for it (below), so it would be a Next
-   build of its own (z88dk's `+zxn`, a `.nex` file).
+5. **The run-ahead at turbo** (docs/rollback-plan.md, issue #50): the
+   same 128K tape sets the Next to 28 MHz and the eLeMeNt to 20 MHz and
+   shows its own player ahead of the agreed frame; at 3.5 MHz (a 128K
+   with an MB03+, or a machine whose speed did not change) it plays
+   lockstep as before. Done in the emulators, see below; untried on real
+   hardware.
 
 ## Step 1: the driver
 
@@ -128,3 +130,161 @@ is now 170 bytes, 5D00h-5DA9h), and the game copies it from there into the
 room's URL (`NET_PLATFORM_AT` in plat_config.h). The game program grows by
 1 byte (FE76h, 42 bytes under its limit); doing the same in the game
 itself cost 57 to 60 bytes, more than it had.
+
+## Step 5: the run-ahead at turbo
+
+At 3.5 MHz a step ahead costs about 100 ms (issue #50's measurements), so
+the Z80 machines play lockstep. The Next's 28 MHz and the eLeMeNt's 20 MHz
+give the time, and the 128K build has the memory: `PLAT_RUNAHEAD` is on in
+the 128K build (`plat_config.h`), one tape for every 128K machine, as
+before.
+
+- **Turbo, in bank 6** (`bank6_present`, where the machine is told): a
+  Next gets nextreg 07h = 3 (28 MHz); an eLeMeNt its ZXi register e_zxi_030
+  (783Bh/793Bh) = 3, 20 MHz, its fastest without overclocking (a player's
+  own overclock, 04h-07h, is kept); an MB03+ on a 128K stays at 3.5 MHz.
+  Read back, a speed of 14 MHz or more writes 1 at 5DBFh (after the
+  machine's name for the relay), else 0. The speed is never set back: the
+  game never returns to BASIC, and a reset sets it back (nextreg 07h after
+  a soft reset, the eLeMeNt's set-up).
+- **The lead allowed only then**: the game's `tcp_present`
+  (`tcp_bank6.c`) sets `net_runahead_cap` from 5DBFh after bank 6 answered:
+  `NET_DELAY_MAX` at turbo, 0 otherwise. With the cap 0 a match runs the
+  lockstep's own path (`frame()` in core/bomber.c: `net_runahead_step` only
+  when the cap allows a lead), the code a plain 128K ran before; the
+  run-ahead's path at a cap of 0 cost the 3.5 MHz 128K a TV frame in about
+  5 % more of its frames.
+- **The idle time** (`plat_frame_idle`, which raises and lowers the lead):
+  from the ROM's FRAMES at the sync, coarse: 41 ms when no TV frame has gone
+  since the last sync, 21 with one, 1 with two, 0 late. The rule raises the
+  lead at 12 ms or more, so a frame finished within the first two TV frames
+  counts. At turbo a frame takes under 20 ms even two frames ahead (below),
+  so the lead allowed reaches the delay at once, and the raster line
+  (nextreg 1Eh/1Fh on the Next; the eLeMeNt's g_zxi_01E/01F count HGFX's
+  lines) would add nothing; it is not used.
+- **What is timing-sensitive at turbo**, checked:
+  - the frame: three TV frames by the ROM's 50 Hz interrupt (FRAMES), not
+    the CPU; `plat_delay` too; the joysticks are read after the interrupt
+    in any case.
+  - the sound: the 128K plays its tones on the AY, whose clock is its own,
+    and ends them by FRAMES (the 48K's beeper loops are not in this build).
+  - the ESP driver (`tcp_esp01_at.c`, `tcp_esp01.c`): every timeout counts
+    FRAMES (Milan Stava wrote it for turbo: `es_pause`, `es_deadline`, the
+    500-tick limits); the loops counted in iterations bound bytes or empty
+    status reads, not time (4 empty reads end a pump, 2048 bytes a drain):
+    faster, they only return sooner, and the game polls again. The Next's
+    UART takes its clock from the video timing (the prescaler, step 1), the
+    eLeMeNt's has its own.
+  - contention: nothing in the game waits on it or counts on it (the
+    flush writes the screen whenever it is ready); at turbo it only costs
+    time, if the machine applies it at all. The Next at 28 MHz adds wait
+    states of its own (an effective 22-28 MHz, reported on real Nexts):
+    the emulator takes 22.5 MHz by default.
+  - the keyboard: ports read when the game needs them, no timing.
+  - the bank 6 calls' DI windows (paging, about 80 T-states): shorter in
+    real time at turbo, so no more likely to miss the frame interrupt than
+    at 3.5 MHz.
+
+### In the test emulator (issue #51)
+
+`tools/zxemu.py`: the Next's nextreg 07h (read back with bits 5:4 the
+speed running), the eLeMeNt's e_zxi_030, and `esp01='mb03'`, a plain 128K
+with an MB03+ (no eLeMeNt registers, no speed). At turbo a TV frame is
+several of the `zx` package's frames: the interrupt in the first only, the
+last one shortened to the CPU's share of the 20 ms; `now()` stays in
+3.5 MHz T-states of real time, which the tools and the UART's timing
+count in. The package's 3.5 MHz contention stays in every part (about 1 %
+slower: the safe side). `TURBO_MHZ` overrides a turbo speed, `NEXT_28_MHZ`
+the Next's 28 MHz (22.5 by default).
+
+`tools/lockstep_zx.py`: `A_MB03`/`B_MB03`; at every machine's frame sync in
+the match the TV frames since the last (late: 3 or more, as the game
+counts; slow: 4 or more, a TV frame lost), the frame's work, and a
+run-ahead build's lead; `RUNAHEAD=0` (A lockstep at turbo), `LEAD_MIN`,
+`LEAD_MAX`, `LATE_MAX`, `RA_LOG`; `KEYLAG=n`, the time from A's key going
+down to its player's new cell on A's screen in a network match (the method
+of `tools/zx_keylag.py`). The match's machines now advance side by side in
+emulated time: a machine stopped by breakpoints (A's measurements, a
+Spectranet's calls) is no longer left behind the others.
+
+CI (test.yml): a Next and an eLeMeNt at turbo against 48K machines, four
+players on the dm4 keys (the lead above 0 in at least 2 % of the frames, at
+most 2 % slow frames); a plain 128K (an MB03+) whose lead stays 0; a Next
+against an MB03+. The Next and eLeMeNt matches already in CI now run at
+turbo with the run-ahead.
+
+### Measured
+
+In `tools/zxemu.py` through a local relay (with a fixed delay of 2 where
+noted), against 48K Spectrum lockstep machines, December 2026.
+
+**Memory.** The 128K game ends at F794h, 1,804 bytes under its limit
+(FEA0h; main: E473h). With PR #81's player names (not merged yet) it ends
+at F95Bh, 1,349 bytes under (#81 alone: E63Ah). Bank 6: 11,294 bytes, 4,578
+free below its stack (+81). The 48K build is unchanged, byte for byte.
+
+**A plain 128K plays as before** (an MB03+, 3.5 MHz, its lead always 0):
+the recordings replay alike on both builds, and `tools/zx_frametime.py`
+times the dm4 replay alike (work median 23.8 ms against 23.7, 0.8 % late
+frames on both). In matches, four players on the dm4 keys, delay 2, three
+of 600 steps each:
+
+| A against a 48K | Late at the sync | Slow (a TV frame lost) | Frame's work, median |
+|---|---|---|---|
+| main's 128K | 2.5 to 3.9 % | 1 to 3 frames | 33.2 to 35.4 ms |
+| this 128K, at 3.5 MHz | 2.5 to 3.2 % | 1 to 2 frames | 33.4 to 34.0 ms |
+
+**At turbo.** Four players on the dm4 keys (the CI step):
+
+| A against a 48K | Lead 0 / 1 / 2 | Late at the sync | Slow | Work median, 90 %, 99 % |
+|---|---|---|---|---|
+| Next, 28 MHz as 22.5 | 71 / 12 / 17 % | 1 frame | 0 | 6.2, 21.1, 42.8 ms |
+| eLeMeNt, 20 MHz | 70 / 15 / 16 % | 1 frame | 0 | 7.7, 25.6, 40.6 ms |
+
+(The work includes the network's waits.) A build that guesses the last
+frames even when they are known (the step's whole cost, the lead 2 in
+about 80 % of the frames, dm4) loses no TV frame at 14, 20, 22.5 or
+28 MHz (0 to 1.3 % late at the sync); per frame at 22.5 MHz: the flush
+2.3 ms, the logic 1.6, the snapshot 0.5 each way. At 7 MHz the rule keeps
+the lead at 0 in 92 % of the frames (5.4 % late).
+
+**Key to screen** (`KEYLAG`: A's player against a 48K playing the dm4
+keys, delay 2, about 110 moves each):
+
+| A | Median | Mean | 90 % |
+|---|---|---|---|
+| main's 128K, 3.5 MHz | 173 ms | 176 | 198 |
+| this 128K, 3.5 MHz (MB03+) | 174 | 175 | 198 |
+| Next, 22.5 MHz, lockstep (`RUNAHEAD=0`) | 155 | 155 | 179 |
+| Next, 22.5 MHz, run-ahead | 136 | 128 | 176 |
+| eLeMeNt, 20 MHz, run-ahead | 142 | 136 | 179 |
+
+The turbo alone saves about 20 ms (the frame's own work), the run-ahead
+about 25 ms more on average. The lead stands in for what the lockstep
+would have waited for the other machine's keys: through a local relay,
+with a delay that covers the round trip, those mostly arrive in time and
+the lead was above 0 in 12 to 30 % of the frames. Two run-ahead machines
+share the slack: in a Next against a Next one of them held the lead.
+
+**Cross-play** with the browser (`tools/crossplay.py`, Chromium): Next
+host and browser joiner, browser host and eLeMeNt joiner (four times), the
+eLeMeNt against the browser's lockstep (`RUNAHEAD=0`): the hashes equal,
+the playfields identical, 300 frames each. Once in five browser-hosted
+runs the eLeMeNt was back in its lobby at its frame 243 without an abort
+seen; not reproduced in the four runs after it.
+
+### For real hardware
+
+- that nextreg 07h = 3 and e_zxi_030 = 3 take effect from the game (the
+  eLeMeNt: in its 128K mode, with the "UART MB03+" expansion setting),
+  and the speed shown;
+- the Next's effective speed at 28 MHz with its wait states;
+- a match on the production relay: the lead held, the key lag felt, no
+  late frames, the ESP's receive buffer at 28 MHz;
+- an MB03+ on a real 128K: the lead 0.
+
+ZEsarUX (step 3) runs its Next at 28 MHz from nextreg 07h as well: with
+`tools/next_zesarux.py` (now with the lasting room's lobby), NextZXOS
+2.06H, the tape in 128K mode, nextreg 07h read 33h in the match, and the
+Next hosting and joining a 48K played 300 frames each, no abort and no
+DESYNC (the game compares the hashes itself).

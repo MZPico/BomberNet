@@ -32,6 +32,10 @@ resets it if it does not answer.
 
 Without a module answering, the title screen shows the NETWORK row dimmed, as NONE.
 
+The game switches the Next to 28 MHz and uses the time to show your own
+player ahead of the network's delay (see [the input delay](README.md#the-input-delay));
+the game's pace stays the same.
+
 For a relay of your own, rewrite the tape's relay address with
 `tools/set_relay.py` from the sources (see the [setup page](README.md#the-relay)).
 

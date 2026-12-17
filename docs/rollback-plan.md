@@ -67,9 +67,12 @@ measurements in docs/port-*.md (the flush taken out):
 | Amiga A1200 | 3 ms | 55 ms | yes |
 | Amiga A500 (flush 20 ms) | 7 ms | 38 ms | yes (21 ms) |
 | MZ-800, Spectrum, CPC, C64, Atari XL | 10 to 29 ms | 7 to 25 ms | no, plain lockstep |
+| ZX Spectrum Next at 28 MHz, eLeMeNt ZX at 20 MHz (the 128K build) | 1 to 3 ms | about 50 ms | yes |
 
-So the run-ahead is for the browser, the PC from a 286 up, the Amiga and
-the ST, and the PC must decide at run time: an XT stays in lockstep. The
+So the run-ahead is for the browser, the PC from a 286 up, the Amiga, the
+ST, and the Next and the eLeMeNt, which the game switches to turbo (issue
+#50, docs/port-zx-next.md: at 3.5 MHz a step ahead costs about 100 ms);
+the PC must decide at run time: an XT stays in lockstep. The
 rule is the same everywhere and needs no detection: the lead is allowed
 while the step's work fits. At the match's start the lead is 0; each step
 whose work (measured by the platform's clock, as the test builds do) leaves
@@ -89,8 +92,9 @@ cross-play tests, never silently.
 ## In the code
 
 Common code, compiled where `plat_config.h` sets `PLAT_RUNAHEAD` (the
-browser, the PC, the Amiga, the ST); the other builds have the same
-functions in the same order, 18 bytes more on the Spectrum.
+browser, the PC, the Amiga, the ST, the 128K Spectrum); the other builds
+have the same functions in the same order, 18 bytes more on the 48K
+Spectrum.
 
 - `core/game.c`: `tick_timers` ticks the timers only; `present_frame` is
   the flush, the colours and the wait. The snapshot (`snap_save`,
@@ -120,10 +124,18 @@ functions in the same order, 18 bytes more on the Spectrum.
   set in a quiet frame.
 - The platforms set `plat_frame_idle` in `plat_frame_sync`: the PC from
   its millisecond ticks, the browser from its clock, the Amiga from the E
-  clock, the ST from its 38.4 kHz timer.
+  clock, the ST from its 38.4 kHz timer, the 128K Spectrum from the ROM's
+  TV frame count (coarse: 41, 21 or 1 ms by the TV frames gone, enough at
+  turbo, where a frame takes under 20 ms).
+- With `net_runahead_cap` 0 a match runs the lockstep's own path
+  (`frame()` calls `net_runahead_step` only when the cap allows a lead): the
+  128K Spectrum at 3.5 MHz plays exactly as before.
 - Switches: the PC's `/NOROLLBACK`, the page's `?runahead=0` (the tests
   run both ways: `RUNAHEAD=0` for `tools/web_match.py` and
-  `tools/crossplay.py`); the browser's test state shows the lead.
+  `tools/crossplay.py`); the browser's test state shows the lead. The 128K
+  Spectrum's cap is bank 6's: the lead only on a Next or an eLeMeNt it set
+  to 14 MHz or more (`tools/lockstep_zx.py`: `RUNAHEAD=0`, and the lead of
+  each frame).
 - The replays do not use the run-ahead (no network): every recording
   replays identically. The browser's trace of hashes and maps for the
   tests reports the agreed frame (`snap_map`).
@@ -132,6 +144,8 @@ functions in the same order, 18 bytes more on the Spectrum.
 
 - Predicting fire, or smoothing corrections: a cell is the game's unit, so
   a correction is a jump of one cell at most; nothing to smooth.
-- The Z80 and 6502 machines: no time for a second logic step, and the
-  Spectrum no memory for a snapshot.
+- The Z80 and 6502 machines at their own speeds: no time for a second
+  logic step (measured on the MZ-800, the CPC and the 128K Spectrum, issue
+  #50: a step ahead costs about 100 ms at 3.5-4 MHz), and the 48K Spectrum
+  no memory for a snapshot.
 - Any change for the lockstep machines or the relay.
