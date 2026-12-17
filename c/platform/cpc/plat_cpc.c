@@ -139,7 +139,17 @@ uint8_t plat_break(void) {                 /* ESC */
 static void tones_due(void);
 static uint8_t last_tick;
 
+#ifdef PLAT_RUNAHEAD
+uint8_t plat_frame_idle;                   /* the ms the frame had left at the sync (the run-ahead's lead), 0 late */
+#endif
 void plat_frame_sync(void) {               /* a game frame is three TV frames: 18 interrupts */
+#ifdef PLAT_RUNAHEAD
+  {
+    static uint8_t e;
+    e = (uint8_t)(cpc_ticks - last_tick);   /* 3.33 ms each */
+    plat_frame_idle = e >= 18 ? 0 : (uint8_t)((uint8_t)((17 - e) * 10) / 3 + 1);
+  }
+#endif
   while ((uint8_t)(cpc_ticks - last_tick) < 18) { tones_due(); input_hold(); }   /* (keys pressed meanwhile: core/input.c) */
   tones_due();                             /* also after a late frame, which does not wait */
   last_tick = cpc_ticks;

@@ -212,10 +212,20 @@ static uint8_t tone_played;
 /* ---- time ---- */
 #define FRAMES_LO ((volatile uint8_t *)0x5c78)     /* ROM frame counter, +1 every 20 ms */
 static uint8_t last_tick;
+#ifdef PLAT_RUNAHEAD
+uint8_t plat_frame_idle;                           /* the ms the frame had left at the sync (the run-ahead's lead), 0 late */
+#endif
 
 void plat_frame_sync(void) {                       /* a game frame is three TV frames */
   static uint8_t late;                             /* (static: smaller code) */
+#ifdef PLAT_RUNAHEAD
+  late = (uint8_t)(*FRAMES_LO - last_tick);
+  /* the ms left, coarse (the ROM's 20 ms count): at least 40 - 20 x the TV frames gone, 1 in the last one */
+  plat_frame_idle = late >= 3 ? 0 : (uint8_t)(41 - 20 * late);
+  late = late >= 3;
+#else
   late = (uint8_t)(*FRAMES_LO - last_tick) >= 3;
+#endif
 #ifdef ZX_TEST
   if (net_active && !title_mode) {
     uint8_t d = (uint8_t)(*FRAMES_LO - last_tick);

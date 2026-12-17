@@ -58,7 +58,28 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_AR
 #define FRAME_TICKS_NET 935
 #define FRAME_TICKS_VBLK 880                  /* then wait for the vblank edge */
 
+#ifdef PLAT_RUNAHEAD
+uint8_t plat_frame_idle;                      /* the ms the frame had left at the sync (the run-ahead's lead), 0 late */
+uint16_t mz_frame_elapsed(void) __naked {     /* 8253 counter 1 ticks since the last sync returned */
+  __asm
+    call tone_now           ; DE = now
+    ld   hl,(fsync_prev)
+    or   a
+    sbc  hl,de
+    ret
+  __endasm;
+}
+#endif
+
 void plat_frame_sync(void) {
+#ifdef PLAT_RUNAHEAD
+  {
+    static uint16_t e, t;
+    e = mz_frame_elapsed();
+    t = joy_type == JOY_1X03 ? FRAME_TICKS_VBLK : net_active ? FRAME_TICKS_NET : FRAME_TICKS;
+    plat_frame_idle = e >= t ? 0 : (uint8_t)(((t - e) >> 4) + 1);   /* (15.6 ticks a ms) */
+  }
+#endif
   if (joy_type == JOY_1X03) {
     mz_frame_sync(FRAME_TICKS_VBLK);
     mz_wait_vblank();
