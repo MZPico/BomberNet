@@ -338,7 +338,7 @@ host's), while the host holds SPACE:
   `members`), and 2 s later it gets `{"op":"dropped","slot":s,"reason":"removed"}`
   and its connection closes. The game shows `ROOM CLOSED` / `OR CONNECTION
   LOST`, then the title.
-- For `RELAY_REMOVED_S` (600 s) a join to that room from the removed
+- For `RELAY_REMOVED_S` (60 s) a join to that room from the removed
   member's address (IPv6: its /64) gets error 7 `removed by the host`,
   which the game shows as `ROOM NOT FOUND OR FULL`. The block is the room's
   own; other rooms, and creating one, stay open to it.
@@ -485,7 +485,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_LIST_S` | 10 | the list room's refresh |
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
-| `RELAY_REMOVED_S` | 600 | a machine the host removed may not join that room again for this long |
+| `RELAY_REMOVED_S` | 60 | a machine the host removed may not join that room again for this long |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
 
 Behind a proxy, `relay.py` counts failed joins against the client's address
