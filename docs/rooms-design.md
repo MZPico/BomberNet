@@ -380,7 +380,7 @@ and the connection closes. The game has no other text for it and needs no
 new one: it shows `ROOM CLOSED` / `OR CONNECTION LOST` for 3 s, then the
 title.
 
-**Not straight back.** For `RELAY_REMOVED_S` (600 s) the room refuses a
+**Not straight back.** For `RELAY_REMOVED_S` (60 s) the room refuses a
 join from the removed machine's address with error 7 (`removed by the
 host`; the game shows `ROOM NOT FOUND OR FULL`, and from the list room it
 goes back to the list). The block is per room and per address, IPv6 per
@@ -399,7 +399,7 @@ goes back to the list). The block is per room and per address, IPv6 per
 
 Two machines behind one address (a household, a carrier's NAT) share the
 fate: the one still in the room stays, but neither can join it again in
-those 10 minutes.
+that minute.
 
 ### The gone marker (#45)
 
@@ -944,7 +944,7 @@ them for the tests. The defaults:
 | `RELAY_LIST_S` | 10 | the list room's refresh |
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
-| `RELAY_REMOVED_S` | 600 | a machine the host removed may not join that room again for this long |
+| `RELAY_REMOVED_S` | 60 | a machine the host removed may not join that room again for this long |
 
 `relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
 checked. Behind a proxy, uvicorn's `--forwarded-allow-ips` (default
@@ -1540,7 +1540,8 @@ The owner's answers to the earlier open questions:
     machine with LEFT or RIGHT; SPACE therefore starts when it is let go.
     The removed machine reads `THE HOST REMOVED THIS MACHINE`, is dropped
     (`ROOM CLOSED OR CONNECTION LOST`), and its address (IPv6 per /64) may
-    not join that room again for 10 minutes (`RELAY_REMOVED_S`). Relay
+    not join that room again for a minute (`RELAY_REMOVED_S`, 60 s:
+    the owner chose a minute over the proposed 10). Relay
     only: no new game build. See "The host removes a machine".
 
 New since the first version: choosing a room on the machine (the list
