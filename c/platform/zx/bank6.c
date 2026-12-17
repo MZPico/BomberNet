@@ -18,7 +18,7 @@ const char bank6_signature[4] = {'B', 'N', 'B', '6'};   /* checked by the game b
  * eLeMeNt's at 783Bh/793Bh reads E1h (its ID text), the MB03+'s at
  * 703Bh/773Bh reads 3xh. Without either the driver would spend 15 s in its
  * recovery of a module that is not there. The ports have A1 = 1: not the
- * 128K's paging port. -> L = 1 when one is there */
+ * 128K's paging port. -> L = 2 an eLeMeNt, 1 an MB03+ (on a 128K, +2...) */
 static uint8_t esp01_machine(void) __naked {
   __asm
     ld   bc,0x783b          ; eLeMeNt: register FFh, the ID
@@ -28,7 +28,8 @@ static uint8_t esp01_machine(void) __naked {
     in   a,(c)
     and  0xf0
     cp   0xe0
-    jr   z,em_yes
+    ld   hl,2
+    ret  z
     ld   bc,0x703b          ; MB03+: register FFh
     ld   a,0xff
     out  (c),a
@@ -36,11 +37,57 @@ static uint8_t esp01_machine(void) __naked {
     in   a,(c)
     and  0xf0
     cp   0x30
-    jr   z,em_yes
-    ld   hl,0
-    ret
-em_yes:
     ld   hl,1
+    ret  z
+    dec  l
+    ret
+  __endasm;
+}
+
+/* The eLeMeNt's CPU to 20 MHz, its fastest without overclocking (ZXi
+ * register e_zxi_030 at 783Bh/793Bh: 00 3.5, 01 7, 02 14, 03 20 MHz, 04-07
+ * the overclock modes, which a player may have chosen: kept). The game's
+ * timing is the 50 Hz interrupt's and the UART's, never the CPU's (the AY
+ * plays the tones). -> L = 1 when it runs at 14 MHz or more */
+static uint8_t element_turbo(void) __naked {
+  __asm
+    ld   bc,0x783b
+    ld   a,0x30             ; e_zxi_030, the CPU speed
+    out  (c),a
+    inc  b
+    in   a,(c)
+    cp   3
+    jr   nc,et_set
+    ld   a,3                ; 20 MHz
+    out  (c),a
+    in   a,(c)              ; as it reads back
+et_set:
+    and  7
+    ld   hl,0
+    cp   2
+    ret  c
+    inc  l
+    ret
+  __endasm;
+}
+
+/* The Next's CPU to 28 MHz (nextreg 07h = 3; reading it back, bits 1:0 are
+ * the speed set, bits 5:4 the one running). The UART's clock is the video
+ * timing's, not the CPU's. -> L = 1 when it runs at 14 MHz or more */
+static uint8_t next_turbo(void) __naked {
+  __asm
+    ld   bc,0x243b
+    ld   a,0x07
+    out  (c),a
+    inc  b
+    ld   a,3                ; 28 MHz
+    out  (c),a
+    in   a,(c)
+    and  3
+    ld   hl,0
+    cp   2
+    ret  c
+    inc  l
     ret
   __endasm;
 }
@@ -86,12 +133,20 @@ extern uint8_t esp_next;                        /* tcp_esp01_at.c: the Next's UA
  * the relay goes above the game's staging buffer (NET_PLATFORM_AT, 5DAAh:
  * the game reads it there when it opens a room) */
 #define PF_AT ((char *)0x5daa)
+#define TURBO_AT ((uint8_t *)0x5dbf)             /* 1: the CPU runs at 14 MHz or more (ZX128_TURBO_AT in plat_config.h: the game's
+                                                    run-ahead, docs/rollback-plan.md); after the name's longest, 21 bytes */
 uint8_t bank6_present(void) {
+  static uint8_t m;
+  *TURBO_AT = 0;
 #ifdef BANK6_ESP01
   strcpy(PF_AT, "&pf=element-zx-128k");
-  if (esp01_machine()) esp_next = 0;
-  else if (next_machine()) { esp_next = 1; strcpy(PF_AT, "&pf=zx-spectrum-next"); }
-  else return 0;
+  if ((m = esp01_machine()) != 0) {
+    esp_next = 0;
+    if (m == 2) *TURBO_AT = element_turbo();   /* (an MB03+ on a 128K: 3.5 MHz) */
+  } else if (next_machine()) {
+    esp_next = 1; strcpy(PF_AT, "&pf=zx-spectrum-next");
+    *TURBO_AT = next_turbo();
+  } else return 0;
 #else
   PF_AT[0] = 0;                                  /* the Spectranet test build: no name (the machine is unknown) */
 #endif
