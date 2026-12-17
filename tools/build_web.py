@@ -52,7 +52,7 @@ if not test:                                   # the page says its BUILD_ID (mzp
     r = subprocess.run([EMCC, *flags, *inc, '-E', '-dM', '-x', 'c', f'{c}/core/game.h'], capture_output=True, text=True)
     m = re.search(r'^#define BUILD_ID\s+(\S+)', r.stdout, re.M)
     if r.returncode or not m: sys.exit('the BUILD_ID: game.h does not preprocess (' + r.stderr[-500:] + ')')
-    build = f'0x{int(m.group(1).strip("()"), 0):04x}' 
+    build = f'0x{int(re.sub(r"[uUlL]+$", "", m.group(1).strip("()")), 0):04x}'   # (C suffixes: 0x0800U)
     page = os.path.join(out, 'bombernet.html')
     html = open(page).read()
     if '%BOMBERNET_BUILD%' not in html: sys.exit('bombernet.html: no %BOMBERNET_BUILD% to fill in')
