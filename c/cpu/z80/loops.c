@@ -402,6 +402,9 @@ ih_loop:
     dec  c
     jr   nz,ih_loop
 #ifdef PLAT_HOLD_BREAK
+    ld   a,(_title_mode)    ; (the title and the lobby only: in a game fire may be M)
+    or   a
+    ret  z
     call _plat_break        ; the Spectrum's BREAK, CAPS SHIFT + SPACE: its SPACE is no press,
     ld   a,l                ; held or later in the same wait (CAPS SHIFT let go first): as if
     or   a                  ; SPACE was down at key set A's last read

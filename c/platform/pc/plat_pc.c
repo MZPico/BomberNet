@@ -379,6 +379,13 @@ static uint32_t frame_nd;
 uint32_t pc_time_now(void) { return pc_time(); }
 #endif
 uint8_t plat_frame_idle;
+/* the keys pressed meanwhile (core/input.c; PLAT_OWN_HOLD): not the sticks,
+ * reading one stops the interrupts for a while (the UART's among them) */
+void input_hold(void) {
+  input_held[INPUT_KBD_A] |= plat_keys_a() & (uint8_t)~input_last[INPUT_KBD_A];
+  input_held[INPUT_KBD_B] |= plat_keys_b() & (uint8_t)~input_last[INPUT_KBD_B];
+}
+
 void plat_frame_sync(void) {                    /* 60 ms */
 #ifdef PC_NETTEST
   frame_busy = pc_time() - sync_out; frame_net = pc_net_counts; pc_net_counts = 0; frame_calls = pc_net_calls; pc_net_calls = 0;
@@ -400,8 +407,7 @@ void plat_frame_sync(void) {                    /* 60 ms */
     while ((int32_t)((t = now()) - next_frame) < 0)
       if (t != held_at) {
         held_at = t;
-        input_held[INPUT_KBD_A] |= plat_keys_a() & (uint8_t)~input_last[INPUT_KBD_A];
-        input_held[INPUT_KBD_B] |= plat_keys_b() & (uint8_t)~input_last[INPUT_KBD_B];
+        input_hold();
       }
   }
 #ifdef PC_TEST

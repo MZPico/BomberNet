@@ -142,6 +142,7 @@ static uint8_t last_tick;
 void plat_frame_sync(void) {               /* a game frame is three TV frames: 18 interrupts */
   do { tones_due(); input_hold(); }        /* (keys pressed meanwhile: core/input.c; also after a late */
   while ((uint8_t)(cpc_ticks - last_tick) < 18);   /* frame, which does not wait: the lobby's after a match) */
+  tones_due();                             /* (a tone that ends at the tick ends now) */
   last_tick = cpc_ticks;
 }
 

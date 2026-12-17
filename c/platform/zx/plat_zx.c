@@ -236,6 +236,7 @@ void plat_frame_sync(void) {                       /* a game frame is three TV f
 #endif
   do { TONES_DUE(); input_hold(); }               /* (keys pressed meanwhile: core/input.c; also after a late */
   while ((uint8_t)(*FRAMES_LO - last_tick) < 3);   /* frame, which does not wait: the lobby's after a match) */
+  TONES_DUE();                                     /* (a tone that ends at the tick ends now) */
   TONE_FRAME();
   last_tick = *FRAMES_LO;
   /* A new TV frame has just begun: the beam is in the top border (64 lines,

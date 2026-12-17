@@ -27,7 +27,7 @@ uint8_t input_now(uint8_t source) ASM_ARGS {
 uint8_t input_held[INPUT_NET + 1];          /* per source (none and the network's stay 0) */
 uint8_t input_last[INPUT_NET + 1];          /* per source: the keys down at its last read */
 
-#if !defined(PLAT_ASM_HOLD) && !defined(PLAT_OWN_HOLD)   /* cpu/z80/loops.c on the Z80 machines; the Atari's own */
+#if !defined(PLAT_ASM_HOLD) && !defined(PLAT_OWN_HOLD)   /* cpu/z80/loops.c on the Z80 machines; the Atari's and the PC's own */
 void input_hold(void) {
   static uint8_t s;                         /* (static: smaller code on the Z80) */
   for (s = INPUT_KBD_A; s <= INPUT_JOY2; s++) input_held[s] |= input_now(s) & (uint8_t)~input_last[s];
