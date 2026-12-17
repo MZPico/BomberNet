@@ -229,12 +229,14 @@
   };
   if (params.has('join') && !/^[A-HJ-NP-Z]{4}$/.test(join)) dropJoin();
   if (/^[A-HJ-NP-Z]{4}$/.test(join)) {
-    const T = {
+    const TEXTS = {
       en: ['Join room CODE?', 'Join', 'Cancel', 'Room CODE was not joined: the game took too long to start. Reload the page to try again, or choose JOIN and type the code.'],
       cs: ['Připojit se k místnosti CODE?', 'Připojit', 'Zrušit', 'Do místnosti CODE se nepodařilo připojit: hra se spouštěla příliš dlouho. Obnovte stránku, nebo zvolte JOIN a zadejte kód.'],
       de: ['Raum CODE beitreten?', 'Beitreten', 'Abbrechen', 'Raum CODE wurde nicht betreten: das Spiel brauchte zu lange zum Start. Seite neu laden, oder JOIN wählen und den Code eintippen.'],
       ja: ['ルーム CODE に参加しますか?', '参加', 'キャンセル', 'ルーム CODE に参加できませんでした: ゲームの起動に時間がかかりすぎました。ページを再読み込みするか、JOIN を選んでコードを入力してください。'],
-    }[params.get('lang')] || null;
+    };
+    const lang = params.get('lang');
+    const T = lang && Object.prototype.hasOwnProperty.call(TEXTS, lang) ? TEXTS[lang] : null;   // (own keys only: not ?lang=constructor)
     const L = (T || ['Join room CODE?', 'Join', 'Cancel', 'Room CODE was not joined: the game took too long to start. Reload the page to try again, or choose JOIN and type the code.']).map((t) => t.replace('CODE', join));
     const box = document.createElement('div');
     box.id = 'joinbox';

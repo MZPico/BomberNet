@@ -784,30 +784,31 @@ for BomberNet's game id only, never made by a player:
 - **Otherwise a lasting room.** The host passes on, removes machines, names
   show, matches run as anywhere. Only LISTED is fixed: the host's UP and
   DOWN do nothing there, and row 6 reads `OPEN TO ALL - ALWAYS LISTED`.
-- **No squatting on the host role.** A host's time,
-  `RELAY_PERMANENT_HOST_S` (120 s), starts when the room is made, when it
-  becomes host and when a match ends, and at nothing else: joins, leaves and
-  removals do not restart it. When it is up and 2 or more machines are in the
-  lobby, the role passes to the next machine in join order, as if the host
-  had left; the old host stays as a member, last in join order, and everybody's
-  row 5 says `ANNA IS HOST NOW` (the new host's name, else `MACHINE 1 IS HOST
-  NOW`: its row is 1). Exceptions, each bounded:
-  - the first machine to join after the host's time started gives it
-    `RELAY_PERMANENT_GRACE_S` (20 s) from that join, once: a lone host that
-    waited gets the chance to start; more joins do not extend it. No grace
-    when the host has removed a machine since its time started;
-  - a host holding SPACE (the chord) is passed over at most
-    `RELAY_PERMANENT_HOLD_S` (10 s) after the pass came due; then the pass
-    happens anyway, and its chord is cleared;
-  - not during a countdown or a match.
-  The production relay keeps the time and the new join order in the room's
-  record, one write, so an eviction cannot pass twice; it sets one alarm for
-  the next real deadline (the time's end, the grace's end, the hold's end),
-  never one in the past. Measured with a squatting script (the host holds
-  SPACE and moves the marker, a joiner comes and goes every 3 s) and test
-  times (8 s, 3 s, 3 s): the role passed every 10 s or so, 24 alarms a
-  minute; at the real times about 3 alarms per 130 s pass, plus the
-  registry's own (a row write at most every 15 s while the room changes).
+- **No squatting on the host role.** A host has `RELAY_PERMANENT_HOST_S`
+  (120 s) of host time to start a match. It runs only while 2 or more
+  machines are in the lobby: not while the host waits alone, nor in a
+  countdown or a match. It starts afresh when the room is made, when a
+  machine becomes host and when a match ends. Each machine the host removes
+  costs it `RELAY_PERMANENT_REMOVE_PENALTY_S` (30 s): an honest host that
+  removes one spoiler keeps most of its time, one that removes every joiner
+  runs out after about four, and the next joiner is then host as soon as it
+  is in (the pass comes with its join). When the time is used up, the role
+  passes to the next machine in join order, as if the host had left; the old
+  host stays as a member, last in join order, and everybody's row 5 says
+  `ANNA IS HOST NOW` (the new host's name, else `MACHINE 1 IS HOST NOW`: its
+  row is 1). A host holding SPACE (the chord) is passed over at most
+  `RELAY_PERMANENT_HOLD_S` (10 s) after the pass came due; then the pass
+  happens anyway, and its chord is cleared.
+  The production relay keeps the time used, and since when it runs, in the
+  room's record (written when it starts or stops running, at a removal and
+  at a pass, not at every key), with the new join order: an eviction neither
+  resets it nor passes twice. It sets one alarm for the time's real end
+  (only while it runs) or the hold's end, never one in the past. Measured
+  with a squatting script (the host holds SPACE and moves the marker, a
+  joiner comes and goes every 3 s) at test times (8 s, hold 3 s): the role
+  passed every 10 s or so, 24 alarms a minute; at the real times about 3
+  alarms per pass, some 80 an hour per squatted room, plus the registry's own
+  (a row at most every 15 s while the room changes).
   Ordinary rooms are the host's for as long as it stays.
 - **Emptied, it is gone** as any room (the last member leaving, the idle
   close): the next join makes it afresh, with the default settings (mode
@@ -1017,7 +1018,7 @@ them for the tests. The defaults:
 | `RELAY_PERMANENT` | `PLAY,CZSK` | the permanent rooms' codes (BomberNet's only; empty: none) |
 | `RELAY_PERMANENT_BUILD` | 0x0800 | the only build the permanent rooms take (bumped with each `BUILD_ID`) |
 | `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long, with 2 machines in, passes the role on |
-| `RELAY_PERMANENT_GRACE_S` | 20 | ... not before this long after the first join since its time started (unless it removed a machine) |
+| `RELAY_PERMANENT_REMOVE_PENALTY_S` | 30 | ... each machine it removes costs it this much of that time |
 | `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while it holds SPACE, for this long at most |
 
 `relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
@@ -1624,8 +1625,9 @@ The owner's answers to the earlier open questions:
     joiner the host; when it empties it is gone again until the next join.
     The host cannot hide it. Against squatting: only the current build
     (`RELAY_PERMANENT_BUILD`) may join them, and a host that starts no match
-    for 2 minutes with another machine in passes the role on
-    (`RELAY_PERMANENT_HOST_S`). See "Permanent rooms".
+    within 2 minutes of host time, counted while another machine is in, passes
+    the role on (`RELAY_PERMANENT_HOST_S`); each removal costs it 30 s of it.
+    See "Permanent rooms".
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The
