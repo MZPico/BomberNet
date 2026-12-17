@@ -18,6 +18,7 @@ os.makedirs(cfg, exist_ok=True)
 open(os.path.join(cfg, 'mz800emu.ini'), 'w').write(open(os.path.join(ROOT, 'tools', 'ci', 'emucfg_net', 'mz800emu.ini')).read()
                                                    .replace('127.0.0.1:8766', f'127.0.0.1:{TCP}'))
 os.environ['MZ800EMU_CFG'] = cfg
+os.environ.setdefault('MZ800EMU_REALTIME', '1')             # the match runs both at once, in real time (match())
 from emu import Emu, sym_from_map
 
 E = os.environ.get
@@ -51,9 +52,9 @@ class Inst:
         for k in self.held - want: self.e.release(k)
         for k in want - self.held: self.e.press(k)
         self.held = want
-    def go(self, addr, cycles=500_000_000):                 # start running to addr (the emulators run side by side)
+    def go(self, addr):                                    # start running to addr (mz800emu has no cycle cap for it)
         for _ in range(200):
-            r = self.e.call('run_until_addr', {'addr': addr, 'max_cycles': cycles}, check=False)
+            r = self.e.call('run_until_addr', {'addr': addr}, check=False)
             if r.get('success'): return
             time.sleep(0.005)
         raise RuntimeError('run_until_addr refused')
@@ -64,6 +65,12 @@ class Inst:
                 r = self.e.call('get_registers', check=False)
                 if r.get('success'): return r['data']['PC']
             time.sleep(0.0005)
+    def stopped(self):                                     # the PC if stopped, else None
+        s = self.e.call('get_state', check=False)
+        if s.get('success') and not s['data'].get('running'):
+            r = self.e.call('get_registers', check=False)
+            if r.get('success'): return r['data']['PC']
+        return None
     def flush(self):
         run({self: self.F})
     def after_flush(self):
@@ -89,6 +96,38 @@ def run(targets):
         m.go(ad)
         m.pc_when_stopped()
         if ad == m.F: m.after_flush()
+
+
+def match(n, at_sync, stall):
+    """the match: both machines run at the same time, in real time (MZ800EMU_REALTIME), A through
+    SYNC (at_sync()) and its flush, B through its flushes, until A's n-th flush; stall(i): B stands
+    still during A's frame i. Not one machine after the other to its flush (run): a run-ahead
+    machine sends its keys for its agreed frame + d, up to its lead later than a lockstep one, so
+    the lockstep machine waits for keys the stopped machine has not sent yet. It waited alone,
+    and free headless mz800emu runs ~37x real time: 10 s of its clock in a fraction of a second,
+    CONNECTION LOST, the card's leave (#82)."""
+    path = {a: [SYNC, a.F], b: [b.F]}
+    nxt = {a: 0, b: 0}
+    running = set()
+    done = 0
+    while done < n:
+        held = stall(done)
+        for m in (a, b):
+            if m not in running and not (m is b and held):
+                m.go(path[m][nxt[m]]); running.add(m)
+        for m in list(running):
+            pc = m.stopped()
+            if pc is None: continue
+            running.discard(m)
+            ad = path[m][nxt[m]]
+            if pc != ad: raise RuntimeError(f'{m.name} stopped at {pc:04x}, not at {ad:04x}')
+            nxt[m] = (nxt[m] + 1) % len(path[m])
+            if ad == SYNC: at_sync()
+            if ad == m.F:
+                m.after_flush()
+                if m is a: done += 1
+        time.sleep(0.0005)
+    for m in running: m.e.call('pause')                # the end: both stopped where they are
 
 
 def frames(n):
@@ -137,15 +176,14 @@ try:
     SYNC = a.S('_plat_frame_sync')
     LS, NF, SH, ID = sym('_lead_max'), a.S('_net_frame'), sym('_shown'), sym('_plat_frame_idle')
     log = []
-    for n in range(N):
-        run({a: SYNC})
+
+    def at_sync():
         cyc = a.e.cycles()
         nf = a.rd(NF, 2); sh = a.rd(SH, 2) if SH else nf
         lead = ((sh[0] | sh[1] << 8) + 1 - (nf[0] | nf[1] << 8)) & 0xffff if SH else 0
         log.append((cyc, a.rd(ID, 1)[0] if ID else 0, a.rd(LS, 1)[0] if LS else 0, lead, a.r8('_net_delay'), a.r16('_frame_no'),
                     a.r8('_title_mode')))
-        stall = B_STALL[0] and n % B_STALL[0] == B_STALL[0] - 1
-        run({a: a.F} if stall else {a: a.F, b: b.F})
+    match(N, at_sync, lambda i: B_STALL[0] and i % B_STALL[0] == B_STALL[0] - 1)
     if E('SHOT'): a.e.screenshot('build/ra/mz_A.png'); b.e.screenshot('build/ra/mz_B.png')
     for m in (a, b): print(m.name, 'net_frame', m.r16('_net_frame'), 'title', m.r8('_title_mode'), 'waiting', m.r8('_net_waiting'), 'delay', m.r8('_net_delay'))
     print(f'frames: A {a.r16("_frame_no")} B {b.r16("_frame_no")} abort {a.r8("_net_abort")}/{b.r8("_net_abort")}', flush=True)

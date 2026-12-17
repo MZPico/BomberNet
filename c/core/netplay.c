@@ -282,6 +282,9 @@ uint8_t net_runahead_cap = NET_DELAY_MAX;
 static uint16_t sent_to;
 static uint8_t own_keys[OWN_WIN][NET_BYTES], last_vec[NET_SLOTS * NET_BYTES];
 static uint8_t lead_max, ra_hold;
+#ifdef RA_FORCE_LEAD
+static uint8_t ra_force_end;                  /* experiment: a forced guess ended the round */
+#endif
 static uint8_t draw_keep[SCREEN_CELLS];       /* the picture before a guessed frame, kept when that frame is dropped */
 
 static void ra_start(void) {
@@ -337,7 +340,10 @@ uint8_t net_runahead_step(void) {
   while (!net_abort && net_frame <= target) {           /* the agreed frames */
     if (net_poll(net_frame, &avail, keys) != 0) { net_fail(); break; }
 #ifdef RA_FORCE_LEAD
-    if ((uint16_t)(target - net_frame + 1) <= cap) break;   /* experiment: the last cap frames guessed, known or not */
+    if ((uint16_t)(target - net_frame + 1) <= cap && avail != 0xffff && avail >= net_frame && ra_force_end) {
+      ra_force_end = 0;                           /* (a guess ended the round: the known frame runs agreed, or the
+                                                     guess and its drop repeat for good, #82) */
+    } else if ((uint16_t)(target - net_frame + 1) <= cap) break;   /* experiment: the last cap frames guessed, known or not */
 #endif
     if (avail != 0xffff && avail >= net_frame) {
       if (!noted) {                               /* in time: frames early + 1, for the delay's adjustment */
@@ -383,6 +389,9 @@ uint8_t net_runahead_step(void) {
       sim_frame_begin();
       frame_logic(1);
       if (frame_ends()) {                         /* not from a guess: the agreed state back, the previous picture kept */
+#ifdef RA_FORCE_LEAD
+        ra_force_end = 1;
+#endif
         snap_restore(); sim_guessed = 0;
         memcpy(draw_buf, draw_keep, SCREEN_CELLS);
         target = (uint16_t)(net_frame - 1);
