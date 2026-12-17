@@ -56,7 +56,10 @@ speed-ups from turning into copies of the game.
 - `c/platform/<machine>/`: `plat_config.h`, the functions of
   `core/platform.h` (screen flush from the 40 x 25 grid of logical cells,
   keys, joysticks, tones, frame timing: the frame sync calls `input_hold`
-  while it waits, so that a short press is not lost), the tables from logical cells to
+  while it waits, and at least once after a late frame, so that a short
+  press is not lost; a slow title flush calls it too, every few rows, as
+  the Spectrum's and the CPC's do: the lobby's loop after a match takes 150 ms
+  and more there), the tables from logical cells to
   the machine's characters or pixels (generated, like
   `tools/make_zx_tables.py`), and a `tcp.h` for its network hardware.
 - The screen is a grid of logical cells, so a machine with a character

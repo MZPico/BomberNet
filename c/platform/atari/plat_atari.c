@@ -268,6 +268,14 @@ uint8_t ntsc;                                         /* PLAT_CLOCK_QUARTER (pla
 static uint8_t last_tick, ntsc_step;
 static void tones_due(void);
 
+/* the sticks pressed meanwhile (core/input.c); not the keys: plat_keys_a
+ * reads them once a frame (its first call decides, fire counted in the
+ * vertical blank), a call here would make that the wait's start */
+void input_hold(void) {
+  input_held[INPUT_JOY1] |= plat_joy(0) & (uint8_t)~input_last[INPUT_JOY1];
+  input_held[INPUT_JOY2] |= plat_joy(1) & (uint8_t)~input_last[INPUT_JOY2];
+}
+
 void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or 4,3,4,3,4 NTSC ones (3.6) */
   uint8_t need = 3;
   if (ntsc) { need = (ntsc_step & 1) ? 3 : 4; if (++ntsc_step == 5) ntsc_step = 0; }
@@ -282,11 +290,7 @@ void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or
 #endif
   while ((uint8_t)(RTCLOK - last_tick) < need) {
     tones_due();
-    /* the sticks pressed meanwhile (core/input.c); not the keys: plat_keys_a
-     * reads them once a frame (its first call decides, fire counted in the
-     * vertical blank), a call here would make that the wait's start */
-    input_held[INPUT_JOY1] |= plat_joy(0) & (uint8_t)~input_last[INPUT_JOY1];
-    input_held[INPUT_JOY2] |= plat_joy(1) & (uint8_t)~input_last[INPUT_JOY2];
+    input_hold();
   }
   tones_due();
   last_tick = RTCLOK;

@@ -276,9 +276,11 @@ uint8_t plat_keys_a(void) {
 #endif
 #if defined(PC_NETTEST) && PC_NETTEST == 2
   {                                       /* joining: the room code from C:\CODE.TXT, in the code entry */
-    static uint8_t poll;                  /* (again for every code entry, which starts blank) */
-    if (title_mode && net_code[0] == '-' && !(++poll & 15)) {
-      FILE *f = fopen("C:\\CODE.TXT", "r");
+    static uint32_t polled;               /* (again for every code entry, which starts blank; about once a */
+    if (title_mode && net_code[0] == '-' && now() - polled >= 1000) {   /* second: the frame's wait reads the keys too) */
+      FILE *f;
+      polled = now();
+      f = fopen("C:\\CODE.TXT", "r");
       if (f) {                            /* (made before the start with a placeholder: DOSBox caches the folder's files) */
         char c[4];
         if (fread(c, 1, 4, f) == 4 && c[0] >= 'A' && c[0] <= 'Z' && c[1] >= 'A' && c[1] <= 'Z' && c[2] >= 'A' && c[2] <= 'Z'
@@ -393,10 +395,10 @@ void plat_frame_sync(void) {                    /* 60 ms */
     int32_t left = (int32_t)(next_frame - now());
     plat_frame_idle = left <= 0 ? 0 : left > 255 ? 255 : (uint8_t)left;
   }
-  {                                       /* the keys pressed meanwhile (core/input.c), once a tick; not the */
-    uint32_t t, held_at = 0;              /* sticks: reading one stops the interrupts for a while */
+  {                                       /* the keys pressed meanwhile (core/input.c), once a tick (a game's */
+    uint32_t t, held_at = 0;              /* and the lobby's); not the sticks: reading one stops the interrupts */
     while ((int32_t)((t = now()) - next_frame) < 0)
-      if (t != held_at && !title_mode) {
+      if (t != held_at) {
         held_at = t;
         input_held[INPUT_KBD_A] |= plat_keys_a() & (uint8_t)~input_last[INPUT_KBD_A];
         input_held[INPUT_KBD_B] |= plat_keys_b() & (uint8_t)~input_last[INPUT_KBD_B];

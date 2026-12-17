@@ -17,7 +17,9 @@ uint8_t input_now(uint8_t source) ASM_ARGS {
 }
 
 /* The keys pressed while the frame waited for its tick: plat_frame_sync
- * calls input_hold in its wait, present_frame clears them before it. Only
+ * calls input_hold in its wait, present_frame clears them before its flush.
+ * Slow work calls it too: the network device's JSON lines (netdev_soft.c),
+ * the Spectrum's and the CPC's title flush (the lobby, bomber.c). Only
  * new presses are held, keys that were up at the source's last read: a tap
  * that comes and goes between two reads is seen by the next read, and a
  * key held across reads and let go in the wait is gone at once (holding it
@@ -25,7 +27,7 @@ uint8_t input_now(uint8_t source) ASM_ARGS {
 uint8_t input_held[INPUT_NET + 1];          /* per source (none and the network's stay 0) */
 uint8_t input_last[INPUT_NET + 1];          /* per source: the keys down at its last read */
 
-#ifndef PLAT_ASM_HOLD                       /* cpu/z80/loops.c on the Z80 machines */
+#if !defined(PLAT_ASM_HOLD) && !defined(PLAT_OWN_HOLD)   /* cpu/z80/loops.c on the Z80 machines; the Atari's own */
 void input_hold(void) {
   static uint8_t s;                         /* (static: smaller code on the Z80) */
   for (s = INPUT_KBD_A; s <= INPUT_JOY2; s++) input_held[s] |= input_now(s) & (uint8_t)~input_last[s];

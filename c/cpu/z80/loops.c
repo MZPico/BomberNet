@@ -401,6 +401,16 @@ ih_loop:
     ld   (hl),a
     dec  c
     jr   nz,ih_loop
+#ifdef PLAT_HOLD_BREAK
+    call _plat_break        ; the Spectrum's BREAK, CAPS SHIFT + SPACE: its SPACE is no press,
+    ld   a,l                ; held or later in the same wait (CAPS SHIFT let go first): as if
+    or   a                  ; SPACE was down at key set A's last read
+    ret  z
+    ld   hl,_input_held+1
+    res  4,(hl)             ; KEY_SPACE
+    ld   hl,_input_last+1
+    set  4,(hl)
+#endif
     ret
   __endasm;
 }

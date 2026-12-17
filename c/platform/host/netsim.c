@@ -9,6 +9,9 @@
  *
  * Commands, one per line, read at every frame:
  *   keys <hex>       plat_keys_a's keys from now on (KEY_* bits); keysb: plat_keys_b's
+ *   tap <hex>        these keys of plat_keys_a's down and up again within the next frame's wait,
+ *                    which calls input_hold then, as a real machine's does: a press shorter than a
+ *                    frame, never down when the game reads its keys
  *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
  *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
  *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players
@@ -44,7 +47,7 @@ extern uint16_t net_relay_port;
 extern char lobby_lines[8][31];
 extern uint8_t lobby_hl;
 
-static uint8_t keys_a, keys_b, break_down;
+static uint8_t keys_a, keys_b, break_down, tap_keys;
 static char typing[16];
 static uint8_t type_pos, type_tick;
 static unsigned long ms_frame = 60;
@@ -89,6 +92,7 @@ static int command(char *l) {
   else if (!strcmp(a, "keys") && b) keys_a = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "keysb") && b) keys_b = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "brk") && b) break_down = (uint8_t)atoi(b);
+  else if (!strcmp(a, "tap") && b) tap_keys = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "type") && b) { strncpy(typing, b, sizeof(typing) - 1); type_pos = 0; type_tick = 0; }
   else if (!strcmp(a, "set") && b && c) {
     uint8_t v = (uint8_t)atoi(c);
@@ -98,7 +102,7 @@ static int command(char *l) {
     else if (!strcmp(b, "menu_players")) menu_players = v;
   } else if (!strcmp(a, "clearat") && b) clear_at = (unsigned)atoi(b);
   else if (!strcmp(a, "quit")) exit(0);
-  return !strcmp(a, "keys") || !strcmp(a, "keysb") || !strcmp(a, "brk");
+  return !strcmp(a, "keys") || !strcmp(a, "keysb") || !strcmp(a, "brk") || !strcmp(a, "tap");
 }
 
 static void read_commands(void) {
@@ -157,6 +161,13 @@ void plat_frame_sync(void) {                     /* the frame's pace, then the c
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
   if (!next.tv_sec) next = now;
+  input_hold();                                  /* the keys pressed meanwhile, as a real machine's wait */
+  if (tap_keys) {                                /* a tap in the wait: down, held (core/input.c), up */
+    uint8_t k = keys_a;
+    keys_a |= tap_keys;
+    input_hold();
+    keys_a = k; tap_keys = 0;
+  }
   next.tv_nsec += (long)ms_frame * 1000000L;
   while (next.tv_nsec >= 1000000000L) { next.tv_nsec -= 1000000000L; next.tv_sec++; }
   if (now.tv_sec < next.tv_sec || (now.tv_sec == next.tv_sec && now.tv_nsec < next.tv_nsec))

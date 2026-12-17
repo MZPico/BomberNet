@@ -532,6 +532,19 @@ NOINLINE static void lb_line(uint8_t row, const char *s) {      /* a row, centre
   strcpy(d + n, s);
 }
 
+/* a source's keys for the lobby: those down now and the presses its frame
+ * wait held (core/input.c), which a lobby loop slower than a tap would miss
+ * (right after a match: 60 ms and more on the Spectrum). A held press is down
+ * for this frame and up in the next: the relay sees it go down and up. The
+ * code entry takes only SPACE from the wait: a short Q (the Spectrum's UP, a
+ * letter) must not step the letter. */
+static uint8_t lb_latch;              /* the held presses that count: KEY_SPACE in the code entry, else all */
+static uint8_t lobby_source(uint8_t s) {
+  uint8_t k = input_now(s);
+  input_last[s] = k;                  /* the wait holds what goes down after this read */
+  return k | (input_held[s] & lb_latch);
+}
+
 /* a title frame with the lines in the box; returns the new key edges. The
  * keys, the typed key and BREAK are read together, before the frame's wait:
  * read on either side of it, a key pressed or let go in the wait would count
@@ -539,7 +552,7 @@ NOINLINE static void lb_line(uint8_t row, const char *s) {      /* a row, centre
 static uint8_t lobby_brk, lobby_chr;
 static uint8_t lobby_frame(void) {
   uint8_t k, edge, r;
-  k = plat_keys_a() | input_now(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
+  k = lobby_source(INPUT_KBD_A) | lobby_source(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
   lobby_brk = plat_break();
   lobby_chr = plat_key_char();
   edge = k & ~menu_prev_keys;         /* before title_menu records this frame's keys */
@@ -583,6 +596,8 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
   static char line[NAME_LEN * 2];
   const char *q, *alpha = len == 4 ? code_alphabet : name_alphabet;
   size = (uint8_t)strlen(alpha);
+  lb_latch = KEY_SPACE;
+  memset(input_held, 0, sizeof input_held);   /* the title's: its SPACE, held until let go, is no press here */
   for (;;) {
     for (i = n = 0; i < len; i++) {
       line[i * 2] = buf[i]; line[i * 2 + 1] = ' ';
@@ -683,7 +698,7 @@ static uint8_t lobby(void) {
   uint8_t len, from, k, r;
   uint16_t seed, start;
   lb_setup = lb_brk = 0;
-  lb_held = 0xff;
+  lb_held = lb_latch = 0xff;
   kbd_alt_fire = 0;                   /* the lobby listens to SPACE */
   for (;;) {
     while ((len = net_msg_recv(&from, lb_msg)) != 0) {
