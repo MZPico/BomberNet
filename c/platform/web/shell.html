@@ -109,8 +109,7 @@
     return 0;
   }
   function key(e, down) {
-    const jb = document.getElementById('joinbox');
-    if (jb && jb.contains(e.target)) return;       // (the join prompt's own keys: its buttons)
+    if (document.getElementById('joinbox')) return;   // (the join prompt is open: no key reaches the game)
     const id = keyId(e);
     if (!id || !Module._web_key) return;
     e.preventDefault();
@@ -136,7 +135,7 @@
       if (b(15) || ax(0) > 0.5) m |= 4;
       if (b(14) || ax(0) < -0.5) m |= 8;
       if (b(0) || b(1) || b(2) || b(3)) m |= 16;
-      Module._web_pad(n, m);
+      Module._web_pad(n, document.getElementById('joinbox') ? 0 : m);   // (nothing while the join prompt is open)
     }
   }
 
@@ -168,7 +167,7 @@
   // touch: each button holds its key while pressed (pointer events: fingers and the mouse alike)
   if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || params.has('touch')) document.body.classList.add('touch');
   function hold(b, id, id2) {                         // FIRE holds SPACE and RETURN: key set A fires with RETURN
-    const set = (v) => { if (!Module._web_key) return; Module._web_key(id, v); if (id2) Module._web_key(id2, v); };   // when two share the keyboard
+    const set = (v) => { if (!Module._web_key || (v && document.getElementById('joinbox'))) return; Module._web_key(id, v); if (id2) Module._web_key(id2, v); };   // when two share the keyboard
     const up = (e) => { e.preventDefault(); b.classList.remove('on'); set(0); };
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on');
@@ -229,15 +228,58 @@
   };
   if (params.has('join') && !/^[A-HJ-NP-Z]{4}$/.test(join)) dropJoin();
   if (/^[A-HJ-NP-Z]{4}$/.test(join)) {
+    // [question, Join, Cancel, too slow a start, interrupted, Try again]
     const TEXTS = {
-      en: ['Join room CODE?', 'Join', 'Cancel', 'Room CODE was not joined: the game took too long to start. Reload the page to try again, or choose JOIN and type the code.'],
-      cs: ['Připojit se k místnosti CODE?', 'Připojit', 'Zrušit', 'Do místnosti CODE se nepodařilo připojit: hra se spouštěla příliš dlouho. Obnovte stránku, nebo zvolte JOIN a zadejte kód.'],
-      de: ['Raum CODE beitreten?', 'Beitreten', 'Abbrechen', 'Raum CODE wurde nicht betreten: das Spiel brauchte zu lange zum Start. Seite neu laden, oder JOIN wählen und den Code eintippen.'],
-      ja: ['ルーム CODE に参加しますか?', '参加', 'キャンセル', 'ルーム CODE に参加できませんでした: ゲームの起動に時間がかかりすぎました。ページを再読み込みするか、JOIN を選んでコードを入力してください。'],
+      en: ['Join room CODE?', 'Join', 'Cancel', 'Room CODE was not joined: the game took too long to start.', 'Joining room CODE was interrupted (the page lost the focus).', 'Try again'],
+      cs: ['Připojit se k místnosti CODE?', 'Připojit', 'Zrušit', 'Do místnosti CODE se nepodařilo připojit: hra se spouštěla příliš dlouho.', 'Připojení do místnosti CODE bylo přerušeno (stránka ztratila fokus).', 'Zkusit znovu'],
+      de: ['Raum CODE beitreten?', 'Beitreten', 'Abbrechen', 'Raum CODE wurde nicht betreten: das Spiel brauchte zu lange zum Start.', 'Der Beitritt zu Raum CODE wurde unterbrochen (die Seite verlor den Fokus).', 'Erneut versuchen'],
+      ja: ['ルーム CODE に参加しますか?', '参加', 'キャンセル', 'ルーム CODE に参加できませんでした: ゲームの起動に時間がかかりすぎました。', 'ルーム CODE への参加が中断されました (ページのフォーカスが外れました)。', 'もう一度'],
     };
     const lang = params.get('lang');
-    const T = lang && Object.prototype.hasOwnProperty.call(TEXTS, lang) ? TEXTS[lang] : null;   // (own keys only: not ?lang=constructor)
-    const L = (T || ['Join room CODE?', 'Join', 'Cancel', 'Room CODE was not joined: the game took too long to start. Reload the page to try again, or choose JOIN and type the code.']).map((t) => t.replace('CODE', join));
+    const T = lang && Object.prototype.hasOwnProperty.call(TEXTS, lang) ? TEXTS[lang] : TEXTS.en;   // (own keys only: not ?lang=constructor)
+    const L = T.map((t) => t.replace('CODE', join));
+    const trusted = (e) => e.isTrusted && !(navigator.userActivation && !navigator.userActivation.isActive);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const press = async (id) => { Module._web_key(id, 1); await wait(120); Module._web_key(id, 0); await wait(120); };
+    const state = () => { try { return ' ' + UTF8ToString(Module._web_state()) + ' '; } catch (err) { return ''; } };
+    const onTitle = () => / title 1 /.test(state());
+    // a note of its own (the touch controls stay): what went wrong, and Try again (a person's click again)
+    const note = document.createElement('div');
+    note.id = 'joinnote';
+    note.setAttribute('role', 'status');
+    note.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:40;background:#1a2233;border:1px solid #555;border-radius:10px;padding:8px 14px;font:15px system-ui,sans-serif;color:#eee;max-width:92vw;text-align:center';
+    note.hidden = true;
+    document.body.appendChild(note);
+    const say = (text) => {
+      const again = Object.assign(document.createElement('button'), { type: 'button', textContent: L[5] });
+      again.style.cssText = 'margin-left:10px;font:600 15px system-ui;padding:4px 12px;border-radius:8px;border:0;background:#3ddc84;color:#062012';
+      again.addEventListener('click', (e) => { if (!trusted(e)) return; note.hidden = true; run(); });
+      note.replaceChildren(text, again);
+      note.hidden = false;
+    };
+    let busy = false, lost = false;              // a blur while the code is typed: its keys are let go, a letter lost
+    window.addEventListener('blur', () => { if (busy) lost = true; });
+    async function run() {
+      busy = true; lost = false;
+      canvas.focus();
+      for (let i = 0; i < 900 && !(Module._web_state && Module._web_poke && onTitle()); i++) await wait(100);
+      if (!onTitle()) { busy = false; say(L[3]); return; }
+      dropJoin();
+      await wait(400);
+      Module._web_poke(2, 2);                     // menu_net = NET_JOIN
+      await press(5);                             // SPACE: the code entry
+      await wait(300);
+      for (const ch of join) { if (lost) break; await press(ch.charCodeAt(0)); }
+      await wait(150);
+      if (lost || !state().includes(' code ' + join + ' ')) {   // the code as typed, checked before SPACE
+        await press(7);                           // BREAK: out of the code entry, back to the title
+        busy = false;
+        say(L[4]);
+        return;
+      }
+      await press(5);                             // SPACE: join
+      busy = false;
+    }
     const box = document.createElement('div');
     box.id = 'joinbox';
     box.setAttribute('role', 'dialog');
@@ -249,38 +291,24 @@
       + '<button id="joinyes" style="font:600 16px system-ui;padding:8px 22px;margin:0 6px;border-radius:8px;border:0;background:#3ddc84;color:#062012"></button>'
       + '<button id="joinno" style="font:16px system-ui;padding:8px 18px;margin:0 6px;border-radius:8px;border:1px solid #555;background:#222;color:#ddd"></button></div>';
     box.querySelector('#joinq').textContent = L[0];
-    box.querySelector('#joinyes').textContent = L[1];
-    box.querySelector('#joinno').textContent = L[2];
+    const yes = box.querySelector('#joinyes'), no = box.querySelector('#joinno');
+    yes.textContent = L[1];
+    no.textContent = L[2];
     document.body.appendChild(box);
-    box.querySelector('#joinyes').focus();
+    yes.focus();
     const close = () => { box.remove(); canvas.focus(); };
-    box.querySelector('#joinno').addEventListener('click', () => { close(); dropJoin(); });
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); dropJoin(); } });
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    const press = async (id) => { Module._web_key(id, 1); await wait(120); Module._web_key(id, 0); await wait(120); };
-    const onTitle = () => {
-      try { return / title 1 /.test(' ' + UTF8ToString(Module._web_state()) + ' '); } catch (err) { return false; }
-    };
-    box.querySelector('#joinyes').addEventListener('click', async (e) => {
+    no.addEventListener('click', () => { close(); dropJoin(); });
+    box.addEventListener('keydown', (e) => {     // the focus stays in the prompt; Escape is Cancel
+      if (e.key === 'Escape') { e.preventDefault(); close(); dropJoin(); }
+      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? no : yes).focus(); }
+    });
+    document.addEventListener('focusin', (e) => { if (document.getElementById('joinbox') && !box.contains(e.target)) yes.focus(); });
+    yes.addEventListener('click', (e) => {
       // a person's click only: a script's synthetic click is not trusted and brings no user activation
-      if (!e.isTrusted || (navigator.userActivation && !navigator.userActivation.isActive)) return;
+      if (!trusted(e)) return;
       close();
       if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) {} }
-      for (let i = 0; i < 900 && !(Module._web_state && Module._web_poke && onTitle()); i++) await wait(100);
-      if (!onTitle()) {
-        const note = document.getElementById('hint');
-        note.textContent = L[3];
-        note.style.opacity = 1;
-        document.body.classList.remove('touch');      // (the hint is hidden under the touch controls)
-        return;
-      }
-      dropJoin();
-      await wait(400);
-      Module._web_poke(2, 2);                     // menu_net = NET_JOIN
-      await press(5);                             // SPACE: the code entry
-      await wait(300);
-      for (const ch of join) await press(ch.charCodeAt(0));
-      await press(5);                             // SPACE: join
+      run();
     });
   }
 })();

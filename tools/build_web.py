@@ -48,7 +48,11 @@ r = subprocess.run([EMCC, *link, *objs, '-o', *target], capture_output=True, tex
 if r.returncode: sys.exit(r.stdout[-3000:] + r.stderr[-3000:])
 if not test:                                   # the page says its BUILD_ID (mzpico.com checks its list's Join against it)
     import re
-    build = re.search(r'#define BUILD_ID\s+(0x[0-9A-Fa-f]+)', open(f'{c}/core/game.h').read()).group(1)
+    # the effective BUILD_ID: game.h preprocessed with the same flags (CFLAGS_WEB may set another)
+    r = subprocess.run([EMCC, *flags, *inc, '-E', '-dM', '-x', 'c', f'{c}/core/game.h'], capture_output=True, text=True)
+    m = re.search(r'^#define BUILD_ID\s+(\S+)', r.stdout, re.M)
+    if r.returncode or not m: sys.exit('the BUILD_ID: game.h does not preprocess (' + r.stderr[-500:] + ')')
+    build = f'0x{int(m.group(1).strip("()"), 0):04x}' 
     page = os.path.join(out, 'bombernet.html')
     html = open(page).read()
     if '%BOMBERNET_BUILD%' not in html: sys.exit('bombernet.html: no %BOMBERNET_BUILD% to fill in')

@@ -810,7 +810,8 @@ async def t_list():
         check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.rows[6].strip()), "7 rooms: page 1 of 2")
         codes = [h.code for h in hosts]
         P = sum(1 for i in range(1, 7) if v.rows[i][:4] in PERMANENT)   # the permanent rooms come first
-        check([v.rows[i][:4] for i in range(1, 1 + P)] == list(PERMANENT[:P]), f"the permanent rooms first ({P})")
+        first = [v.rows[i][:4] for i in range(1, 1 + P)]   # (those this viewer may see, in their order)
+        check(first == [c for c in PERMANENT if c in first], f"the permanent rooms first ({first})")
         shown = [v.rows[i][:4] for i in range(1 + P, 7)]
         check(shown == codes[:6 - P] and v.hl[1], "rooms in order, the first highlighted")
         check(v.rows[1 + P].split() == [codes[0], "CO", "1P", "WAIT", "ZX48"], f"a room's row: {v.rows[1 + P]!r}")
@@ -866,12 +867,15 @@ async def t_list():
         await v2.close()
         v3 = await Client("V3").open()
         await v3.join("LIST", build=build + 1)
-        check(await v3.wait(lambda: v3.rows[1 + P].startswith(other.code) and "PAGE 1 OF 1" in v3.rows[0]), "LIST accepts any build and filters by it")
+        # (each viewer's own offset: the permanent rooms show only to RELAY_PERMANENT_BUILD's viewers)
+        p3 = lambda: sum(1 for i in range(1, 7) if v3.rows[i][:4] in PERMANENT)
+        check(await v3.wait(lambda: v3.rows[1 + p3()].startswith(other.code) and "PAGE 1 OF 1" in v3.rows[0]), "LIST accepts any build and filters by it")
         await v3.close()
         v4 = await Client("V4").open()
         await v4.join("LIST", build=0x0FFF)
-        check(await v4.wait(lambda: ("NO OPEN ROOMS - HOST ONE" in v4.rows[1]) if not P else
-                            (v4.rows[P][:4] == PERMANENT[P - 1] and not v4.rows[1 + P].strip())),
+        p4 = lambda: sum(1 for i in range(1, 7) if v4.rows[i][:4] in PERMANENT)
+        check(await v4.wait(lambda: ("NO OPEN ROOMS - HOST ONE" in v4.rows[1]) if not p4() else
+                            not v4.rows[1 + p4()].strip()),
               "no rooms of its build: only the permanent ones (else NO OPEN ROOMS - HOST ONE)")
         check(await v4.wait(lambda: len(v4.kinds(0)) == 4, 3), "a viewer gets its 4 NOPs too")
         await v4.close()
@@ -1112,7 +1116,8 @@ async def t_remove():
     await a.press(SPACE); await a.press(SPACE | UP)
     check(await a.wait(lambda: a.rows[3].endswith("REMOVE")), "UP: back to machine 3")
     await a.press(0)
-    await asyncio.sleep(0.5)
+    await a.wait(lambda: not any(r.endswith("REMOVE") for r in a.rows[1:4]) and "SPACE START" in a.rows[7], 3)
+    await asyncio.sleep(0.3)                     # (a start would send FLAGS by now)
     check(not a.kinds(4) and not any(r.endswith("REMOVE") for r in a.rows[1:4]) and a.rows[6] == listed
           and "SPACE START" in a.rows[7], "SPACE let go after the marker moved: no start, nobody removed, LISTED as it was")
     check(len(b.ops("members")) and b.ops("members")[-1]["count"] == 3, "everyone still in")
@@ -1285,7 +1290,7 @@ async def t_permanent():
         rest = PERMANENT_HOST_S - PENALTY_S
         await asyncio.sleep(max(0, t_join + rest - 2 - time.monotonic()))
         check(a.hl[1] and not e.hl[1], "a host that removed one spoiler keeps the role for the rest of its time")
-        check(await e.wait(lambda: e.hl[1] and "SPACE START" in e.rows[7], 5) and not a.hl[1],
+        check(await e.wait(lambda: e.hl[1] and "SPACE START" in e.rows[7], 5) and await a.wait(lambda: not a.hl[1], 2),
               "and loses it when its time less the penalty has run with 2 machines")
         # E removes everyone who joins, at once: each removal costs it PENALTY_S; once that has used its
         # time, the next joiner is host as soon as it is in (the pass comes with the join)
@@ -1304,7 +1309,7 @@ async def t_permanent():
             await e.wait(lambda: e.rows[2].endswith("REMOVE"), 3)
             await e.press(SPACE | DOWN | LEFT); await e.press(0)
             await e.wait(lambda: e.ops("members")[-1]["count"] == 1, 3)
-        check(js[-1].hl[1] and not e.hl[1] and len(js) <= math.ceil(PERMANENT_HOST_S / PENALTY_S) + 1,
+        check(js[-1].hl[1] and await e.wait(lambda: not e.hl[1], 2) and len(js) <= math.ceil(PERMANENT_HOST_S / PENALTY_S) + 1,
               f"a host removing every joiner at once loses the role to a joiner ({len(js)} joins)")
         a = e                                        # (E stays, a member now)
         b = js[-1]
@@ -1345,6 +1350,14 @@ async def t_permanent():
         check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7], 4) and not a.hl[1]
               and cycles <= math.ceil(PERMANENT_HOST_S / PENALTY_S) + 1,
               f"a host that starts and forfeits again and again loses the role ({cycles} matches)")
+        # B's time runs out in a countdown that ends by itself (A, its only other player, sits out: NOT ENOUGH
+        # PLAYERS): the pass comes with that end, before the old host can start again
+        await asyncio.sleep(PERMANENT_HOST_S - 2.5)
+        await b.tap(SPACE)
+        if await a.wait(lambda: "PRESS BREAK TO SIT OUT" in a.rows[6], 4):
+            await a.tap(BREAK)
+        check(await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7], 2 + COUNTDOWN_S + 4) and not b.hl[1]
+              and not b.ops("start")[cycles:], "time out in a countdown that cancels itself: the pass comes with it")
         cd = [await Client(n).open(ip=test_ip()) for n in "CD"]   # (A's address is blocked a while: E removed it)
         for x in cd:
             await x.join("PLAY")

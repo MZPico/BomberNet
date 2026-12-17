@@ -1322,8 +1322,9 @@ class LastingRoom:
         self.step(now)
         if self.state == CLOSED:
             return
-        if self.permanent:
-            self.host_count(now)
+        if self.permanent:                       # (the state may have moved: a countdown cancelled by itself,
+            self.host_count(now)                 # NOT ENOUGH PLAYERS, passes now, before the lobby is drawn)
+            self.pass_host(now)
         for m in self.members:
             if m.hello and not m.in_match:
                 m.want = self.module.rows(self, m, now)
