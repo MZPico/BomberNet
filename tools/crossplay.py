@@ -108,6 +108,13 @@ class Spectrum:
         self.z.load(self.build + '/bomber')
         self.z.set_breakpoint(self.S['_flush_screen'])
         self.flushes = []                                # (frame_no, state_hash) at each flush
+        # the match's end: after run_game's call of run_match, where its net_abort is the reason (run_game
+        # clears it then: at turbo within one TV frame's run, unseen by the checks between frames)
+        t = sym_from_map(self.build + '/bomber.map', '_run_match'); b = open(self.build + '/bomber', 'rb').read()
+        i = b.find(bytes([0xcd, t & 0xff, t >> 8]))
+        self.match_ret = 24000 + i + 3 if i >= 0 else None
+        if self.match_ret: self.z.set_breakpoint(self.match_ret)
+        self.end_reason = None                           # (net_abort, frame_no) at the match's end
 
     # the game's variables are in page 0 (a 128K may stand in bank 6 at a frame's end)
     def r8(self, n): return self.z.read(self.S[n], 1, page=0)[0]
@@ -115,10 +122,14 @@ class Spectrum:
     def rd(self, n, k=1): return self.z.read(self.S[n], k, page=0)
     def wr(self, n, bs): self.z.poke(self.S[n], bytes(bs), page=0)
     def tv_frame(self):
-        start = self.z.frame_count
-        while self.z.frame_count == start:
-            if self.z.step() == self.S['_flush_screen'] and self.r8('_title_mode') == 0:
+        end = (int(self.z.now()) // self.z.FL + 1) * self.z.FL   # the TV frame's end in real time (at turbo a TV
+        while self.z.now() < end:                                # frame is several of the package's frames)
+            pc = self.z.step()
+            if pc == self.S['_flush_screen'] and self.r8('_title_mode') == 0:
                 self.flushes.append((self.r16('_frame_no'), self.r16('_state_hash')))
+            elif pc is not None and pc == self.match_ret and self.r8('_net_active') and self.end_reason is None:
+                self.end_reason = (self.r8('_net_abort'), self.r16('_frame_no'))
+                print(f'{self.kind}: the match ended at its frame {self.end_reason[1]}, net_abort {self.end_reason[0]}', flush=True)
     def press(self, k): self.z.press(*self.keys.get(k, (k,)))
     def release(self, k): self.z.release(*self.keys.get(k, (k,)))
     def close(self): pass
@@ -768,7 +779,7 @@ for k in range(MATCHES):
             leave_room(m)
             join_room(m, len(joins), code, from_list=(LIST == JOINS[-1] and m.kind in READABLE))
             run(60, *everyone)
-aborts = tuple(m.r8('_net_abort') for m in everyone)
+aborts = tuple((getattr(m, 'end_reason', None) or (m.r8('_net_abort'),))[0] for m in everyone)
 print(f'done: frames ' + ' '.join(f'{nm(m)} {m.r16("_frame_no")}' for m in everyone) + f', abort flags {aborts}; {time.monotonic() - t0:.0f} s')
 for m in everyone:
     if m.kind == 'C64': m.report(m.r16('_frame_no'))
