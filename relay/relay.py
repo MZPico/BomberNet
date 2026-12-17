@@ -20,7 +20,8 @@ reserved for the relay.
 
 Settings (environment variables, for the tests mostly): RELAY_GONE_S,
 RELAY_END_S, RELAY_STALL_S, RELAY_SILENT_S, RELAY_IDLE_S, RELAY_COUNTDOWN_S,
-RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_REMOVED_S, RELAY_PERMANENT and RELAY_TICK_S (see
+RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_REMOVED_S, RELAY_PERMANENT, RELAY_PERMANENT_BUILD, RELAY_PERMANENT_HOST_S
+and RELAY_TICK_S (see
 SETTINGS below and the protocol document). Behind a proxy, give uvicorn
 --forwarded-allow-ips with the proxy's address (127.0.0.1 is its default):
 the failed-join limit counts the client's address from X-Forwarded-For then.
@@ -51,7 +52,10 @@ COUNTDOWN_S = _setting("RELAY_COUNTDOWN_S", 4)  # the start countdown
 LIST_S = _setting("RELAY_LIST_S", 10)           # the list room's refresh
 JOIN_FAILS = int(_setting("RELAY_JOIN_FAILS", 30))        # failed joins per address (IPv6: per /64) ...
 JOIN_WINDOW_S = _setting("RELAY_JOIN_WINDOW_S", 600)      # ... in this window
-REMOVED_S = _setting("RELAY_REMOVED_S", 60)     # a machine the host removed may not join that room again for this long
+REMOVED_S = _setting("RELAY_REMOVED_S", 60) 
+PERMANENT_HOST_S = _setting("RELAY_PERMANENT_HOST_S", 120)   # a permanent room's host that starts nothing this long passes it on
+PERMANENT_BUILD = int(os.environ.get("RELAY_PERMANENT_BUILD") or "0x0800", 0)   # the only build a permanent room takes:
+                                                # BomberNet's current BUILD_ID (bump it at each release, see docs)    # a machine the host removed may not join that room again for this long
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
 SEND_TIMEOUT_S = 10.0                           # a send that takes longer: the peer does not read, it is cut off
 WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this long before the close
@@ -63,7 +67,8 @@ DEFAULT_RTT_S = 0.180                           # a member without a round-trip 
 OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 REMOVED_SHOW_S = 2.0                            # a removed machine reads why for this long, then it is dropped
-SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
+SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "RELAY_PERMANENT_BUILD": PERMANENT_BUILD,
+            "RELAY_PERMANENT_HOST_S": PERMANENT_HOST_S, "RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
             "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
             "RELAY_JOIN_FAILS": JOIN_FAILS, "RELAY_JOIN_WINDOW_S": JOIN_WINDOW_S, "RELAY_REMOVED_S": REMOVED_S,
             "RELAY_TICK_S": TICK_S}
@@ -716,6 +721,7 @@ class LastingRoom:
         self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
         self.permanent = permanent(game, code)       # always listed; its first member's HELLO sets the mode
         self.fresh = self.permanent
+        self.host_from = now                         # a permanent room: since when its host has had the role
 
     # -- who is here --
     @property
@@ -771,6 +777,8 @@ class LastingRoom:
             return
         if self.state == COUNTDOWN and was_host:
             self.cancel(now, "HOST LEFT")
+        if was_host:
+            self.host_from = now
         self.post_members()
         self.idle_from, self.warned = now, False
         self.refresh(now)
@@ -1195,6 +1203,7 @@ class LastingRoom:
         for m in self.members:
             m.sitting_out = False
         self.roster = []
+        self.host_from = now                     # (a permanent room's host: its 2 minutes from the match's end)
         self.state, self.note = LOBBY, note
         self.idle_from, self.warned = now, False
         self.post_members()
@@ -1247,7 +1256,29 @@ class LastingRoom:
                 self.close(now)
                 return
             self.warned = now - self.idle_from >= IDLE_S - WARN_S
+            self.pass_host(now)
         self.refresh(now)
+
+    def pass_host(self, now: float):
+        """A permanent room's host that has not started a match for PERMANENT_HOST_S while 2 or more machines
+        are in the lobby passes the role on to the next in join order, and stays as a member (it goes last).
+        Not in the middle of the removal chord. The time runs from the room's making, the last host change,
+        the last match's end, and from the room having had one machine only."""
+        if not self.permanent:
+            return
+        host = self.host
+        if len(self.members) < 2 or host is None:
+            self.host_from = now
+            return
+        if host.space or now - self.host_from < PERMANENT_HOST_S:
+            return
+        self.members.remove(host)
+        self.members.append(host)
+        host.order, self.next_order = self.next_order, self.next_order + 1
+        host.mark = None
+        self.host_from = now
+        self.note = "MACHINE 1 IS HOST NOW"      # (the new host's row is 1)
+        trace(f"room {self.code}: no start for {PERMANENT_HOST_S:.0f} s, slot {self.host.slot} is host now")
 
     def refresh(self, now: float):
         """the state's next moves, then each member's rows, then what the windows allow"""
@@ -1329,7 +1360,7 @@ class ListRoom:
         """what the list shows: listed lasting rooms of the game and build, not full"""
         keep = v.snap[v.sel][0] if v.snap and v.sel < len(v.snap) else None
         perm = []                                # the permanent rooms first: empty (any build may make it), or its own build's
-        for c in permanent_codes(self.game):
+        for c in permanent_codes(self.game) if v.build == PERMANENT_BUILD else []:   # (the current version's only)
             r = rooms.get((self.game, c))
             if r is None or r.kind != "lasting" or r.state == CLOSED:
                 perm.append((c, clean(f"{c}  EMPTY - JOIN TO HOST").rstrip()))
@@ -1525,6 +1556,9 @@ async def session(ws: Conn):
                     await err(ws, E_ROOM, "too many unknown codes")  # code, real or not (not counted)
                     continue
                 r = find_room(game, code)
+                if permanent(game, code) and build != PERMANENT_BUILD:   # the current version only, empty or not
+                    await err(ws, E_BUILD, "build mismatch")
+                    continue
                 if not r and permanent(game, code):               # an empty permanent room: the joiner makes it
                     r = LastingRoom(game, build, code, 4, now)
                     rooms[(game, code)] = r

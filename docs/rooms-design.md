@@ -769,6 +769,12 @@ for BomberNet's game id only, never made by a player:
 
 - **Reserved.** No random code is ever one of them, and a host's chosen
   code naming one gets TAKEN (it counts as a claim, as any).
+- **The current version only.** A permanent room takes only the build
+  `RELAY_PERMANENT_BUILD` (default the current `BUILD_ID`, 0x0800; bumped
+  at each release, see docs/development.md): a join from any other build
+  gets BUILD MISMATCH, empty room or not, so no old machine can make it and
+  keep it from the current one. The lists show the permanent rooms only to
+  that build's viewers.
 - **Made by the first join.** A join to an empty one makes it a lasting
   room with that code and the joiner's build, the joiner its host, exactly
   as if it had created the room: its HELLO's mode is the room's mode. The
@@ -778,6 +784,16 @@ for BomberNet's game id only, never made by a player:
 - **Otherwise a lasting room.** The host passes on, removes machines, names
   show, matches run as anywhere. Only LISTED is fixed: the host's UP and
   DOWN do nothing there, and row 6 reads `OPEN TO ALL - ALWAYS LISTED`.
+- **No squatting on the host role.** While 2 or more machines are in the
+  lobby, a host that starts no match for `RELAY_PERMANENT_HOST_S` (120 s)
+  passes the role on to the next machine in join order, as if it had left;
+  it stays in the room as a member (last in join order now), and everybody's
+  row 5 says `ANNA IS HOST NOW` (the new host's name, else `MACHINE 1 IS
+  HOST NOW`: its row is 1). The time runs from the room's making, each host
+  change, each match's end, and from the room having had one machine only;
+  a host alone keeps the role, and one in the middle of the removal chord,
+  or of a countdown, is not passed over. Ordinary rooms are the host's for as
+  long as it stays.
 - **Emptied, it is gone** as any room (the last member leaving, the idle
   close): the next join makes it afresh, with the default settings (mode
   from that joiner, LISTED yes, no scores, no removal blocks).
@@ -984,6 +1000,8 @@ them for the tests. The defaults:
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 | `RELAY_REMOVED_S` | 60 | a machine the host removed may not join that room again for this long |
 | `RELAY_PERMANENT` | `PLAY,CZSK` | the permanent rooms' codes (BomberNet's only; empty: none) |
+| `RELAY_PERMANENT_BUILD` | 0x0800 | the only build the permanent rooms take (bumped with each `BUILD_ID`) |
+| `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long, with 2 machines in, passes the role on |
 
 `relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
 checked. Behind a proxy, uvicorn's `--forwarded-allow-ips` (default
@@ -1587,7 +1605,10 @@ The owner's answers to the earlier open questions:
     codes, in the relays' settings (`RELAY_PERMANENT`), always listed and
     shown even when empty. The first join to an empty one makes it, its
     joiner the host; when it empties it is gone again until the next join.
-    The host cannot hide it. See "Permanent rooms".
+    The host cannot hide it. Against squatting: only the current build
+    (`RELAY_PERMANENT_BUILD`) may join them, and a host that starts no match
+    for 2 minutes with another machine in passes the role on
+    (`RELAY_PERMANENT_HOST_S`). See "Permanent rooms".
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The

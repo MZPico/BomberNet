@@ -67,8 +67,10 @@ Spectrum). BREAK, ESC or RUN/STOP leaves a match.
    everybody is back in the lobby for the next one.
 
 Looking for someone to play with? Choose **JOIN** and type **PLAY**: that
-room is always open, and whoever comes first hosts it. (**CZSK** is the same
-for Czech and Slovak players.) mzpico.com's BomberNet page shows who is in it.
+room is always open, and whoever comes first hosts it; a host that starts
+nothing for two minutes hands over to the next player. (**CZSK** is the same
+for Czech and Slovak players.) Bring the latest version: older ones cannot
+join these two rooms. mzpico.com's BomberNet page shows who is in it.
 
 Any machines can play together, each with one or more players at it. If a
 machine drops out during a match, its players leave the game and the

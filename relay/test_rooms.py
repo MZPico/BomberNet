@@ -29,10 +29,12 @@ GAME, BUILD = 0x424E, 0x0101
 # (the 2 s co-op skew stays under RELAY_GONE_S)
 SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
             "RELAY_IDLE_S": "8", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
-            "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1"}
+            "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1",
+            "RELAY_PERMANENT_BUILD": str(BUILD), "RELAY_PERMANENT_HOST_S": "8"}
 GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S, REMOVED_S = (float(SETTINGS[k]) for k in (
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S",
     "RELAY_REMOVED_S"))
+PERMANENT_HOST_S = float(SETTINGS["RELAY_PERMANENT_HOST_S"])
 URL = sys.argv[1] if len(sys.argv) > 1 else None
 TCP = None                      # (host, port) of the relay's JSON-lines port, when we started it
 
@@ -1200,9 +1202,17 @@ async def t_permanent():
         v = await Client("V").open()
         await v.join("LIST")
         awake.append(v)
-        check(await v.wait(lambda: v.rows[1].split()[:1] == ["PLAY"] and "PLAY  EMPTY - JOIN TO HOST" in v.rows[1]
-                           and "CZSK  EMPTY - JOIN TO HOST" in v.rows[2]),
-              f"empty, listed first: {v.rows[1:3]}")
+        # (one line a room, or two: PLAY  EMPTY / JOIN TO HOST)
+        check(await v.wait(lambda: v.rows[1].startswith("PLAY  EMPTY") and any(r.startswith("CZSK  EMPTY") for r in v.rows[2:4])),
+              f"empty, listed first: {v.rows[1:4]}")
+        w = await Client("W").open()
+        r = await w.join("PLAY", build=BUILD + 7)
+        check(r and r["op"] == "error" and r["code"] == 6, f"another build cannot make it: BUILD MISMATCH ({r})")
+        await w.close()
+        w2 = await Client("W2").open()
+        await w2.join("LIST", build=BUILD + 7)
+        check(await w2.wait(lambda: w2.rows[1].strip()) and "PLAY" not in str(w2.rows), "nor does its list show it")
+        await w2.close()
         a = await Client("A").open(query="&pf=c64")
         r = await a.join("PLAY")
         awake.append(a)
@@ -1217,32 +1227,46 @@ async def t_permanent():
         check("ALWAYS LISTED" in a.rows[6], "UP and DOWN do not hide it")
         check(await v.wait(lambda: v.rows[1].split()[:4] == ["PLAY", "DM", "1P", "WAIT"], 3),
               f"the list shows it with its player: {v.rows[1]!r}")
+        await asyncio.sleep(PERMANENT_HOST_S + 1.5)
+        check(a.hl[1] and "LEFT RIGHT MODE" in a.rows[7], "a host alone keeps the role past the time")
+        w = await Client("W").open()
         b = await Client("B").open()
         r = await b.join("PLAY")
         awake.append(b)
         check(r and r["op"] == "room" and r["slot"] == 1, "a second join: slot 1")
+        r = await w.join("PLAY", build=BUILD + 7)
+        check(r and r["op"] == "error" and r["code"] == 6, "another build cannot join it in use either")
+        await w.close()
         check(await a.wait(lambda: "SPACE START" in a.rows[7] and a.rows[2].startswith("2 ")), "the host can start")
-        cd = [await Client(n).open() for n in "CD"]
-        for x in cd:
-            await x.join("PLAY")
-        # (the production relay writes a room's registry row 6 times at once, then once in 15 s)
-        check(await v.wait(lambda: v.rows[1].split()[:4] == ["PLAY", "DM", "4P", "FULL"], 35),
-              f"full, it is still listed, as FULL: {v.rows[1]!r}")
-        await close_all(cd)
-        await a.wait(lambda: a.ops("members")[-1]["count"] == 2)
         await a.tap(LEFT)
         check(await a.wait(lambda: "CO-OP" in a.rows[0]), "and change the mode")
         s = await start_match([a, b])
         check(s[0] and s[1] and s[0]["mask"] == 0b11, "a match in it")
         await play([a, b], range(3))
         await finish([a, b], end_msg(mode=0))
-        awake.remove(a)
-        await a.close()
-        check(await b.wait(lambda: "SPACE" not in b.rows[7] and "LEFT RIGHT MODE" in b.rows[7] and b.hl[1]),
-              "the host leaves: the next one is host")
-        awake.remove(b)
-        await b.close()
-        check(await v.wait(lambda: "PLAY  EMPTY - JOIN TO HOST" in v.rows[1], 5), "everybody gone: empty and still listed")
+        check(await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7]), "a host who started in time keeps the role")
+        await asyncio.sleep(PERMANENT_HOST_S - 2)
+        check(a.hl[1] and "SPACE START" in a.rows[7], "the time runs from the match's end")
+        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7] and "MACHINE 1 IS HOST NOW" in b.rows[5], 6)
+              and await a.wait(lambda: "MACHINE 1 STARTS" in a.rows[7] and "MACHINE 1 IS HOST NOW" in a.rows[5]
+                               and a.rows[2].startswith("2 ") and a.hl[2]),
+              f"no start for the time with 2 machines: the next is host, the old host a member, and all are told "
+              f"({b.rows[5]!r}, {a.rows[1:3]})")
+        check(a.ops("members")[-1]["count"] == 2 and not a.closed(), "the old host stays")
+        cd = [await Client(n).open() for n in "CD"]
+        for x in cd:
+            await x.join("PLAY")
+        # (the production relay writes a room's registry row 6 times at once, then once in 15 s)
+        check(await v.wait(lambda: v.rows[1].split()[2:4] == ["4P", "FULL"], 35), f"full, it is still listed, as FULL: {v.rows[1]!r}")
+        await close_all(cd)
+        await a.wait(lambda: a.ops("members")[-1]["count"] == 2)
+        host, other = (b, a) if b.hl[1] else (a, b)
+        awake.remove(host)
+        await host.close()
+        check(await other.wait(lambda: "LEFT RIGHT MODE" in other.rows[7] and other.hl[1]), "the host leaves: the next one is host")
+        awake.remove(other)
+        await other.close()
+        check(await v.wait(lambda: v.rows[1].startswith("PLAY  EMPTY"), 5), "everybody gone: empty and still listed")
         c = await Client("C").open()
         r = await c.join("PLAY", local=2)
         check(r and r["op"] == "room" and r["slot"] == 0, "joined again: made afresh")
@@ -1250,10 +1274,12 @@ async def t_permanent():
               f"with its new host's mode, no old scores: {c.rows[:2]}")
         await c.close()
         # a deploy drops the sockets without their close handlers: the room's stored record stays. The next
-        # join must find PLAY empty (a new room of its own build), not that record (production relay only)
+        # join must find PLAY empty, not that record (production relay only)
         o = await Client("O").open()
-        await o.join("PLAY", build=BUILD + 7)
+        await o.join("PLAY")
         await o.wait(lambda: o.rows[0].startswith("ROOM PLAY"))
+        await o.tap(LEFT)                            # (a record that differs from a fresh room: the mode)
+        await o.wait(lambda: "CO-OP" in o.rows[0])
         await o.send({"op": "test-orphan"})
         if await o.wait(lambda: o.ops("test-orphaned"), 3):
             await o.close()
@@ -1261,8 +1287,8 @@ async def t_permanent():
             n = await Client("N").open()
             r = await n.join("PLAY")
             check(r and r["op"] == "room" and r["slot"] == 0, f"after a deploy-like loss PLAY is made afresh ({r})")
-            check(await n.wait(lambda: n.rows[0].startswith("ROOM PLAY") and n.hl[1] and n.rows[1].endswith(" 0")),
-                  "its joiner the host, nothing of the old room")
+            check(await n.wait(lambda: n.rows[0].startswith("ROOM PLAY") and "DEATHMATCH" in n.rows[0] and n.hl[1]
+                               and n.rows[1].endswith(" 0")), "its joiner the host, nothing of the old room")
             await n.close()
         else:
             print("     (no orphan hook: the deploy case skipped)")

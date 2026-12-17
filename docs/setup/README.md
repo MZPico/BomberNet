@@ -47,7 +47,10 @@ lobby keeps the score.
    **PLAY and CZSK are always open.** Join PLAY to meet anybody (CZSK for
    Czech and Slovak players): type the code, or pick it at the top of the
    list. If nobody is in it, you are its host; the others join you there.
-   Its host cannot hide it from the list.
+   Its host cannot hide it from the list, and a host that starts no match
+   for two minutes while somebody else is there passes the host's role to
+   the next machine (the lobby says who is host now). Only the latest
+   version of BomberNet can join PLAY and CZSK.
 3. **The lobby** lists the machines in the room (up to four), each with its
    score: matches won in a deathmatch, the best score in co-op. The first
    machine in the room is the host (when it leaves, the next one is): it

@@ -516,6 +516,26 @@ def permanent(port):
     wait(lambda: d.has('LEFT RIGHT MODE') and d.has('CO-OP') and d.hl[1], 10, 'D makes PLAY afresh, as its host, co-op again')
 
 
+def permhost(port):
+    """PLAY's host that starts nothing for RELAY_PERMANENT_HOST_S (here 6 s) with 2 machines passes the role on:
+    the next machine starts, the old host plays as a member"""
+    r = Relay(port + 50, RELAY_COUNTDOWN_S=2, RELAY_PERMANENT_HOST_S=6)
+    try:
+        a, b = Machine('A', port + 50), Machine('B', port + 50)
+        join(a, 'PLAY', expect='ROOM PLAY')
+        wait(lambda: a.has('ALWAYS LISTED'), 10, 'A hosts PLAY')
+        join(b, 'PLAY')
+        wait(lambda: b.has('SPACE START') and b.has('IS HOST NOW') and b.hl[1], 12, 'B is the host after 6 s')
+        wait(lambda: a.has('MACHINE 1 STARTS') and a.has('IS HOST NOW') and a.hl[2], 5, 'A is a member, told')
+        start(b, (a, b))
+        assert b.get('slot') == '0' and a.get('slot') == '1', (a.st, b.st)
+        end_match((b, a), result='GAME OVER'); compare((a, b), 'B hosting A')
+    finally:
+        for m in LIVE: m.close()
+        LIVE.clear()
+        r.close()
+
+
 def hostleave(port):
     """the host leaves: the next in join order is host and starts"""
     a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
@@ -811,7 +831,7 @@ SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
-             'decided_break': decided_break, 'permanent': permanent}
+             'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost}
 
 
 if __name__ == '__main__':
