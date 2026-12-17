@@ -110,6 +110,9 @@ class Mach:
         self.gone = {}                                      # seed -> [(the players gone as bits, frame, emulated time)]
         self.cleared = set()                                # the matches whose stage CLEAR_AT cleared
         self.SYNC = self.S('_plat_frame_sync')
+        t = self.S('_run_match') if re.search(r'^_run_match\s', text, re.M) else -1; binary = open(os.path.join(build, 'bomber'), 'rb').read()   # after run_game's call of run_match:
+        i = binary.find(bytes([0xcd, t & 0xff, t >> 8]))   # the match's end, its net_abort the reason
+        self.MATCH_RET = 24000 + i + 3 if t >= 0 and i >= 0 and binary.find(bytes([0xcd, t & 0xff, t >> 8]), i + 1) < 0 else None
         self.ra = re.search(r'^_shown\s', text, re.M) is not None   # a run-ahead build: its lead
         self.syncs = []                                     # in the match: (late, lead, the delay, the time)
     def S(self, n):
@@ -170,10 +173,10 @@ def on_flush(m):
         sd = m.r16('_match_seed')
         if f >= HP: m.seen[(sd, (f // HP) * HP)] = m.r16('_state_hash').to_bytes(2, 'little').hex()
         m.last[sd] = max(m.last.get(sd, 0), f)
-        if CLEAR_AT and f == CLEAR_AT and sd not in m.cleared: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now(); m.d_clear = m.r8('_net_delay')
+        if CLEAR_AT and f == CLEAR_AT and sd not in m.cleared and not m.ra: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now(); m.d_clear = m.r8('_net_delay')
         if CLEAR_AT and sd in m.cleared and not hasattr(m, 't_next') and m.r8('_stage') > 1:
             m.t_next = m.z.now()                            # the next stage's first frame: the bonus count done
-            print(f'{m.name}: the stage clear (its delay then {m.d_clear}) and its bonus count took {(m.t_next - m.t_clear) / 3500000:.1f} s (emulated)', flush=True)
+            print(f'{m.name}: the stage clear (its delay then {m.d_clear}) and its bonus count took {(m.t_next - m.t_clear) / (m.z.FL * 50):.1f} s (emulated)', flush=True)
         pl = m.rd('_players', 64)                           # gone: input INPUT_NONE (0) in a network match
         g = sum(1 << i for i in range(4) if pl[i * 16] and pl[i * 16 + 1] == 0)
         gl = m.gone.setdefault(sd, [])
@@ -613,7 +616,11 @@ class KeyLag:
 
 # ---- one match: N steps of play (or BREAK_AT / CUT_AT) ----
 if E('RUNAHEAD') == '0' and a.ra: a.wr('_net_runahead_cap', [0])   # (tcp_present set it at the start)
-for m in MS: m.z.set_breakpoint(m.SYNC)
+for m in MS:
+    m.z.set_breakpoint(m.SYNC)
+    if m.MATCH_RET: m.z.set_breakpoint(m.MATCH_RET)
+for m in MS:                      # CLEAR_AT on a run-ahead machine: its live state may be a guess at the flush, which the
+    if m.ra: m.FL_LOGIC = m.S('_frame_logic'); m.z.set_breakpoint(m.FL_LOGIC)   # next snap_restore undoes: at an agreed frame's logic
 seed = start(a, MS)
 if KEYS:
     for m in MS: DRIVE[m] = recorded(0 if m is a else 2)
@@ -654,6 +661,9 @@ while min(done.values()) < N and a.z.now() < end:
                 if 'ip' in last: netw.append((a.z.now() - last.pop('ip')) / 3500.0)
             elif pc == a.F: last['flush'] = a.z.now()
         if pc == m.SYNC and m.in_match() and m.r8('_net_active'): on_sync(m)
+        if CLEAR_AT and m.ra and pc == m.FL_LOGIC and m.r8('_net_active') and not m.r8('_sim_guessed') and m.r16('_frame_no') == CLEAR_AT:
+            sd = m.r16('_match_seed')
+            if sd not in m.cleared: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now(); m.d_clear = m.r8('_net_delay')
         if kl and m is a and pc is not None: kl.hit(pc)
         if pc == m.F:
             on_flush(m); done[m] += 1
@@ -661,12 +671,11 @@ while min(done.values()) < N and a.z.now() < end:
             if m is a and BREAK_AT and done[a] == BREAK_AT + 17: a.keys(())
             if m is a and CUT_AT and done[a] == CUT_AT and cut_t is None:
                 a.z.cut = True; cut_t = a.z.now(); cut_tm = {x: x.z.now() for x in MS}; abits = bits_of(a)
-                LEAVE = a.S('_lobby_leave'); a.z.set_breakpoint(LEAVE)   # the game leaves the room on a lost link (run_game):
-                                                    # its net_abort is cleared by then, and at turbo within one quantum
-        if m is a and cut_t is not None and pc == LEAVE and not a.abort: a.abort = 9   # (CONNECTION LOST shown next)
+        if pc == m.MATCH_RET and m.r8('_net_active') and not m.abort: m.abort = m.r8('_net_abort')   # (run_game reads it
+                                                    # there and clears it: at turbo within the same quantum, unseen by the poll below)
         if not m.abort and m.r8('_net_abort'): m.abort = m.r8('_net_abort')
         if cut_t is not None and cut_after is None and a.abort:   # when A gave up (before it hangs up)
-            cut_after = (a.z.now() - cut_t) / 3500000
+            cut_after = (a.z.now() - cut_t) / (a.z.FL * 50)                    # (T-states a second: FL x 50)
     if CUT_AT and cut_after is not None and a.z.now() > cut_t + int((cut_after + 8) * 3500000): break
     if BREAK_AT and done[a] > BREAK_AT + 17 and not a.in_match(): break
     if kl and (kl.done() or not a.in_match()): break
@@ -709,7 +718,7 @@ if CUT_AT:
     rest = MS[1:]
     g = gone_check(seed, rest, abits, 'A cut')
     if g:
-        waits = [(next(t for gg, f, t in m.gone[seed] if gg & abits == abits) - cut_tm[m]) / 3500000 for m in rest]
+        waits = [(next(t for gg, f, t in m.gone[seed] if gg & abits == abits) - cut_tm[m]) / (m.z.FL * 50) for m in rest]
         print('A cut -> its players gone: ' + ', '.join(f'{m.name} {w:.1f} s' for m, w in zip(rest, waits)) + ' (emulated)', flush=True)
         check(all(w < 10 for w in waits), 'the others saw A gone within their own 10 s')
     check(not any(aborts[1:]) and all(m.in_match() or m.has('WINS') or m.has('GAME OVER') for m in rest),   # (co-op: over already)
