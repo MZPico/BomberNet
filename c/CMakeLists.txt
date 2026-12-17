@@ -60,11 +60,13 @@ elseif(PLATFORM STREQUAL "cpc")
     # Amstrad CPC 464/6128: an AMSDOS binary; the game takes the machine over
     # in plat_init (own interrupt handler, firmware not called again).
     # Code and data are loaded from 0400h and must end below A67Bh (AMSDOS's
-    # top of memory with a disc drive). The variables (BSS) are not in the
-    # file: they live in the firmware's RAM from A700h, zeroed by the game
-    # once it has taken the machine over (plat_init).
+    # top of memory with a disc drive). The variables (BSS) follow them
+    # (CRT_TRIM_BSS: not in the file, their start moves with the code) and
+    # are zeroed by the game once it has taken the machine over (plat_init).
+    # The firmware's RAM above A67Bh is left to the stack (from C000h down).
+    # tools/check_sizes.py checks both ends.
     set(CPC_ORG 0x0400)
-    set(TARGET_FLAGS +cpc -create-app -zorg=${CPC_ORG} -pragma-define:__crt_org_bss=0xA700 -pragma-define:CRT_INITIALIZE_BSS=0
+    set(TARGET_FLAGS +cpc -create-app -zorg=${CPC_ORG} -pragma-define:CRT_TRIM_BSS=1 -pragma-define:CRT_INITIALIZE_BSS=0
                      -pragma-define:CRT_DISABLELOADER=1 -pragma-define:CRT_DISABLE_FIRMWARE_ISR=1
                      -pragma-define:CRT_ENABLE_STDIO=0 -pragma-define:CLIB_OPEN_MAX=0
                      -pragma-define:CLIB_EXIT_STACK_SIZE=0 -pragma-redirect:fputc_cons=cpc_no_console)
