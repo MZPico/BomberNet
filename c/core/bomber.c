@@ -705,6 +705,9 @@ static uint8_t lobby(void) {
   lb_held = lb_latch = 0xff;
   memset(input_held, 0, sizeof input_held);   /* pressed before: no press here (as a key held into the lobby) */
   kbd_alt_fire = 0;                   /* the lobby listens to SPACE */
+  input_last[INPUT_KBD_A] = input_last[menu_inputs[0]] = 0xff;   /* a key down at the first read has been
+                                         down since before (lb_held): the match read another fire key (CR) or
+                                         another input; one let go in the first wait is up from then on */
   for (;;) {
     while ((len = net_msg_recv(&from, lb_msg)) != 0) {
       if (from != RELAY) continue;

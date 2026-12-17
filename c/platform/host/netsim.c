@@ -15,7 +15,7 @@
  *   gap <hex>        these keys of plat_keys_a's, down, up and down again within the next frame's wait
  *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
  *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
- *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players
+ *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players, input1 (player 1's input)
  *   mkeys/mkeysb <hex>  as keys/keysb, but only in a match: dropped in the lobby, and let go when
  *                    the match is over (a test's keys must not start the next match)
  *   brkidle          BREAK down (and held) from the second frame running without logic and no box
@@ -102,6 +102,7 @@ static int command(char *l) {
     else if (!strcmp(b, "menu_local")) menu_local = v;
     else if (!strcmp(b, "menu_mode")) menu_mode = v;
     else if (!strcmp(b, "menu_players")) menu_players = v;
+    else if (!strcmp(b, "input1")) menu_inputs[0] = v;   /* player 1's input (INPUT_*) */
   } else if (!strcmp(a, "clearat") && b) clear_at = (unsigned)atoi(b);
   else if (!strcmp(a, "quit")) exit(0);
   return !strcmp(a, "keys") || !strcmp(a, "keysb") || !strcmp(a, "brk") || !strcmp(a, "tap") || !strcmp(a, "gap");

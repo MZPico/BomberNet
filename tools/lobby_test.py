@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
-forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, heldspace, coalesce, deaf, members, host,
+forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break. Every match's
 state hashes are compared between the machines that played it.
@@ -581,6 +581,25 @@ def heldspace(port):
     wait(lambda: not a.title() and not b.title(), 10, 'the match started with SPACE let go and pressed in one wait')
 
 
+def heldaway(port):
+    """B's player plays on key set B and presses nothing: AWAY. B's SPACE (key set A, no key of its match)
+    went down during the match and stays down into the lobby: no press there, B stays AWAY; a new one ends it"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    code = host(a); join(b, code); join(c, code)
+    b.setv('input1', 2)                                     # INPUT_KBD_B
+    start(a, (a, b, c))
+    time.sleep(0.5)
+    b.keys(SPACE)
+    end_match((a, c), idle=b, result='AWAY')                # (B not among them: its SPACE is not let go)
+    wait(lambda: b.title() and b.has('AWAY - PRESS ANY KEY') and a.has('AWAY'), 10, 'B: AWAY')
+    time.sleep(1.0)
+    assert b.has('AWAY - PRESS ANY KEY'), 'SPACE held from the match cleared AWAY: ' + b.text()
+    b.keys(0); time.sleep(0.3)
+    assert b.has('AWAY - PRESS ANY KEY'), 'SPACE let go cleared AWAY'
+    b.tap(SPACE)
+    wait(lambda: not b.has('AWAY'), 5, 'B: AWAY gone after a new SPACE')
+
+
 def coalesce(port):
     """a machine that runs late (descheduled for half a second) still sees a short BREAK"""
     a, b = Machine('A', port), Machine('B', port)
@@ -974,7 +993,7 @@ def gone_p1(port):
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
