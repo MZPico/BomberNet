@@ -17,7 +17,7 @@ the Next: build/next/*.bmp.
 
 Needs ZEsarUX built in ~/src/zesarux/src (ZESARUX) with
 tools/ci/zesarux-uartbridge.patch (its --uartbridge option), Xvfb on :97
-(NEXT_DISPLAY), the local relay on 8765, mtools, and build/zx128 and
+(NEXT_DISPLAY), the local relay on 8765 (RELAY_PORT), mtools, and build/zx128 and
 build/zx (or ZX48_BUILD). ZEsarUX's remote protocol on port 10123."""
 import os, socket, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,6 +28,7 @@ OUT = os.path.join(ROOT, 'build', 'next')
 ZDIR = os.environ.get('ZESARUX', os.path.expanduser('~/src/zesarux/src'))
 ZX48 = os.environ.get('ZX48_BUILD', os.path.join(ROOT, 'build', 'zx'))
 PORT = 10123
+RELAY_PORT = int(os.environ.get('RELAY_PORT', 8765))
 ROLE = sys.argv[1] if len(sys.argv) > 1 else 'host'
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 600
 K_SPACE, K_ENTER, K_DOWN = 128, 129, 144          # ZEsarUX's util_teclas
@@ -77,7 +78,7 @@ mmc = os.path.join(OUT, 'tbblue.mmc')
 subprocess.run(['cp', os.path.join(ZDIR, 'tbblue.mmc'), mmc], check=True)
 subprocess.run(['mcopy', '-o', '-i', mmc + '@@1048576', os.path.join(ROOT, 'build', 'zx128', 'bomber.tap'), '::/BOMBER.TAP'], check=True)
 esp = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'next_esp.py'), os.path.join(OUT, 'esp.pty'),
-                        '--log', os.path.join(OUT, 'esp.log'), '--relay', '127.0.0.1:8765'])
+                        '--log', os.path.join(OUT, 'esp.log'), '--relay', f'127.0.0.1:{RELAY_PORT}'])
 time.sleep(1)
 emu = subprocess.Popen(['./zesarux', '--noconfigfile', '--machine', 'TBBlue', '--enable-mmc', '--enable-divmmc-ports',
                         '--mmc-file', mmc, '--mmc-no-persistent-writes', '--tbblue-autoconfigure-sd-already-asked',
@@ -97,7 +98,7 @@ try:
     if next_var('_title_mode') != 1: sys.exit('the Next is not at the title (or its memory reads wrong)')
 
     M = os.path.join(ZX48, 'bomber.map'); S = lambda n: sym_from_map(M, n)
-    z = ZX(spectranet=True, relay=('127.0.0.1', 8765)); z.load(os.path.join(ZX48, 'bomber'))
+    z = ZX(spectranet=True, relay=('127.0.0.1', RELAY_PORT)); z.load(os.path.join(ZX48, 'bomber'))
     F = S('_flush_screen'); z.set_breakpoint(F)
     def frames(n):
         for _ in range(n): z.run_until(F, max_seconds=30)
@@ -108,33 +109,36 @@ try:
     def ntap(c, pause=0.6): zrcp(f'send-keys-ascii 200 {c}'); frames_for(pause)   # the 48K keeps running meanwhile
     g8 = lambda n: z.read(S(n), 1)[0]; g16 = lambda n: int.from_bytes(z.read(S(n), 2), 'little')
     frames(4)
-    if ROLE == 'host':
+    def has(text):                                    # the 48K's lobby lines
+        d = z.read(S('_lobby_lines'), 8 * 31)
+        return any(text in d[r * 31:r * 31 + 31].split(b'\0')[0].decode('latin-1') for r in range(8))
+    if ROLE == 'host':                                # the lasting room (docs/rooms-design.md): the Next opens it
         ntap(97); ntap(112)                           # the Next: A (down to NETWORK), P (HOST)
-        ntap(32, 12)                                  # SPACE: the room
+        ntap(32, 3)                                   # SPACE: the code entry, blank
+        ntap(32, 12)                                  # SPACE: a random code, the room
         shot('lobby')
         nc = sym_from_map(os.path.join(ROOT, 'build', 'zx128', 'bomber.map'), '_net_code')
         for _ in range(20):                           # the Next's room code, from its memory (retried: bank 6 may be
             code = bytes.fromhex(zrcp(f'read-memory {nc} 4').split()[0][:8]).decode('latin-1')   # paged in at C000h)
             if len(code) == 4 and code.isalpha() and code.isupper(): break
             frames_for(0.3)
-        z.poke(S('_menu_net'), bytes([2])); z.poke(S('_net_code'), code.encode())
-        tap('SPACE'); frames(4); tap('SPACE')
+        z.poke(S('_menu_net'), bytes([2])); z.poke(S('_menu_local'), bytes([1]))
+        tap('SPACE'); frames(4)                       # the 48K: the code entry
+        z.poke(S('_net_code'), code.encode()); frames(2); tap('SPACE')   # its code, join
         for _ in range(600):
-            if g8('_net_slot') == 1: break
+            if has('MACHINE 1 STARTS'): break
             frames(1)
         frames_for(3)
-        tap('SPACE'); ntap(32, 1)                     # the 48K ready, then the Next (the host last)
-    else:
-        z.poke(S('_menu_mode'), bytes([1])); z.poke(S('_menu_players'), bytes([2]))
-        z.poke(S('_menu_net'), bytes([1])); z.poke(S('_menu_local'), bytes([1]))
-        before = z.read(S('_net_code'), 4)
-        tap('SPACE')
+        ntap(32, 1)                                   # the Next starts the match (the relay counts down)
+    else:                                             # the 48K opens the room, the Next types its code
+        z.poke(S('_menu_mode'), bytes([1])); z.poke(S('_menu_net'), bytes([1])); z.poke(S('_menu_local'), bytes([1]))
+        tap('SPACE'); frames(4); tap('SPACE')         # the code entry, then a random code: the room
         for _ in range(600):
-            if z.read(S('_net_code'), 4) != before: break
+            if has('SPACE START') or has('WAITING FOR PLAYERS'): break
             frames(1)
         code = z.read(S('_net_code'), 4).decode()
         ntap(97); ntap(112); ntap(112)                # the Next: A, P, P (JOIN)
-        ntap(32, 2)                                   # the code screen
+        ntap(32, 2)                                   # the code entry
         for ch in code: ntap(ord(ch.lower()))
         typed = next_var('_net_code', 4)
         if typed != code.encode():                    # a key press lost in the emulator's queue: the code put right
@@ -143,20 +147,18 @@ try:
             zrcp(f'write-memory {a} ' + ' '.join(str(c) for c in code.encode()))
         ntap(32, 4)                                   # join
         for _ in range(600):
-            if g8('_s_members') >= 2: break
+            if has('2 ZX'): break
             frames(1)
-        if g8('_s_members') < 2:
+        if not has('2 ZX'):
             shot('join'); sys.exit(f'the Next did not join room {code} (build/next/join.bmp)')
         frames_for(3)
-        ntap(32, 1); tap('SPACE')                     # the Next ready, then the 48K (the host last)
+        tap('SPACE')                                  # the 48K starts the match
     print('room', code, flush=True)
-    for k in range(1500):                             # ready taps repeated until both are in the game (a tap that
-        if g8('_title_mode') == 0 and (k % 25 or next_var('_title_mode') == 0): break   # lands in the lobby's redraw is lost)
+    for k in range(1500):                             # the countdown: until both are in the game
+        if g8('_title_mode') == 0 and (k % 25 or next_var('_title_mode') == 0): break
         frames(1)
-        if k % 150 == 149:
-            if g8('_title_mode'): tap('SPACE')
-            if next_var('_title_mode'): ntap(32, 0.5)
-    print('in game: title_mode', g8('_title_mode'), 'Next', next_var('_title_mode'), 'delay', g8('_net_delay'), flush=True)
+    print('in game: title_mode', g8('_title_mode'), 'Next', next_var('_title_mode'), 'delay', g8('_net_delay'),
+          'net_active', g8('_net_active'), 'Next nextreg 07h', zrcp('tbblue-get-register 7').strip() or '?', flush=True)
     z.press('P' if ROLE == 'join' else 'O'); zrcp('send-keys-event 111 1')   # both walk
     for i in range(N):
         frames(1)
@@ -164,7 +166,7 @@ try:
         if i == N // 2: shot('game')
     frames_for(1)                                     # the Next's own verdict too: an abort it saw last may not have reached the 48K
     next_abort = next_var('_net_abort')
-    ok = g8('_net_abort') == 0 and g8('_title_mode') == 0 and next_abort == 0
+    ok = g8('_net_abort') == 0 and g8('_title_mode') == 0 and next_abort == 0 and g8('_net_active') and g16('_frame_no') >= N * 9 // 10
     print(f'end: 48K frame {g16("_frame_no")}, abort {g8("_net_abort")}, Next abort {next_abort}: {"passed" if ok else "FAILED"}', flush=True)
     zrcp('send-keys-event 111 0')
 finally:
