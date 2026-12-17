@@ -539,9 +539,11 @@ NOINLINE static void lb_line(uint8_t row, const char *s) {      /* a row, centre
  * code entry takes only SPACE from the wait: a short Q (the Spectrum's UP, a
  * letter) must not step the letter. */
 static uint8_t lb_latch;              /* the held presses that count: KEY_SPACE in the code entry, else all */
+static uint8_t lb_now;                /* the keys down at the read, without the held ones */
 static uint8_t lobby_source(uint8_t s) {
   uint8_t k = input_now(s);
   input_last[s] = k;                  /* the wait holds what goes down after this read */
+  lb_now |= k;
   return k | (input_held[s] & lb_latch);
 }
 
@@ -552,6 +554,7 @@ static uint8_t lobby_source(uint8_t s) {
 static uint8_t lobby_brk, lobby_chr;
 static uint8_t lobby_frame(void) {
   uint8_t k, edge, r;
+  lb_now = 0;
   k = lobby_source(INPUT_KBD_A) | lobby_source(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
   lobby_brk = plat_break();
   lobby_chr = plat_key_char();
@@ -699,6 +702,7 @@ static uint8_t lobby(void) {
   uint16_t seed, start;
   lb_setup = lb_brk = 0;
   lb_held = lb_latch = 0xff;
+  memset(input_held, 0, sizeof input_held);   /* pressed before: no press here (as a key held into the lobby) */
   kbd_alt_fire = 0;                   /* the lobby listens to SPACE */
   for (;;) {
     while ((len = net_msg_recv(&from, lb_msg)) != 0) {
@@ -761,7 +765,8 @@ static uint8_t lobby(void) {
     if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby state=%u count=%u flags=%u setup=%u row5=%s\n", st.state, lb_count, lb_flags, lb_setup, lobby_lines[5]);
 #endif
     k = lobby_keys;
-    lb_held &= k;
+    lb_held &= lb_now;                /* let go: a press again, also one the wait held (SPACE let go after a
+                                         match and pressed again before the lobby's next read) */
     k &= (uint8_t)~lb_held;
     if (lb_deaf != 255) lb_deaf++;
     if (lobby_brk) {
