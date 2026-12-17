@@ -272,8 +272,12 @@ static void tones_due(void);
  * reads them once a frame (its first call decides, fire counted in the
  * vertical blank), a call here would make that the wait's start */
 void input_hold(void) {
-  input_held[INPUT_JOY1] |= plat_joy(0) & (uint8_t)~input_last[INPUT_JOY1];
-  input_held[INPUT_JOY2] |= plat_joy(1) & (uint8_t)~input_last[INPUT_JOY2];
+  uint8_t s;
+  for (s = INPUT_JOY1; s <= INPUT_JOY2; s++) {
+    uint8_t k = plat_joy(s - INPUT_JOY1);
+    input_last[s] &= k;                       /* let go meanwhile (core/input.c) */
+    input_held[s] |= k & (uint8_t)~input_last[s];
+  }
 }
 
 void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or 4,3,4,3,4 NTSC ones (3.6) */

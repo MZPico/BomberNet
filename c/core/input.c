@@ -23,14 +23,21 @@ uint8_t input_now(uint8_t source) ASM_ARGS {
  * new presses are held, keys that were up at the source's last read: a tap
  * that comes and goes between two reads is seen by the next read, and a
  * key held across reads and let go in the wait is gone at once (holding it
- * would move a player a step too far now and then). */
+ * would move a player a step too far now and then). A key let go in the
+ * wait counts as up at the last read from then on: pressed again in the same
+ * wait, it is a new press (a bomb; in the lobby, SPACE again after the one
+ * held from a match). */
 uint8_t input_held[INPUT_NET + 1];          /* per source (none and the network's stay 0) */
-uint8_t input_last[INPUT_NET + 1];          /* per source: the keys down at its last read */
+uint8_t input_last[INPUT_NET + 1];          /* per source: the keys down at its last read and ever since */
 
 #if !defined(PLAT_ASM_HOLD) && !defined(PLAT_OWN_HOLD)   /* cpu/z80/loops.c on the Z80 machines; the Atari's and the PC's own */
 void input_hold(void) {
-  static uint8_t s;                         /* (static: smaller code on the Z80) */
-  for (s = INPUT_KBD_A; s <= INPUT_JOY2; s++) input_held[s] |= input_now(s) & (uint8_t)~input_last[s];
+  static uint8_t s, k;                      /* (static: smaller code on the Z80) */
+  for (s = INPUT_KBD_A; s <= INPUT_JOY2; s++) {
+    k = input_now(s);
+    input_last[s] &= k;                     /* let go meanwhile: up at the last read from now on */
+    input_held[s] |= k & (uint8_t)~input_last[s];
+  }
 }
 #endif
 

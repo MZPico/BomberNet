@@ -12,6 +12,7 @@
  *   tap <hex>        these keys of plat_keys_a's down and up again within the next frame's wait,
  *                    which calls input_hold then, as a real machine's does: a press shorter than a
  *                    frame, never down when the game reads its keys
+ *   gap <hex>        these keys of plat_keys_a's, down, up and down again within the next frame's wait
  *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
  *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
  *   set <var> <n>    menu_net, menu_local, menu_mode, menu_players
@@ -47,7 +48,7 @@ extern uint16_t net_relay_port;
 extern char lobby_lines[8][31];
 extern uint8_t lobby_hl;
 
-static uint8_t keys_a, keys_b, break_down, tap_keys;
+static uint8_t keys_a, keys_b, break_down, tap_keys, gap_keys;
 static char typing[16];
 static uint8_t type_pos, type_tick;
 static unsigned long ms_frame = 60;
@@ -93,6 +94,7 @@ static int command(char *l) {
   else if (!strcmp(a, "keysb") && b) keys_b = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "brk") && b) break_down = (uint8_t)atoi(b);
   else if (!strcmp(a, "tap") && b) tap_keys = (uint8_t)strtoul(b, 0, 16);
+  else if (!strcmp(a, "gap") && b) gap_keys = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "type") && b) { strncpy(typing, b, sizeof(typing) - 1); type_pos = 0; type_tick = 0; }
   else if (!strcmp(a, "set") && b && c) {
     uint8_t v = (uint8_t)atoi(c);
@@ -102,7 +104,7 @@ static int command(char *l) {
     else if (!strcmp(b, "menu_players")) menu_players = v;
   } else if (!strcmp(a, "clearat") && b) clear_at = (unsigned)atoi(b);
   else if (!strcmp(a, "quit")) exit(0);
-  return !strcmp(a, "keys") || !strcmp(a, "keysb") || !strcmp(a, "brk") || !strcmp(a, "tap");
+  return !strcmp(a, "keys") || !strcmp(a, "keysb") || !strcmp(a, "brk") || !strcmp(a, "tap") || !strcmp(a, "gap");
 }
 
 static void read_commands(void) {
@@ -167,6 +169,12 @@ void plat_frame_sync(void) {                     /* the frame's pace, then the c
     keys_a |= tap_keys;
     input_hold();
     keys_a = k; tap_keys = 0;
+  }
+  if (gap_keys) {                                /* let go and pressed again in the wait */
+    keys_a &= (uint8_t)~gap_keys;
+    input_hold();
+    keys_a |= gap_keys; gap_keys = 0;
+    input_hold();
   }
   next.tv_nsec += (long)ms_frame * 1000000L;
   while (next.tv_nsec >= 1000000000L) { next.tv_nsec -= 1000000000L; next.tv_sec++; }
