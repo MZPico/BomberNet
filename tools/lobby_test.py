@@ -257,11 +257,13 @@ def listed(port):
     host(a); code_c = host(c, mode=0)
     b = Machine('B', port)
     join(b, None, expect='OPEN ROOMS')
-    wait(lambda: sum(1 for r in b.rows[1:7] if r.strip()) == 2, 10, 'B: two rooms listed')
-    print('  ' + ' | '.join(r.strip() for r in b.rows[0:3]), flush=True)
-    assert b.hl[1] and 'DM' in b.rows[1] and 'CO' in b.rows[2] and '1P  WAIT  PC' in b.rows[1], b.text()
-    b.tap(DOWN)
-    wait(lambda: b.hl[2] and not b.hl[1], 5, 'B: the highlight on the second room')
+    # (the permanent rooms PLAY and CZSK first, empty)
+    wait(lambda: sum(1 for r in b.rows[1:7] if r.strip()) == 4, 10, 'B: two rooms listed after PLAY and CZSK')
+    print('  ' + ' | '.join(r.strip() for r in b.rows[0:5]), flush=True)
+    assert b.hl[1] and b.rows[1].startswith('PLAY  EMPTY') and b.rows[2].startswith('CZSK  EMPTY'), b.text()
+    assert 'DM' in b.rows[3] and 'CO' in b.rows[4] and '1P  WAIT  PC' in b.rows[3], b.text()
+    for _ in range(3): b.tap(DOWN)
+    wait(lambda: b.hl[4] and not b.hl[1], 5, 'B: the highlight on the second room')
     c.tap(UP)                                               # C hides its room: LISTED NO
     wait(lambda: c.has('LISTED NO'), 5, 'C: LISTED NO')
     b.tap(SPACE)                                            # B picks C's room (the list it saw)
@@ -274,6 +276,8 @@ def listed(port):
     join(e, None, expect='OPEN ROOMS')
     f, g = Machine('F', port), Machine('G', port)
     wait(lambda: e.has('DM  1P'), 10, 'E: A\'s room listed')
+    for _ in range(2): e.tap(DOWN)                          # past PLAY and CZSK
+    wait(lambda: e.hl[3], 5, 'E: the highlight on A\'s room')
     f, g, h = Machine('F', port), Machine('G', port), Machine('H', port)
     for m in (f, g, h): join(m, a.get('code'))              # A's room full now; E's view is older (RELAY_LIST_S)
     e.tap(SPACE)
@@ -479,6 +483,37 @@ def members(port):
     start(a, (a, b, c))
     assert a.get('total') == '3', a.st
     end_match((a, b, c)); compare((a, b, c), 'A, C and B')
+
+
+def permanent(port):
+    """the permanent room PLAY: a machine that JOINs it empty is its host (the lobby, the mode, LISTED that
+    stays, the start, removing a machine), the host passes on, and the room empties and is made afresh"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    join(a, 'PLAY', expect='ROOM PLAY')
+    wait(lambda: a.has('LEFT RIGHT MODE') and a.has('ALWAYS LISTED') and a.hl[1], 10, 'A, a joiner, is the host')
+    assert a.has('CO-OP'), a.text()                          # (its title's mode: co-op)
+    a.tap(LEFT)
+    wait(lambda: a.has('DEATHMATCH'), 5, 'A changes the mode')
+    a.tap(UP); time.sleep(0.5)
+    assert a.has('ALWAYS LISTED'), 'UP hid the permanent room: ' + a.text()
+    join(b, 'PLAY'); join(c, 'PLAY')
+    wait(lambda: a.has('SPACE START') and a.has('3 PC'), 5, 'A sees B and C')
+    a.keys(SPACE); time.sleep(0.2); a.keys(SPACE | DOWN); time.sleep(0.2); a.keys(SPACE); time.sleep(0.2)
+    a.keys(SPACE | DOWN); time.sleep(0.2)
+    wait(lambda: a.rows[3].endswith('REMOVE') and a.has('REMOVE MACHINE 3'), 5, 'A marks C')
+    a.keys(SPACE | DOWN | LEFT); time.sleep(0.2); a.keys(0)
+    wait(lambda: c.has('ROOM CLOSED') or c.menu(), 10, 'C is removed: ROOM CLOSED OR CONNECTION LOST')
+    wait(lambda: not a.has('3 PC') and a.has('2 PC'), 5, 'C is gone from A\'s lobby')
+    start(a, (a, b))
+    assert a.get('slot') == '0' and b.get('slot') == '1', (a.st, b.st)
+    end_match((a, b)); compare((a, b), 'A and B in PLAY')
+    a.brk(True); time.sleep(0.3); a.brk(False)
+    wait(lambda: b.has('LEFT RIGHT MODE') and b.has('ALWAYS LISTED'), 5, 'B is the host')
+    b.brk(True); time.sleep(0.3); b.brk(False)
+    wait(b.menu, 10, 'B left: PLAY is empty')
+    d = Machine('D', port)
+    join(d, 'PLAY', expect='ROOM PLAY')
+    wait(lambda: d.has('LEFT RIGHT MODE') and d.has('CO-OP') and d.hl[1], 10, 'D makes PLAY afresh, as its host, co-op again')
 
 
 def hostleave(port):
@@ -776,7 +811,7 @@ SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
-             'decided_break': decided_break}
+             'decided_break': decided_break, 'permanent': permanent}
 
 
 if __name__ == '__main__':

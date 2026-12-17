@@ -43,6 +43,11 @@ lobby keeps the score.
    also step through the letters, LEFT and RIGHT move along the code, and
    DELETE clears a letter. In the browser you can also pick a room from the
    list of open rooms on the BomberNet page at mzpico.com and press Join.
+
+   **PLAY and CZSK are always open.** Join PLAY to meet anybody (CZSK for
+   Czech and Slovak players): type the code, or pick it at the top of the
+   list. If nobody is in it, you are its host; the others join you there.
+   Its host cannot hide it from the list.
 3. **The lobby** lists the machines in the room (up to four), each with its
    score: matches won in a deathmatch, the best score in co-op. The first
    machine in the room is the host (when it leaves, the next one is): it
