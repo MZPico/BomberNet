@@ -786,8 +786,11 @@ for BomberNet's game id only, never made by a player:
   DOWN do nothing there, and row 6 reads `OPEN TO ALL - ALWAYS LISTED`.
 - **No squatting on the host role.** A host has `RELAY_PERMANENT_HOST_S`
   (120 s) of host time to start a match. It runs only while 2 or more
-  machines are in the lobby: not while the host waits alone, nor in a
-  countdown or a match. It starts afresh when the room is made, when a
+  machines are in, in the lobby or a countdown (a start cancelled again and
+  again must not stop it), not while the host waits alone nor in a match.
+  The pass never comes in a countdown: at its cancel, if the time ran out
+  meanwhile, or not at all when it ends in a match, which restarts the time.
+  A member's BREAK in a countdown sits it out and changes nothing here. It starts afresh when the room is made, when a
   machine becomes host and when a match ends. Each machine the host removes
   costs it `RELAY_PERMANENT_REMOVE_PENALTY_S` (30 s): an honest host that
   removes one spoiler keeps most of its time, one that removes every joiner
@@ -1625,8 +1628,8 @@ The owner's answers to the earlier open questions:
     joiner the host; when it empties it is gone again until the next join.
     The host cannot hide it. Against squatting: only the current build
     (`RELAY_PERMANENT_BUILD`) may join them, and a host that starts no match
-    within 2 minutes of host time, counted while another machine is in, passes
-    the role on (`RELAY_PERMANENT_HOST_S`); each removal costs it 30 s of it.
+    within 2 minutes of host time, counted while another machine is in (in
+    the lobby or a countdown, not in a match), passes the role on (`RELAY_PERMANENT_HOST_S`); each removal costs it 30 s of it.
     See "Permanent rooms".
 
 New since the first version: choosing a room on the machine (the list

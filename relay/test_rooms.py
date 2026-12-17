@@ -1310,6 +1310,22 @@ async def t_permanent():
         b = js[-1]
         awake.append(b)
         await close_all(js[:-1])
+        # the new host starts and cancels, again and again: the countdown is host time too, so it loses the
+        # role within its time and one countdown more (FLAGS' wait and the count)
+        t0 = time.monotonic()
+        cycles = 0
+        while b.hl[1] and time.monotonic() - t0 < PERMANENT_HOST_S + 2 + COUNTDOWN_S + 6:
+            await b.tap(SPACE)
+            if await b.wait(lambda: "BREAK CANCELS" in b.rows[6], 3):
+                await b.tap(BREAK)
+                await b.wait(lambda: "START CANCELLED" in b.rows[5] or not b.hl[1], 3)
+                cycles += 1
+            await asyncio.sleep(0.2)
+        took = time.monotonic() - t0
+        check(not b.hl[1] and await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7], 3)
+              and took <= PERMANENT_HOST_S + 2 + COUNTDOWN_S + 3,
+              f"a host that starts and cancels again and again loses the role in its time ({cycles} cancels, {took:.1f} s)")
+        check(not b.ops("start"), "(no match started meanwhile)")
         cd = [await Client(n).open(ip=test_ip()) for n in "CD"]   # (A's address is blocked a while: E removed it)
         for x in cd:
             await x.join("PLAY")

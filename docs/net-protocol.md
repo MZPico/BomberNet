@@ -481,7 +481,8 @@ other, except that the host's UP and DOWN do not change LISTED. Only the
 build `RELAY_PERMANENT_BUILD` may join one (another gets error 6, empty
 room or not), and the lists show them to that build only. A host that
 uses up its host time, `RELAY_PERMANENT_HOST_S` (120 s, counted only while
-2 or more machines are in the lobby, afresh at the room's making, a host
+2 or more machines are in, in the lobby or a countdown but not in a match;
+never passed in a countdown, but at its cancel; afresh at the room's making, a host
 change and a match's end; each removal costs `RELAY_PERMANENT_REMOVE_PENALTY_S`,
 30 s) passes the role to the next in join order and goes last itself; row 5
 says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST NOW`). Not while it holds
