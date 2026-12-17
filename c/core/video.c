@@ -115,7 +115,7 @@ void print_num2(uint8_t *p, uint8_t v) ASM_ARGS {
 
 static const uint16_t pow10[4] = {10000, 1000, 100, 10};
 
-void print_num5(uint8_t *p, uint16_t v) ASM_ARGS {
+NOINLINE void print_num5(uint8_t *p, uint16_t v) ASM_ARGS {
   uint8_t i;
   for (i = 0; i < 4; i++) {
     uint16_t d = pow10[i];

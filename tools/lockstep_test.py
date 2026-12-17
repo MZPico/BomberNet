@@ -11,6 +11,8 @@ and the state hashes of both instances are compared at every flush.
                            bombs itself, B's wins), the hashes compared in each and
                            B's score checked in the lobby's lines
   CODE=ANNA                A chooses the code ANNA (typed into the entry), B joins by it
+  PLAYER_NAME=BOB           B's player's name (put into its memory: the title's NAME row is
+                           tools/lockstep_zx.py's): the lobby rows show it, and the results name it
   JOIN=LIST                B joins from the list of open rooms (the code entry left blank)
   SITOUT=1                 (with LOCAL_A=2) B presses BREAK in the countdown and holds it past
                            its end: A's two players play, B stays in the room; A gives the
@@ -41,6 +43,7 @@ MATCHES = int(os.environ.get('MATCHES', 1))
 CODE = os.environ.get('CODE', '')
 LIST = os.environ.get('JOIN') == 'LIST'
 SITOUT = os.environ.get('SITOUT') == '1'
+NAME = os.environ.get('PLAYER_NAME', '')
 HP = 16
 
 
@@ -143,6 +146,7 @@ try:
     code = a.rd(NC, 4).decode()
     print('room code', code, '| A:', a.rows()[0].strip(), flush=True)
     if CODE: assert a.has(f'ROOM {CODE}'), a.rows()[0]
+    if NAME: b.wr(S('_menu_name'), (NAME + '--------')[:8].encode())
     tap(b, 'SPACE', 4)                                             # B: the code entry
     until(lambda: b.has('TYPE THE ROOM CODE') and b.rd(NC, 4) == b'----', 20, 'B: the code entry')
     if not LIST: b.wr(NC, (CODE or code).encode()); frames(2)
@@ -158,6 +162,9 @@ try:
         tap(b, 'SPACE')
     until(lambda: b.has('MACHINE 1 STARTS') and a.has('SPACE START'), 30, 'B in A\'s room')
     print('B slot', b.r8(NS), 'A slot', a.r8(NS), '| B:', b.rows()[0].strip(), flush=True)
+    if NAME:
+        until(lambda: a.rows()[2].startswith(f'2 {NAME:<8} MZ800') and b.rows()[1:3] == a.rows()[1:3], 10, f'B\'s name {NAME} in the rows')
+        print('names:', a.rows()[1].strip(), '|', a.rows()[2].strip(), flush=True)
     seen = {'A': {}, 'B': {}}
     ok = True
     if SITOUT:
@@ -189,7 +196,8 @@ try:
             play((a, b), 0, seen, end=True)
             common, mism = compare(seen, f'match {k + 1}')
             ok = ok and not mism and bool(common)
-            until(lambda: a.has('WINS THE MATCH') and any(r.startswith('2 ') and r.rstrip().endswith(f' {k + 1}') for r in a.rows()),
+            until(lambda: a.has(f'{NAME} WINS THE MATCH' if NAME else 'WINS THE MATCH')
+                  and any(r.startswith('2 ') and r.rstrip().endswith(f' {k + 1}') for r in a.rows()),
                   30, f'B\'s score {k + 1} in A\'s lines')
             print('lobby:', ' | '.join(r.strip() for r in a.rows() if r.strip()), flush=True)
             seen = {'A': {}, 'B': {}}

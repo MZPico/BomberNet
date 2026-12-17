@@ -461,7 +461,7 @@ jobs:
       - name: a lasting room (matches in a row, a chosen code, the list, sitting out)
         if: matrix.test == 'replays and a match'
         run: |
-          MATCHES=2 CODE=ANNA tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py
+          MATCHES=2 CODE=ANNA PLAYER_NAME=BOB tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py
           JOIN=LIST tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py 200
           LOCAL_A=2 SITOUT=1 tools/ci/retry.sh build/venv/bin/python tools/lockstep_test.py 200
           echo "- MZ-MZ lasting room: passed" >> "$GITHUB_STEP_SUMMARY"

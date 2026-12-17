@@ -26,7 +26,7 @@ SETTINGS below and the protocol document). Behind a proxy, give uvicorn
 --forwarded-allow-ips with the proxy's address (127.0.0.1 is its default):
 the failed-join limit counts the client's address from X-Forwarded-For then.
 """
-import asyncio, ipaddress, json, math, os, random, time, traceback
+import asyncio, ipaddress, json, math, os, random, re, time, traceback
 from collections import deque
 TRACE = os.environ.get("RELAY_TRACE") == "1"
 # RELAY_TIMING=<file>: one JSON line per message received (monotonic time in
@@ -345,6 +345,57 @@ def left_right(a: str, b: str) -> str:
     return (a + " " * (COLS - len(a) - len(b)) + b).rstrip() if b else a
 
 
+# ---- the players' names (docs/rooms-design.md, "Names") ----
+# HELLO's bytes 8..15: up to 8 characters, A-Z and 0-9; the blanks ('-' as the game types them, or 0) are
+# dropped (AN-A is ANA). Anything else in them, or a name the filter blocks (names.json, best effort), is
+# no name: the row shows the machine.
+NAME_LEN = 8
+_NAME_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "names.json")) as _f:
+    _NAMES = json.load(_f)
+_LEET = str.maketrans(_NAMES["leet"])
+
+
+def _runs(s: str, n: int) -> str:
+    """every run of n or more of a character cut to one"""
+    return re.sub(r"(.)\1{%d,}" % (n - 1), r"\1", s)
+
+
+_FORMS = (lambda s: s, lambda s: s.translate(_LEET), lambda s: _runs(s.translate(_LEET), 2),
+          lambda s: _runs(s.translate(_LEET), 3))
+
+
+def _at(s: str, w: str):
+    i = s.find(w)
+    while i >= 0:
+        yield i
+        i = s.find(w, i + 1)
+
+
+def name_blocked(name: str) -> bool:
+    """the filter: a raw code as typed is blocked. Then in each form of the name (as typed, the digits read
+    as letters, and that with runs of 2+ and of 3+ of a letter cut to one) every blocked stem found must lie
+    wholly inside an allowed word found there (the allowed words put in the same form), or it blocks"""
+    n = name.upper()
+    if any(r in n for r in _NAMES["raw"]):
+        return True
+    for form in _FORMS:
+        f = form(n)
+        spans = [(i, i + len(a)) for a in {form(w) for w in _NAMES["allow"]} for i in _at(f, a)]
+        for b in _NAMES["block"]:
+            for i in _at(f, b):
+                if not any(s <= i and i + len(b) <= e for s, e in spans):
+                    return True
+    return False
+
+
+def hello_name(b: bytes) -> str:
+    name = bytes(c for c in b[8:8 + NAME_LEN] if c not in (0, 0x2D)).decode("latin-1")
+    if not name or any(c not in _NAME_CHARS for c in name) or name_blocked(name):
+        return ""
+    return name
+
+
 def reserved(code: str) -> bool:
     """codes with I or O never name a real room: they are the relay's (LIST, ...)"""
     return "I" in code or "O" in code
@@ -442,6 +493,7 @@ class Peer:
     def __init__(self, conn: Conn, now: float):
         self.conn = conn
         self.hello, self.version, self.local = False, 0, 1
+        self.name = ""                             # HELLO's name, checked: "" for none
         self.sent = self.acked = 0                   # relay messages sent and acknowledged (not mod 256)
         self.sent_at: dict[int, float] = {}          # NOP's message number -> when it went
         self.outbox: deque = deque()                 # (payload, tag): FLAGS, SETUP, GO, before any line
@@ -628,7 +680,10 @@ class GameModule:
         return R
 
     def member_row(self, room: "LastingRoom", i: int, x: LMember, right: str | None = None) -> str:
+        """`1 MZ-800`, or with a name `1 ANNA     MZ800`; then the score or the state on the right (or `right`)"""
         name = MACHINES.get(x.conn.platform, ("MACHINE", ""))[0]
+        if x.name:
+            name = x.name.ljust(NAME_LEN) + " " + MACHINES.get(x.conn.platform, ("", "OTHER"))[1]
         if right is not None: pass
         elif x.away: right = "AWAY"
         elif room.state in PLAYING and x.in_match: right = "PLAYING"
@@ -678,9 +733,13 @@ class BomberNet(GameModule):
             if winner is None:
                 return "MATCH OVER"
             i, e, local, _, _ = winner
-            if e.member in room.members and local < len(e.member.scores):
-                e.member.scores[local] += 1
-            return f"PLAYER {i + 1} WINS THE MATCH"
+            m = e.member if e.member in room.members else None
+            if m and local < len(m.scores):
+                m.scores[local] += 1
+            who = f"PLAYER {i + 1}"                # its name when it has one (and still is here); a machine of
+            if m and m.name:                        # two or three players: the name and the player at it
+                who = m.name if m.local == 1 else f"{m.name} {local + 1}"
+            return f"{who} WINS THE MATCH"
         for i, e, local, _, score in seats:
             if e.member in room.members and local < len(e.member.scores):
                 e.member.scores[local] = max(e.member.scores[local], score)
@@ -898,6 +957,7 @@ class LastingRoom:
                 m.hello, m.version = True, min(b[1], LOBBY_VERSION)
                 m.local = min(max(b[2], 1), 3)
                 m.scores = [0] * m.local
+                m.name = hello_name(b)
                 if self.fresh and len(b) >= 4 and m is self.host:   # a permanent room's first member: as a creator
                     self.mode, self.fresh = b[3] & 1, False
         elif k == UP_KEYS and len(b) >= 3:
@@ -1309,7 +1369,7 @@ class LastingRoom:
         host.order, self.next_order = self.next_order, self.next_order + 1
         host.space, host.armed, host.mark = False, False, None
         self.host_reset(now)
-        self.note = "MACHINE 1 IS HOST NOW"      # (the new host's row is 1; the production relay: its name)
+        self.note = f"{self.host.name} IS HOST NOW" if self.host.name else "MACHINE 1 IS HOST NOW"   # (its row is 1)
         trace(f"room {self.code}: its host's time is used up, slot {self.host.slot} is host now")
 
     def refresh(self, now: float):
@@ -1330,11 +1390,24 @@ class LastingRoom:
                 m.want = self.module.rows(self, m, now)
             m.flush(now)
 
-    def list_row(self) -> str:
-        machines = " ".join(MACHINES.get(m.conn.platform, ("", "OTHER"))[1] for m in self.members)
-        state = "FULL" if len(self.members) >= SLOTS else "PLAY" if self.state in PLAYING else "WAIT"   # (FULL: a permanent room)
-        text = f"{self.alias or self.code}  {self.module.mode_short(self.mode)}  {self.all_players()}P  {state}  {machines}"
-        return clean(text).rstrip()
+    def list_rows(self) -> tuple:
+        """its two lines in the list room: `ANNA  DM  2P  WAIT` (FULL: a permanent room), then its members, each
+        by its name and machine, or the machine alone (`  ANNA ZX48  BOB MZ800  CPC`, see members_line)"""
+        state = "FULL" if len(self.members) >= SLOTS else "PLAY" if self.state in PLAYING else "WAIT"
+        line1 = clean(f"{self.alias or self.code}  {self.module.mode_short(self.mode)}  {self.all_players()}P  {state}").rstrip()
+        return line1, members_line([(f"{m.name} " if m.name else "") + MACHINES.get(m.conn.platform, ("", "OTHER"))[1]
+                                    for m in self.members])
+
+
+def members_line(members: list) -> str:
+    """the list room's second line: the members two spaces apart, as many whole ones as fit in 30 columns,
+    and `n MORE` for the rest (`  ABCDEFGH MZ800  2 MORE`; the ports draw no `+`)"""
+    members = [clean(x).strip() for x in members]
+    for k in range(len(members), -1, -1):
+        line = "  " + "  ".join(members[:k] + ([f"{len(members) - k} MORE"] if k < len(members) else []))
+        if len(line) <= COLS:
+            return line.rstrip()
+    return ""
 
 
 def to_lasting(room: Room, me: Member | None, ws: Conn, b: bytes, now: float):
@@ -1362,7 +1435,7 @@ class Viewer(Peer):
         super().__init__(conn, now)
         self.build = build
         self.slot = 0
-        self.snap: list[tuple[str, str]] = []        # (real code, row) as last read
+        self.snap: list[tuple[str, tuple]] = []      # (real code, its two lines) as last read
         self.snap_at = -1e9
         self.sel = 0                                  # the highlighted room's index
         self.go = False
@@ -1373,10 +1446,10 @@ class Viewer(Peer):
 
 
 class ListRoom:
-    """LIST: the open lasting rooms of the viewer's game and build, 6 to a page."""
+    """LIST: the open lasting rooms of the viewer's game and build, 3 to a page, two lines each."""
     kind = "list"
     code = LIST_CODE
-    PER_PAGE = 6
+    PER_PAGE = 3
 
     def __init__(self, game: int):
         self.game = game
@@ -1401,13 +1474,13 @@ class ListRoom:
         for c in permanent_codes(self.game) if v.build == PERMANENT_BUILD else []:   # (the current version's only)
             r = rooms.get((self.game, c))
             if r is None or r.kind != "lasting" or r.state == CLOSED:
-                perm.append((c, clean(f"{c}  EMPTY - JOIN TO HOST").rstrip()))
+                perm.append((c, (clean(f"{c}  EMPTY").rstrip(), "  JOIN TO HOST")))
             elif r.build == v.build:
-                perm.append((c, r.list_row()))
+                perm.append((c, r.list_rows()))
         rs = sorted((r for r in rooms.values() if r.kind == "lasting" and r.state != CLOSED and r.game == self.game
                      and not r.permanent and r.build == v.build and r.listed and len(r.members) < SLOTS
                      and r.all_players() < 4), key=lambda r: r.number)
-        v.snap = perm + [(r.code, r.list_row()) for r in rs]
+        v.snap = perm + [(r.code, r.list_rows()) for r in rs]
         v.snap_at = now
         codes = [c for c, _ in v.snap]
         if keep in codes:
@@ -1422,10 +1495,11 @@ class ListRoom:
         R[0] = (left_right("OPEN ROOMS", f"PAGE {page + 1} OF {pages}"), False)
         if not n:
             R[1] = (centre("NO OPEN ROOMS - HOST ONE"), False)
-        for i in range(self.PER_PAGE):
+        for i in range(self.PER_PAGE):                   # two lines a room, both highlighted when it is chosen
             k = page * self.PER_PAGE + i
             if k < n:
-                R[1 + i] = (v.snap[k][1], k == v.sel)
+                R[1 + 2 * i] = (v.snap[k][1][0], k == v.sel)
+                R[2 + 2 * i] = (v.snap[k][1][1], k == v.sel)
         R[7] = (centre("SPACE JOIN  BREAK LEAVE"), False)
         return R
 

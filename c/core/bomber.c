@@ -341,6 +341,11 @@ static void menu_validate(void) {
 static const char *const net_names[3] = {"OFF   ", "HOST  ", "JOIN  "};
 #define MENU_FIXED 4        /* MODE, NETWORK, PLAYERS (LOCAL in a network game), JOYSTICK */
 #define MENU_PLAYER_ROWS local_count()
+#define NAME_LEN 8
+/* the player's name for the room's lobby, '-' blank (RAM only: lost on a reset); the NAME row,
+ * after the player rows in a network game, opens its entry with SPACE */
+static char menu_name[NAME_LEN + 1] = "--------";
+#define MENU_NAME_ROW (MENU_FIXED + local_count())
 
 /* rows: MODE, NETWORK (only with a NET device), PLAYERS (offline) or LOCAL
  * (the players at this machine; the room counts them all), JOYSTICK, then
@@ -361,7 +366,7 @@ static void menu_change(int8_t dir) {
     }
     break;
   case 3: joy_type = (uint8_t)((joy_type + PLAT_JOY_TYPES + dir) % PLAT_JOY_TYPES); break;
-  default: input_cycle(menu_item - MENU_FIXED, dir); break;
+  default: if (menu_item != MENU_NAME_ROW) input_cycle(menu_item - MENU_FIXED, dir); break;
   }
   menu_validate();
 }
@@ -408,7 +413,7 @@ static void title_menu(void) {
   uint8_t edge = k & ~menu_prev_keys;
   char num[2];
   menu_prev_keys = k;
-  rows = MENU_FIXED + MENU_PLAYER_ROWS;
+  rows = MENU_FIXED + MENU_PLAYER_ROWS + (menu_net != NET_OFF);   /* + NAME in a network game */
   if (menu_locked) edge = 0;
   if ((edge & KEY_UP) && menu_item > 0) {
     menu_item--;
@@ -441,6 +446,7 @@ static void title_menu(void) {
       menu_row(MENU_FIXED + i, "PLAYER", C_PLAYER_DIGIT(i),
                (menu_inputs[i] == INPUT_KBD_A && menu_fire_cr) ? plat_kbd_a_alt_name : plat_input_name(menu_inputs[i]),
                menu_item == MENU_FIXED + i);
+    if (menu_net != NET_OFF) menu_row(MENU_NAME_ROW, "NAME", 0, menu_name, menu_item == MENU_NAME_ROW);
     p = draw_at(3, TR(20));
     p[0] = T_ARR_UP; p[1] = T_ARR_DOWN; title_text(p + 3, "SELECT");
     p[11] = T_ARR_LEFT; p[12] = T_ARR_RIGHT; title_text(p + 14, "CHANGE");
@@ -518,7 +524,7 @@ static uint8_t lb_msg[32];            /* a message in or out (static: off the st
 
 static void lb_clear(void) { memset(lobby_lines, 0, sizeof(lobby_lines)); lobby_hl = 0; }
 
-static void lb_line(uint8_t row, const char *s) {      /* a row, centred */
+NOINLINE static void lb_line(uint8_t row, const char *s) {      /* a row, centred */
   uint8_t n = (uint8_t)strlen(s);
   char *d = lobby_lines[row];
   n = (uint8_t)((LB_COLS - n) / 2);
@@ -564,46 +570,48 @@ static void lobby_error(uint8_t r) {
 }
 
 static const char code_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+static const char name_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-/* The room code, starting blank ("- - - -"): type the letters (the cursor
+/* The room code (len 4, from code_alphabet) or the player's name (len 8,
+ * A-Z and 0-9), typed into buf ('-' blank): type the letters (the cursor
  * advances), or step through the alphabet with UP/DOWN and move with
- * LEFT/RIGHT; DEL clears a letter. SPACE with four letters, or with none:
- * a host's random code, a joiner's list of the open rooms. The code is
- * typed into net_code ('-' blank). Returns 0 = cancelled. */
-static uint8_t lobby_enter_code(void) {
-  uint8_t pos = 0, i, n, edge, key, last_key = 0xff, host = menu_net == NET_HOST;
-  static char line[8];
-  const char *q;
-  memset(net_code, '-', 4);
+ * LEFT/RIGHT; DEL clears a letter. A code ends with SPACE with four letters,
+ * or with none: a host's random code, a joiner's list of the open rooms. A
+ * name ends with SPACE or BREAK, whatever it holds. Returns 0 = cancelled. */
+static uint8_t lobby_enter_code(char *buf, uint8_t len) {
+  uint8_t pos = 0, i, n, edge, key, last_key = 0xff, host = menu_net == NET_HOST, size;
+  static char line[NAME_LEN * 2];
+  const char *q, *alpha = len == 4 ? code_alphabet : name_alphabet;
+  size = (uint8_t)strlen(alpha);
   for (;;) {
-    for (i = n = 0; i < 4; i++) {
-      line[i * 2] = net_code[i]; line[i * 2 + 1] = ' ';
-      if (net_code[i] != '-') n++;
+    for (i = n = 0; i < len; i++) {
+      line[i * 2] = buf[i]; line[i * 2 + 1] = ' ';
+      if (buf[i] != '-') n++;
     }
-    line[7] = 0;
+    line[len * 2 - 1] = 0;
     lb_clear();
-    lb_line(1, host ? "CHOOSE A ROOM CODE" : "TYPE THE ROOM CODE");
+    lb_line(1, len != 4 ? "TYPE YOUR NAME" : host ? "CHOOSE A ROOM CODE" : "TYPE THE ROOM CODE");
     lb_line(3, line); lobby_hl = 1 << 3;
-    lb_line(6, n == 0 ? (host ? "SPACE RANDOM CODE" : "SPACE LIST OF ROOMS")
+    lb_line(6, len != 4 ? "SPACE OK" : n == 0 ? (host ? "SPACE RANDOM CODE" : "SPACE LIST OF ROOMS")
                : n == 4 ? (host ? "SPACE HOST" : "SPACE JOIN") : "");
-    lb_line(7, "BREAK CANCEL");
+    if (len == 4) lb_line(7, "BREAK CANCEL");
     edge = lobby_frame();
-    *draw_at(MENU_X + 13 + pos * 2, MENU_Y + 5) = T_ARR_UP;
+    *draw_at(MENU_X + 17 - len + pos * 2, MENU_Y + 5) = T_ARR_UP;      /* under the line, centred */
     key = ((lobby_keys & KEY_SPACE) && lobby_chr != 0x1b) ? 0 : lobby_chr;   /* fire: not a typed key (a Sinclair
                                                                             stick's fire is 0, DEL); BREAK stays BREAK */
     if (key != last_key) {                /* a key typed: not a direction too (the Spectrum's Q A O P) */
       last_key = key;
       if (key == 0x1b) return 0;
       if (key == 8) {                     /* DEL: this letter, or the one before when this is blank */
-        if (pos > 0 && net_code[pos] == '-') pos--;
-        net_code[pos] = '-';
+        if (pos > 0 && buf[pos] == '-') pos--;
+        buf[pos] = '-';
         continue;
       }
       if (key) {
-        q = strchr(code_alphabet, key);
+        q = strchr(alpha, key);
         if (q) {
-          net_code[pos] = (char)key;
-          if (pos < 3) pos++;
+          buf[pos] = (char)key;
+          if (pos < len - 1) pos++;
           plat_tone(0x030a, 14);
         } else plat_tone(0x0a0a, 14);     /* I and O are not used in codes */
         continue;
@@ -611,14 +619,16 @@ static uint8_t lobby_enter_code(void) {
     }
     if (key) continue;                    /* a key held: no direction (the Spectrum's Q A O P) */
     if (edge & (KEY_UP | KEY_DOWN)) {
-      q = strchr(code_alphabet, net_code[pos]);
-      i = q ? (uint8_t)(q - code_alphabet) : (edge & KEY_UP) ? 23 : 0;     /* blank: UP gives A, DOWN Z */
-      net_code[pos] = code_alphabet[(edge & KEY_UP) ? (i + 1) % 24 : (i + 23) % 24];
+      q = strchr(alpha, buf[pos]);
+      i = q ? (uint8_t)(q - alpha) : 0xff;                               /* blank: UP gives A, DOWN the last */
+      if (edge & KEY_UP) i = i >= size - 1 ? 0 : i + 1;
+      else i = (uint8_t)(i - 1) >= size - 1 ? size - 1 : i - 1;
+      buf[pos] = alpha[i];
       plat_tone(0x030a, 14);
     }
-    if ((edge & KEY_RIGHT) && pos < 3) pos++;
+    if ((edge & KEY_RIGHT) && pos < len - 1) pos++;
     if ((edge & KEY_LEFT) && pos > 0) pos--;
-    if ((edge & KEY_SPACE) && (n == 0 || n == 4)) return 1;
+    if ((edge & KEY_SPACE) && (len != 4 || n == 0 || n == 4)) return 1;
   }
 }
 
@@ -644,14 +654,16 @@ static uint8_t lobby_join(const char *code) {
   lb_count = lb_acked = lb_keys = lb_quiet = lb_wait = lb_heard = lb_flags = lb_go = lb_deaf = 0;
   lb_msg[0] = UP_HELLO; lb_msg[1] = 1; lb_msg[2] = menu_local; lb_msg[3] = menu_mode;   /* version 1 */
   memcpy(lb_msg + 4, lb_chosen, 4);
-  net_msg_send(RELAY, lb_msg, 8);
+  memcpy(lb_msg + 8, menu_name, NAME_LEN);          /* the name: ends at its first '-' */
+  net_msg_send(RELAY, lb_msg, 8 + NAME_LEN);
   return 0;
 }
 
 /* from the title: the code, then the room; 1 = in a room */
 static uint8_t lobby_open(void) {
   uint8_t blank;
-  if (!lobby_enter_code()) return 0;
+  memset(net_code, '-', 4);
+  if (!lobby_enter_code(net_code, 4)) return 0;
   blank = net_code[0] == '-';
   memset(lb_chosen, 0, 4);
   if (menu_net == NET_HOST) {
@@ -768,7 +780,11 @@ static void title_screen(void) {
     do { title_frame(); } while (!(plat_keys_a() & KEY_SPACE));
     if (menu_net == NET_OFF || net_device != NETDEV_NET) return;
     while (plat_keys_a() & KEY_SPACE) title_frame();
-    if (lobby_open() && lobby()) return;
+    if (menu_item == MENU_NAME_ROW) {                 /* SPACE on NAME: the name, then the cursor on top (SPACE starts) */
+      lobby_enter_code(menu_name, NAME_LEN);
+      menu_item = 0;
+    }
+    else if (lobby_open() && lobby()) return;
   }
 }
 
