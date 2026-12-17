@@ -1222,6 +1222,14 @@ async def t_permanent():
         awake.append(b)
         check(r and r["op"] == "room" and r["slot"] == 1, "a second join: slot 1")
         check(await a.wait(lambda: "SPACE START" in a.rows[7] and a.rows[2].startswith("2 ")), "the host can start")
+        cd = [await Client(n).open() for n in "CD"]
+        for x in cd:
+            await x.join("PLAY")
+        # (the production relay writes a room's registry row 6 times at once, then once in 15 s)
+        check(await v.wait(lambda: v.rows[1].split()[:4] == ["PLAY", "DM", "4P", "FULL"], 35),
+              f"full, it is still listed, as FULL: {v.rows[1]!r}")
+        await close_all(cd)
+        await a.wait(lambda: a.ops("members")[-1]["count"] == 2)
         await a.tap(LEFT)
         check(await a.wait(lambda: "CO-OP" in a.rows[0]), "and change the mode")
         s = await start_match([a, b])
@@ -1241,6 +1249,24 @@ async def t_permanent():
         check(await c.wait(lambda: "DEATHMATCH" in c.rows[0] and c.rows[1].endswith("0 0") and "SPACE START" in c.rows[7]),
               f"with its new host's mode, no old scores: {c.rows[:2]}")
         await c.close()
+        # a deploy drops the sockets without their close handlers: the room's stored record stays. The next
+        # join must find PLAY empty (a new room of its own build), not that record (production relay only)
+        o = await Client("O").open()
+        await o.join("PLAY", build=BUILD + 7)
+        await o.wait(lambda: o.rows[0].startswith("ROOM PLAY"))
+        await o.send({"op": "test-orphan"})
+        if await o.wait(lambda: o.ops("test-orphaned"), 3):
+            await o.close()
+            await asyncio.sleep(1)
+            n = await Client("N").open()
+            r = await n.join("PLAY")
+            check(r and r["op"] == "room" and r["slot"] == 0, f"after a deploy-like loss PLAY is made afresh ({r})")
+            check(await n.wait(lambda: n.rows[0].startswith("ROOM PLAY") and n.hl[1] and n.rows[1].endswith(" 0")),
+                  "its joiner the host, nothing of the old room")
+            await n.close()
+        else:
+            print("     (no orphan hook: the deploy case skipped)")
+            await o.close()
         h = await Client("H").open(ip=test_ip())
         await h.create(code=b"CZSK")
         check(await h.wait(lambda: "CZSK TAKEN" in h.rows[0]), "a chosen code cannot be a permanent room's (TAKEN)")

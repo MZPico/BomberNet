@@ -784,7 +784,8 @@ for BomberNet's game id only, never made by a player:
 - **Always listed, first.** The list room shows them first, empty or not:
   an empty one as `PLAY  EMPTY - JOIN TO HOST` (to viewers of any build: any
   build may make it), one with someone in it as its usual row (to viewers
-  of its build only), even when full. GET `/net/rooms` gives an empty one
+  of its build only), even when full (its row then says `FULL`, and the
+  site's page gives it no Join). GET `/net/rooms` gives an empty one
   with `"state": "empty"` and `"build": null`, and mzpico.com's page shows it
   with Join.
 - **Nothing while empty.** An empty permanent room has no object, no
