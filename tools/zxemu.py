@@ -35,7 +35,9 @@ at turbo): about 1 % slower, the safe side. The effective clock: the
 eLeMeNt's as its speed register says (TURBO_MHZ overrides any turbo
 speed); the Next's 28 MHz as 22.5 MHz by default (NEXT_28_MHZ: its wait
 states, measured on a real Next at 22.5 MHz and more), its 7 and 14 MHz
-as they are."""
+as they are. NEXT_NO_TURBO=1: a Next that refuses turbo (nextreg 07h's
+bits 5:4 stay 0); ELEMENT_NO_SPEED=1: an eLeMeNt firmware without the
+speed register (reads FFh)."""
 import os, re, select, socket, struct, sys, time, zlib
 import zx
 from zx._device import KeyStroke
@@ -207,6 +209,7 @@ class Esp01:
         if hi == 0x14: return self.read()
         if hi == 0x79:
             r = self.sel.get(0x78)
+            if r == 0x30 and os.environ.get('ELEMENT_NO_SPEED'): return 0xff   # a firmware without the speed register
             return 0xe1 if r == 0xff else self.speed if r == 0x30 else 0x00
         if hi == 0x71: return self.reg5 if self.sel.get(0x70) == 5 else 0xff
         return 0xff                                # no MB03+ (773Bh), the rest unused here
@@ -215,7 +218,7 @@ class Esp01:
         hi = addr >> 8
         if hi in (0x78, 0x70, 0x7c): self.sel[hi] = v
         elif hi == 0x13: self.write(v)
-        elif hi == 0x79 and self.sel.get(0x78) == 0x30: self.speed = v & 7
+        elif hi == 0x79 and self.sel.get(0x78) == 0x30 and not os.environ.get('ELEMENT_NO_SPEED'): self.speed = v & 7
         elif hi == 0x71 and self.sel.get(0x70) == 5:
             if v & 1 and not self.reg5 & 1:        # powered up: a fresh module after its start-up text
                 self.reset(); self.out_t = self.z.now() + 3500000 // 2; self.out = bytearray(b'\r\nready\r\n')
@@ -272,8 +275,9 @@ class NextEsp(Esp01):
         super().__init__(z, relay)
 
     def mult(self):
-        """the CPU clock in units of 3.5 MHz: nextreg 07h bits 1:0 (3.5, 7, 14, 28 MHz)"""
-        sp = self.nregs[0x07] & 3
+        """the CPU clock in units of 3.5 MHz: nextreg 07h bits 1:0 (3.5, 7, 14, 28 MHz); NEXT_NO_TURBO=1: a Next
+        that refuses turbo (bits 5:4 stay 0)"""
+        sp = 0 if os.environ.get('NEXT_NO_TURBO') else self.nregs[0x07] & 3
         if not sp: return 1
         if os.environ.get('TURBO_MHZ'): return float(os.environ['TURBO_MHZ']) / 3.5
         return (2, 4, float(os.environ.get('NEXT_28_MHZ', 22.5)) / 3.5)[sp - 1]
@@ -314,7 +318,8 @@ class NextEsp(Esp01):
         if hi == 0x15: return self.uart_sel & 0x47
         if hi == 0x16: return self.frame
         if hi == 0x25:
-            if self.nr_sel == 0x07: return (self.nregs[0x07] & 3) * 0x11     # bits 5:4 the speed now, 1:0 the one set
+            if self.nr_sel == 0x07:                                 # bits 5:4 the speed now, 1:0 the one set
+                return (self.nregs[0x07] & 3) | (0 if os.environ.get('NEXT_NO_TURBO') else (self.nregs[0x07] & 3) << 4)
             return self.nregs.get(self.nr_sel, 0x00)
         return 0xff
 
