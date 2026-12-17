@@ -7,12 +7,13 @@ The continuous integration (GitHub Actions) builds every machine on each pull
 request (`.github/workflows/build.yml`), runs the deterministic tests
 (`test.yml`) and the real emulators (`emulators.yml`, also nightly), and a
 tag `v*` drafts a release with every machine's files (`release.yml`).
-A tag with a suffix, `v0.4.0-rc1` or `v0.4.0-beta1`, drafts a **pre-release**
+A tag with a suffix, `v0.4.0-rc1` or `v0.4.0-rc2`, drafts a **pre-release**
 for testers instead: every file's relay set to `staging.mzpico.com:80` by
 `tools/set_relay.py` (the MZ-800 takes its card's, the browser its site's),
 notes that say it is a test build, and the last release kept "Latest". The
 tag always equals `GAME_VERSION`, which the title shows in at most 9
-characters (`0.4.0-RC1` then, without the V).
+characters (`0.4.0-RC1` then, without the V): `release.yml` and a check in
+`game.h` refuse a longer one.
 Pinned tool versions: `tools/ci/toolchains.env`.
 
 **A release whose `BUILD_ID` changed** (`c/core/game.h`) needs on mzpico.com,
