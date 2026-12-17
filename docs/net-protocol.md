@@ -480,11 +480,13 @@ one makes it a lasting room of the joiner's build with the joiner as host
 other, except that the host's UP and DOWN do not change LISTED. Only the
 build `RELAY_PERMANENT_BUILD` may join one (another gets error 6, empty
 room or not), and the lists show them to that build only. A host that
-starts no match for `RELAY_PERMANENT_HOST_S` (120 s) while 2 or more
-machines are in the lobby passes the role to the next in join order and
-goes last itself; row 5 says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST
-NOW`). The time restarts at each host change and match end, and while the
-room has one machine. When its
+starts no match for `RELAY_PERMANENT_HOST_S` (120 s, from the room's making,
+its becoming host or a match's end only) while 2 or more machines are in the
+lobby passes the role to the next in join order and goes last itself; row 5
+says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST NOW`). Not within
+`RELAY_PERMANENT_GRACE_S` (20 s) of the first join after its time started,
+unless it has removed a machine since; not while it holds SPACE, for
+`RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
 last member leaves, or it closes idle, it is gone; the next join makes it
 again. The list room shows them first: an empty one as
 `PLAY  EMPTY - JOIN TO HOST` to every build, one in use as its usual row to
@@ -510,6 +512,8 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_PERMANENT` | `PLAY,CZSK` | the permanent rooms' codes, comma-separated (BomberNet's only; empty: none) |
 | `RELAY_PERMANENT_BUILD` | 0x0800 | the only build the permanent rooms take (BomberNet's current `BUILD_ID`) |
 | `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long with 2 machines in passes the role on |
+| `RELAY_PERMANENT_GRACE_S` | 20 | ... not within this long of the first join since its time started, unless it removed a machine |
+| `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while it holds SPACE, for this long at most |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
 
 Behind a proxy, `relay.py` counts failed joins against the client's address

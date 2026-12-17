@@ -307,6 +307,29 @@ def sitout(port):
     compare((a, b, c), 'A, B and C')
 
 
+def aftermatch(port):
+    """start-on-release right after a match: a quick SPACE as soon as the lobby is back starts the next one,
+    also after a match B sat out (A plays it alone with 2 players)"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a, local=2); join(b, code)
+    for k in range(4):
+        wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+        if k == 1:                                          # B sits this one out
+            a.tap(SPACE)
+            wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 10, 'B: the countdown')
+            b.brk(True)
+            wait(lambda: b.has('YOU SIT OUT THIS MATCH'), 5, 'B: sitting out')
+            wait(lambda: not a.title(), 10, 'A in the match alone')
+            b.brk(False)
+            end_match((a,))
+        else:
+            clear(a, b)
+            a.tap(SPACE, 0.08)                              # a quick tap: a few frames down
+            wait(lambda: not a.title() and not b.title(), 15, f'match {k + 1} started by a quick SPACE')
+            end_match((a, b))
+            compare((a, b), f'match {k + 1}')
+
+
 def cancel(port):
     """the host's BREAK in the countdown cancels; held on, it does not leave the room"""
     a, b = Machine('A', port), Machine('B', port)
@@ -519,7 +542,7 @@ def permanent(port):
 def permhost(port):
     """PLAY's host that starts nothing for RELAY_PERMANENT_HOST_S (here 6 s) with 2 machines passes the role on:
     the next machine starts, the old host plays as a member"""
-    r = Relay(port + 50, RELAY_COUNTDOWN_S=2, RELAY_PERMANENT_HOST_S=6)
+    r = Relay(port + 50, RELAY_COUNTDOWN_S=2, RELAY_PERMANENT_HOST_S=6, RELAY_PERMANENT_GRACE_S=2)
     try:
         a, b = Machine('A', port + 50), Machine('B', port + 50)
         join(a, 'PLAY', expect='ROOM PLAY')
@@ -831,7 +854,8 @@ SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
-             'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost}
+             'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
+             'aftermatch': aftermatch}
 
 
 if __name__ == '__main__':

@@ -229,7 +229,11 @@ def join(m, local, code='', typed=False, expect='MACHINE 1 STARTS'):
 def start(hm, players, others=()):
     until(lambda: hm.has('SPACE START'), 300, f'{hm.name}: SPACE START')
     for m in players: m.kpos = 0
-    tap(hm, 'SPACE', 4)
+    # SPACE starts when it is let go; a tap shorter than one lobby loop (busy right after a match, its lines
+    # coming in) is never seen by the game, as a player's: tap longer, and again until the countdown shows
+    for _ in range(4):
+        tap(hm, 'SPACE', 10)
+        if frames(150, lambda: hm.has('MATCH STARTS') or all(m.in_match() for m in players)): break
     until(lambda: all(m.in_match() for m in players), 1500, 'the match started on ' + ' '.join(m.name for m in players))
     for m in others: assert not m.in_match(), f'{m.name} plays but should not'
     print(f'in game: {" ".join(m.name for m in players)}: seats {hm.r8("_net_total")} {hm.rd("_net_table", 4).hex()} '

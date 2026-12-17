@@ -784,16 +784,31 @@ for BomberNet's game id only, never made by a player:
 - **Otherwise a lasting room.** The host passes on, removes machines, names
   show, matches run as anywhere. Only LISTED is fixed: the host's UP and
   DOWN do nothing there, and row 6 reads `OPEN TO ALL - ALWAYS LISTED`.
-- **No squatting on the host role.** While 2 or more machines are in the
-  lobby, a host that starts no match for `RELAY_PERMANENT_HOST_S` (120 s)
-  passes the role on to the next machine in join order, as if it had left;
-  it stays in the room as a member (last in join order now), and everybody's
-  row 5 says `ANNA IS HOST NOW` (the new host's name, else `MACHINE 1 IS
-  HOST NOW`: its row is 1). The time runs from the room's making, each host
-  change, each match's end, and from the room having had one machine only;
-  a host alone keeps the role, and one in the middle of the removal chord,
-  or of a countdown, is not passed over. Ordinary rooms are the host's for as
-  long as it stays.
+- **No squatting on the host role.** A host's time,
+  `RELAY_PERMANENT_HOST_S` (120 s), starts when the room is made, when it
+  becomes host and when a match ends, and at nothing else: joins, leaves and
+  removals do not restart it. When it is up and 2 or more machines are in the
+  lobby, the role passes to the next machine in join order, as if the host
+  had left; the old host stays as a member, last in join order, and everybody's
+  row 5 says `ANNA IS HOST NOW` (the new host's name, else `MACHINE 1 IS HOST
+  NOW`: its row is 1). Exceptions, each bounded:
+  - the first machine to join after the host's time started gives it
+    `RELAY_PERMANENT_GRACE_S` (20 s) from that join, once: a lone host that
+    waited gets the chance to start; more joins do not extend it. No grace
+    when the host has removed a machine since its time started;
+  - a host holding SPACE (the chord) is passed over at most
+    `RELAY_PERMANENT_HOLD_S` (10 s) after the pass came due; then the pass
+    happens anyway, and its chord is cleared;
+  - not during a countdown or a match.
+  The production relay keeps the time and the new join order in the room's
+  record, one write, so an eviction cannot pass twice; it sets one alarm for
+  the next real deadline (the time's end, the grace's end, the hold's end),
+  never one in the past. Measured with a squatting script (the host holds
+  SPACE and moves the marker, a joiner comes and goes every 3 s) and test
+  times (8 s, 3 s, 3 s): the role passed every 10 s or so, 24 alarms a
+  minute; at the real times about 3 alarms per 130 s pass, plus the
+  registry's own (a row write at most every 15 s while the room changes).
+  Ordinary rooms are the host's for as long as it stays.
 - **Emptied, it is gone** as any room (the last member leaving, the idle
   close): the next join makes it afresh, with the default settings (mode
   from that joiner, LISTED yes, no scores, no removal blocks).
@@ -1002,6 +1017,8 @@ them for the tests. The defaults:
 | `RELAY_PERMANENT` | `PLAY,CZSK` | the permanent rooms' codes (BomberNet's only; empty: none) |
 | `RELAY_PERMANENT_BUILD` | 0x0800 | the only build the permanent rooms take (bumped with each `BUILD_ID`) |
 | `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long, with 2 machines in, passes the role on |
+| `RELAY_PERMANENT_GRACE_S` | 20 | ... not before this long after the first join since its time started (unless it removed a machine) |
+| `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while it holds SPACE, for this long at most |
 
 `relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
 checked. Behind a proxy, uvicorn's `--forwarded-allow-ips` (default

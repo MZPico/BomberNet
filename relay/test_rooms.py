@@ -30,11 +30,13 @@ GAME, BUILD = 0x424E, 0x0101
 SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
             "RELAY_IDLE_S": "8", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
             "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1",
-            "RELAY_PERMANENT_BUILD": str(BUILD), "RELAY_PERMANENT_HOST_S": "8"}
+            "RELAY_PERMANENT_BUILD": str(BUILD), "RELAY_PERMANENT_HOST_S": "8", "RELAY_PERMANENT_GRACE_S": "3",
+            "RELAY_PERMANENT_HOLD_S": "3"}
 GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S, REMOVED_S = (float(SETTINGS[k]) for k in (
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S",
     "RELAY_REMOVED_S"))
-PERMANENT_HOST_S = float(SETTINGS["RELAY_PERMANENT_HOST_S"])
+PERMANENT_HOST_S, GRACE_S, HOLD_S = (float(SETTINGS[k]) for k in (
+    "RELAY_PERMANENT_HOST_S", "RELAY_PERMANENT_GRACE_S", "RELAY_PERMANENT_HOLD_S"))
 URL = sys.argv[1] if len(sys.argv) > 1 else None
 TCP = None                      # (host, port) of the relay's JSON-lines port, when we started it
 
@@ -1230,29 +1232,54 @@ async def t_permanent():
         await asyncio.sleep(PERMANENT_HOST_S + 1.5)
         check(a.hl[1] and "LEFT RIGHT MODE" in a.rows[7], "a host alone keeps the role past the time")
         w = await Client("W").open()
-        b = await Client("B").open()
+        b = await Client("B").open(ip=test_ip())
         r = await b.join("PLAY")
         awake.append(b)
         check(r and r["op"] == "room" and r["slot"] == 1, "a second join: slot 1")
         r = await w.join("PLAY", build=BUILD + 7)
         check(r and r["op"] == "error" and r["code"] == 6, "another build cannot join it in use either")
         await w.close()
-        check(await a.wait(lambda: "SPACE START" in a.rows[7] and a.rows[2].startswith("2 ")), "the host can start")
-        await a.tap(LEFT)
-        check(await a.wait(lambda: "CO-OP" in a.rows[0]), "and change the mode")
-        s = await start_match([a, b])
-        check(s[0] and s[1] and s[0]["mask"] == 0b11, "a match in it")
-        await play([a, b], range(3))
-        await finish([a, b], end_msg(mode=0))
-        check(await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7]), "a host who started in time keeps the role")
-        await asyncio.sleep(PERMANENT_HOST_S - 2)
-        check(a.hl[1] and "SPACE START" in a.rows[7], "the time runs from the match's end")
-        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7] and "MACHINE 1 IS HOST NOW" in b.rows[5], 6)
+        await asyncio.sleep(GRACE_S - 1.5)
+        check(a.hl[1], "past its time, the lone host keeps the role while a newcomer's grace runs")
+        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7] and "MACHINE 1 IS HOST NOW" in b.rows[5], 4)
               and await a.wait(lambda: "MACHINE 1 STARTS" in a.rows[7] and "MACHINE 1 IS HOST NOW" in a.rows[5]
                                and a.rows[2].startswith("2 ") and a.hl[2]),
-              f"no start for the time with 2 machines: the next is host, the old host a member, and all are told "
-              f"({b.rows[5]!r}, {a.rows[1:3]})")
+              f"no start in the grace: the next is host, the old host a member, and all are told ({b.rows[5]!r}, {a.rows[1:3]})")
         check(a.ops("members")[-1]["count"] == 2 and not a.closed(), "the old host stays")
+        await b.tap(LEFT)
+        check(await b.wait(lambda: "CO-OP" in b.rows[0]), "the new host changes the mode")
+        s = await start_match([b, a])
+        check(s[0] and s[1] and s[0]["mask"] == 0b11, "and starts in time: a match")
+        await play([a, b], range(3))
+        await finish([a, b], end_msg(mode=0))
+        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7]), "a host who started in time keeps the role")
+        await asyncio.sleep(PERMANENT_HOST_S - 2.5)
+        check(b.hl[1], "its time runs from the match's end")
+        n0 = None
+        await b.send({"op": "test-alarms"})
+        if await b.wait(lambda: b.ops("test-alarms"), 2):
+            n0 = b.ops("test-alarms")[-1]["n"]
+        await b.press(SPACE)                         # held: the chord defers the pass, HOLD_S at most
+        check(await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7], 2.5 + HOLD_S + 3),
+              "a host holding SPACE past its time loses the role after the hold limit")
+        if n0 is not None:
+            await b.send({"op": "test-alarms"})
+            await b.wait(lambda: len(b.ops("test-alarms")) >= 2, 2)
+            n1 = b.ops("test-alarms")[-1]["n"]
+            check(n1 - n0 <= 6, f"alarms while SPACE was held: {n1 - n0} (bounded)")
+        await b.press(0)
+        # A is host again; it removes B, waits out its time alone, and the next joiner takes the role at once
+        await a.press(SPACE); await a.press(SPACE | DOWN)
+        await a.wait(lambda: a.rows[2].endswith("REMOVE"))
+        await a.press(SPACE | DOWN | LEFT); await a.press(0)
+        check(await a.wait(lambda: a.ops("members")[-1]["count"] == 1, 5), "the host removes the joiner")
+        await asyncio.sleep(PERMANENT_HOST_S + 0.5)
+        e = await Client("E").open(ip=test_ip())
+        await e.join("PLAY")
+        awake.append(e)
+        check(await e.wait(lambda: e.hl[1] and "SPACE START" in e.rows[7], GRACE_S - 0.5) and not a.hl[1],
+              "a host that removed a machine and started nothing: the next joiner is host at once, no grace")
+        b = e
         cd = [await Client(n).open() for n in "CD"]
         for x in cd:
             await x.join("PLAY")
@@ -1260,6 +1287,7 @@ async def t_permanent():
         check(await v.wait(lambda: v.rows[1].split()[2:4] == ["4P", "FULL"], 35), f"full, it is still listed, as FULL: {v.rows[1]!r}")
         await close_all(cd)
         await a.wait(lambda: a.ops("members")[-1]["count"] == 2)
+        await asyncio.sleep(0.5)
         host, other = (b, a) if b.hl[1] else (a, b)
         awake.remove(host)
         await host.close()
