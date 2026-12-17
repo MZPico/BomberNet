@@ -17,6 +17,9 @@
 #include "tcp.h"
 #include "platform.h"                     /* ASM_ARGS */
 #include "bank6_entries.h"
+#ifdef PLAT_RUNAHEAD
+#include "game.h"                                /* net_runahead_cap, NET_DELAY_MAX */
+#endif
 
 #define STAGE_SIZE 170                         /* 5DAAh-5DBFh: the machine's name (bank6.c) */
 #define b6_stage ((uint8_t *)0x5d00)
@@ -149,6 +152,9 @@ static uint8_t b6_present(void) __naked {
   __endasm;
 }
 
+static uint16_t k;                               /* static: smaller code on the Z80 (sccz80 above all) */
+static uint8_t r;
+
 static uint8_t ready(void) {
   if (!b6_state) {
     b6_state = 2;
@@ -158,7 +164,16 @@ static uint8_t ready(void) {
 }
 
 uint8_t tcp_present(void) {
+#ifdef PLAT_RUNAHEAD
+  /* The run-ahead (docs/rollback-plan.md) only where bank 6 found a Next or
+   * an eLeMeNt and set its CPU to turbo (bank6_present): at 3.5 MHz a step
+   * ahead costs 100 ms, so a 128K, an MB03+'s or a slow one plays lockstep */
+  r = ready() && (uint8_t)bank_call(BANK6_TCP_PRESENT, 0, 0);
+  net_runahead_cap = b6_state == 1 && *(volatile uint8_t *)ZX128_TURBO_AT ? NET_DELAY_MAX : 0;
+  return r;
+#else
   return ready() && (uint8_t)bank_call(BANK6_TCP_PRESENT, 0, 0);
+#endif
 }
 
 uint8_t tcp_open(const char *host, uint16_t port) TCP_ARGS {
@@ -167,8 +182,6 @@ uint8_t tcp_open(const char *host, uint16_t port) TCP_ARGS {
   return (uint8_t)bank_call(BANK6_TCP_OPEN, (uint16_t)b6_stage, port);
 }
 
-static uint16_t k;                               /* static: smaller code on the Z80 (sccz80 above all) */
-static uint8_t r;
 uint8_t tcp_send(const uint8_t *buf, uint16_t n) TCP_ARGS {
   if (!ready()) return 0xfd;
   for (; n; buf += k, n -= k) {

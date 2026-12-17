@@ -180,7 +180,8 @@ static void frame(void) {
   frame_break();
   present_frame();
 #ifdef PLAT_RUNAHEAD
-  if (net_active && net_runahead_step()) return;  /* the agreed frames again, then the guessed ones (netplay.c) */
+  if (net_active && net_runahead_cap && net_runahead_step()) return;   /* the agreed frames again, then the guessed
+                                                  ones (netplay.c); cap 0: plain lockstep, its own path below */
 #endif
   sim_frame_begin();
   input_poll();

@@ -18,6 +18,10 @@
 #define PLAT_ASM_MARK 1         /* mark_tile, mark_blast, mark_rows in cpu/z80/loops.c */
 #ifdef ZX128                    /* the relay's statistics: &pf= (docs/net-protocol.md) */
 #define NET_PLATFORM_AT 0x5daa  /* bank 6 writes "&pf=element-zx-128k" or "&pf=zx-spectrum-next" there */
+#define PLAT_RUNAHEAD 1         /* a frame ahead of the agreed one in a match (docs/rollback-plan.md): only on a
+                                   Next or an eLeMeNt that bank 6 found and set to turbo (ZX128_TURBO_AT, tcp_bank6.c);
+                                   at 3.5 MHz the lead stays 0 */
+#define ZX128_TURBO_AT 0x5dbf   /* bank 6 writes 1 there when it set the CPU to 14 MHz or more, else 0 */
 #else
 #define NET_PLATFORM "zx-spectrum-48k"
 #endif
