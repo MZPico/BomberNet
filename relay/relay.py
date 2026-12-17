@@ -1263,7 +1263,7 @@ class LastingRoom:
 
     def list_row(self) -> str:
         machines = " ".join(MACHINES.get(m.conn.platform, ("", "OTHER"))[1] for m in self.members)
-        state = "PLAY" if self.state in PLAYING else "WAIT"
+        state = "FULL" if len(self.members) >= SLOTS else "PLAY" if self.state in PLAYING else "WAIT"   # (FULL: a permanent room)
         text = f"{self.alias or self.code}  {self.module.mode_short(self.mode)}  {self.all_players()}P  {state}  {machines}"
         return clean(text).rstrip()
 
