@@ -21,6 +21,7 @@ gone) apart; a run-ahead build's lead (the frames its picture is ahead of the ag
   RUNAHEAD=0 ...                         A plays lockstep at turbo too (its net_runahead_cap 0)
   LEAD_MIN=50 ...                        fail unless A's lead is above 0 in at least 50 % of its frames
   LEAD_MAX=0 ...                         fail when A's lead is ever above it
+  CAP_MAX=0 ...                          fail when A's net_runahead_cap (the lead allowed) is above it
   LATE_MAX=2 ...                         fail when more than 2 % of A's frames are slow (four TV frames or more)
   RA_LOG=build/ra ...                    each run-ahead machine's frames as build/ra.<name>.csv
   KEYLAG=150 ...                         A's player 1 moves now and then on its own keys (the others as
@@ -545,6 +546,9 @@ def ra_summary():
     if sy and E('LEAD_MIN'):
         k = sum(x[1] > 0 for x in sy) / len(sy) * 100
         check(k >= float(E('LEAD_MIN')), f'A\'s lead above 0 in {k:.0f} % of its frames (LEAD_MIN {E("LEAD_MIN")})')
+    if E('CAP_MAX'):
+        k = a.r8('_net_runahead_cap') if a.ra else 0
+        check(k <= int(E('CAP_MAX')), f'A\'s net_runahead_cap {k} (CAP_MAX {E("CAP_MAX")})')
     if sy and E('LEAD_MAX'):
         k = max(x[1] for x in sy)
         check(k <= int(E('LEAD_MAX')), f'A\'s lead at most {k} (LEAD_MAX {E("LEAD_MAX")})')
@@ -689,7 +693,7 @@ while min(done.values()) < N and a.z.now() < end:
         if not m.abort and m.r8('_net_abort'): m.abort = m.r8('_net_abort')
         if cut_t is not None and cut_after is None and a.abort:   # when A gave up (before it hangs up)
             cut_after = (a.z.now() - cut_t) / (a.z.FL * 50)                    # (T-states a second: FL x 50)
-    if CUT_AT and cut_after is not None and a.z.now() > cut_t + int((cut_after + 8) * 3500000): break
+    if CUT_AT and cut_after is not None and a.z.now() > cut_t + int((cut_after + 8) * a.z.FL * 50): break
     if BREAK_AT and done[a] > BREAK_AT + 17 and not a.in_match(): break
     if kl and (kl.done() or not a.in_match()): break
 aborts = tuple(m.abort or m.r8('_net_abort') for m in MS)

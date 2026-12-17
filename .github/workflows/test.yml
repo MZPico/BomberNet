@@ -172,9 +172,9 @@ jobs:
           A_BUILD=build/zx128 B_BUILD=build/zx PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr QUIET=1 LEAD_MIN=2 LATE_MAX=2 build/venv/bin/python tools/lockstep_zx.py 600
           A_BUILD=build/zx128 B_BUILD=build/zx A_MB03=1 QUIET=1 LEAD_MAX=0 build/venv/bin/python tools/lockstep_zx.py 300
           A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_MB03=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
-          A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 build/venv/bin/python tools/lockstep_zx.py 200     # a Next refusing turbo
-          A_BUILD=build/zx128 B_BUILD=build/zx ELEMENT_NO_SPEED=1 QUIET=1 LEAD_MAX=0 build/venv/bin/python tools/lockstep_zx.py 200          # no speed register
-          MODE=0 CLEAR_AT=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 900   # co-op: a stage's end,
+          A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 build/venv/bin/python tools/lockstep_zx.py 200     # a Next refusing turbo
+          A_BUILD=build/zx128 B_BUILD=build/zx ELEMENT_NO_SPEED=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 build/venv/bin/python tools/lockstep_zx.py 200          # no speed register
+          MODE=0 CLEAR_AT=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 QUIET=1 LEAD_MIN=2 build/venv/bin/python tools/lockstep_zx.py 900   # co-op: a stage's end,
                                                                                                          # its bonus count, under the run-ahead
       - name: Spectrum lasting room (matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit)
         run: |
