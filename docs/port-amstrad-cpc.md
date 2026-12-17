@@ -262,6 +262,14 @@ C000h, and the stack is the firmware's. Nothing reads a variable before
 `plat_init` clears them (the start-up code's few bytes are not used after
 it); whatever AMSDOS or the ROMs' initialisation (KL ROM WALK) leave
 after the file is cleared with them, and the firmware does not run again.
+One start-up race came with the move, found in review: z88dk's start-up
+code enabled interrupts before `main` with its interposer at 38h, which
+calls the vectors it keeps among the variables. Uncleared, they hold what
+the RAM held before (about 3 % of starts, at 300 interrupts a second, an
+interrupt fell in that window and called garbage). `CRT_ENABLE_EIDI=1`
+keeps interrupts off until `plat_init` has cleared the variables and put
+its own handler in; `tools/lockstep_cpc.py` starts both machines with the
+variables filled with A5h and an interrupt pending all the way to `main`.
 The firmware's RAM above A67Bh is left free: a large buffer could go there
 later, through a section of its own placed at a fixed address.
 

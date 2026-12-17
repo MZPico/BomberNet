@@ -64,9 +64,11 @@ elseif(PLATFORM STREQUAL "cpc")
     # (CRT_TRIM_BSS: not in the file, their start moves with the code) and
     # are zeroed by the game once it has taken the machine over (plat_init).
     # The firmware's RAM above A67Bh is left to the stack (from C000h down).
-    # tools/check_sizes.py checks both ends.
+    # tools/check_sizes.py checks both ends. CRT_ENABLE_EIDI=1: the start-up
+    # code keeps interrupts off (its interposer at 38h would call whatever the
+    # uncleared variables hold); plat_init's own handler turns them on.
     set(CPC_ORG 0x0400)
-    set(TARGET_FLAGS +cpc -create-app -zorg=${CPC_ORG} -pragma-define:CRT_TRIM_BSS=1 -pragma-define:CRT_INITIALIZE_BSS=0
+    set(TARGET_FLAGS +cpc -create-app -zorg=${CPC_ORG} -pragma-define:CRT_TRIM_BSS=1 -pragma-define:CRT_INITIALIZE_BSS=0 -pragma-define:CRT_ENABLE_EIDI=1
                      -pragma-define:CRT_DISABLELOADER=1 -pragma-define:CRT_DISABLE_FIRMWARE_ISR=1
                      -pragma-define:CRT_ENABLE_STDIO=0 -pragma-define:CLIB_OPEN_MAX=0
                      -pragma-define:CLIB_EXIT_STACK_SIZE=0 -pragma-redirect:fputc_cons=cpc_no_console)
