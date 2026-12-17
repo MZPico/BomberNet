@@ -1107,8 +1107,10 @@ async def t_remove():
     # B is in the lobby; A removes it
     await a.press(SPACE); await a.press(SPACE | DOWN)
     await a.wait(lambda: a.rows[2].endswith("REMOVE"))
+    nb = len(b.lines)
     await a.press(SPACE | DOWN | LEFT)
     check(await b.wait(lambda: "THE HOST REMOVED THIS MACHINE" in b.rows[5]), "the removed machine reads why")
+    check(all(r in (5, 6, 7) for r, _ in b.lines[nb:]), "only rows 5 to 7 go to it (nothing fills its window first)")
     check(not b.ops("dropped"), "... before it is dropped")
     d = await b.wait_op("dropped", timeout=5)
     check(d and d["slot"] == b.ops("room")[0]["slot"] and await b.wait(lambda: b.closed()), "then dropped with its slot, and closed")

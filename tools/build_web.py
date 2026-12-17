@@ -46,5 +46,12 @@ if test: target = [os.path.join(out, 'bombernet.js'), '-sENVIRONMENT=node', '-sE
 else: target = [os.path.join(out, 'bombernet.html'), '--shell-file', f'{c}/platform/web/shell.html', '-sENVIRONMENT=web']
 r = subprocess.run([EMCC, *link, *objs, '-o', *target], capture_output=True, text=True)
 if r.returncode: sys.exit(r.stdout[-3000:] + r.stderr[-3000:])
+if not test:                                   # the page says its BUILD_ID (mzpico.com checks its list's Join against it)
+    import re
+    build = re.search(r'#define BUILD_ID\s+(0x[0-9A-Fa-f]+)', open(f'{c}/core/game.h').read()).group(1)
+    page = os.path.join(out, 'bombernet.html')
+    html = open(page).read()
+    if '%BOMBERNET_BUILD%' not in html: sys.exit('bombernet.html: no %BOMBERNET_BUILD% to fill in')
+    open(page, 'w').write(html.replace('%BOMBERNET_BUILD%', build))
 for f in sorted(os.listdir(out)):
     if f.startswith('bombernet.'): print(f'{out}/{f}: {os.path.getsize(os.path.join(out, f))} bytes')
