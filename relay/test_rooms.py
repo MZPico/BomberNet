@@ -1326,6 +1326,25 @@ async def t_permanent():
               and took <= PERMANENT_HOST_S + 2 + COUNTDOWN_S + 3,
               f"a host that starts and cancels again and again loses the role in its time ({cycles} cancels, {took:.1f} s)")
         check(not b.ops("start"), "(no match started meanwhile)")
+        # the new host (A) starts and gives each match up at once (FORFEIT): a match it forfeited restarts
+        # nothing and costs it PENALTY_S, so it loses the role within its time and a few rounds
+        cycles = 0
+        while a.hl[1] and cycles < math.ceil(PERMANENT_HOST_S / PENALTY_S) + 2:
+            st = await start_match([a, b])
+            if not (st[0] and st[1]):
+                break
+            await play([a, b], range(2))
+            n0 = len(b.ops("room"))
+            await a.up(b"\x84")                  # A forfeits
+            await a.wait(lambda: not a.in_match, 3)
+            await b.up(end_msg(frame=2, players=((0, 0), (3, 0), (0, 0), (0, 0))))
+            await b.wait(lambda: len(b.ops("room")) > n0, 5)
+            await a.wait(lambda: "SPACE START" in a.rows[7] or not a.hl[1], 5)
+            cycles += 1
+            await asyncio.sleep(0.3)
+        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7], 4) and not a.hl[1]
+              and cycles <= math.ceil(PERMANENT_HOST_S / PENALTY_S) + 1,
+              f"a host that starts and forfeits again and again loses the role ({cycles} matches)")
         cd = [await Client(n).open(ip=test_ip()) for n in "CD"]   # (A's address is blocked a while: E removed it)
         for x in cd:
             await x.join("PLAY")

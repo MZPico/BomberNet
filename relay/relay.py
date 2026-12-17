@@ -1209,8 +1209,19 @@ class LastingRoom:
             m.entry = None
         for m in self.members:
             m.sitting_out = False
+        if self.permanent:
+            # a permanent room's host time starts afresh at a match's end, but not for a match the host gave up
+            # (it keeps the time used, as if the match had been a pause, and pays as for a removal), nor for one
+            # in which no other machine had a seat (the host alone, the others sitting out)
+            host = self.host
+            forfeit = any(e.forfeited and e.member is host for e in self.roster)
+            others = any(e.seated and e.member is not host for e in self.roster)
+            if forfeit:
+                self.host_used += REMOVE_PENALTY_S
+            elif others:
+                self.host_reset(now)
+            self.acc_at = now
         self.roster = []
-        self.host_reset(now)                     # (a permanent room's host: its time afresh from the match's end)
         self.state, self.note = LOBBY, note
         self.idle_from, self.warned = now, False
         self.post_members()
