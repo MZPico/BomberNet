@@ -37,8 +37,11 @@ lobby keeps the score.
    the room keeps its random code.
 2. **Join one.** Set NETWORK to **JOIN** and press SPACE. Type the room's
    code and press SPACE, or press SPACE with the code blank to see the
-   **open rooms**: UP and DOWN pick one (LEFT and RIGHT turn the pages),
-   SPACE joins it. A room you picked that filled up meanwhile says ROOM NOT
+   **open rooms**, three to a page: each shows its code, the mode, how many
+   players and whether a match is running, and below that who is in it
+   (`ANNA ZX48  BOB MZ800  CPC`: a name and its machine, or just the
+   machine). UP and DOWN pick one (LEFT and RIGHT turn the pages), SPACE
+   joins it. A room you picked that filled up meanwhile says ROOM NOT
    FOUND OR FULL, and the list comes back. In the code entry UP and DOWN
    also step through the letters, LEFT and RIGHT move along the code, and
    DELETE clears a letter. In the browser you can also pick a room from the
@@ -94,6 +97,18 @@ each. The room seats up to four players; a machine left without a seat
 watches the match. Any platforms can share a room; every machine runs the
 same game frame for frame. In a deathmatch the first to win three rounds
 wins the match.
+
+**Your name.** With NETWORK on HOST or JOIN, the last line of the title
+menu is **NAME**. Move to it and press SPACE: type up to eight letters
+(UP and DOWN step through the letters and the digits 0 to 9, LEFT and
+RIGHT move along the name, DELETE clears a letter), then press SPACE. The
+lobby shows your name next to your machine, `1 ANNA     MZ800`, and the
+result line uses it, `ANNA WINS THE MATCH`; the list of open rooms and the
+BomberNet web page show it too. Without a name your machine is shown as
+before. The name stays until the machine is switched off or reset. Names
+are chosen by the players themselves and not checked against anybody;
+names with swear words are shown as no name, and a host who still sees a
+name that does not belong can remove that machine from the lobby.
 
 **Listed and private rooms.** A room is in the list of open rooms unless
 its host switches `LISTED` to NO with UP or DOWN in the lobby. A room that

@@ -187,7 +187,7 @@ jobs:
           }
           relay RELAY_COUNTDOWN_S=2
           MATCHES=3 QUIET=1 build/venv/bin/python tools/lockstep_zx.py
-          CODE=ANNA QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
+          CODE=ANNA PLAYER_NAME=ANNA QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
           JOIN=LIST QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
           SITOUT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
           CANCEL=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100

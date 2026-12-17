@@ -6,7 +6,7 @@ reference relay of its own, with short time limits.
 
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
-Scenarios (default: all): basic, chosen, list, sitout, cancel, away,
+Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, spaceafter, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break. Every match's
@@ -154,6 +154,24 @@ def join(m, code=None, local=1, expect='MACHINE 1 STARTS'):
     if expect: wait(lambda: m.has(expect), 10, f'{m.name}: "{expect}" in its lobby')
 
 
+def set_name(m, letters, downs=0, net=1):
+    """m's name on the title: the NAME row (the last, DOWN until there), SPACE, the letters typed, then DOWN
+    pressed `downs` times on the next place (from blank: 9, 8, ...: the digits have no keys), SPACE"""
+    wait(m.menu, 10, f'{m.name}: on the title')
+    m.setv('menu_net', net)
+    time.sleep(0.2)
+    for _ in range(8): m.tap(DOWN, 0.08)
+    m.tap(SPACE)
+    wait(lambda: m.has('TYPE YOUR NAME'), 5, f'{m.name}: the name entry')
+    m.cmd(f'type {letters}')
+    wait(lambda: m.rows[3].replace(' ', '').startswith(letters), 5, f'{m.name}: {letters} typed')
+    for _ in range(downs): m.tap(DOWN, 0.08)
+    shown = m.rows[3].replace(' ', '').rstrip('-')
+    m.tap(SPACE)
+    wait(m.menu, 5, f'{m.name}: back on the title')
+    return shown
+
+
 def start(hostm, players, secs=15):
     wait(lambda: hostm.has('SPACE START'), 10, f'{hostm.name}: SPACE START')   # (a key before the room is back is not seen)
     hostm.tap(SPACE)
@@ -237,6 +255,36 @@ def basic(port):
         for m in (a, b): m.close()
 
 
+def names(port):
+    """names: A types ANNA, B types BOB and steps to a 9, C has none; the lobby rows show the names next to
+    the machine (C: the machine alone), the result names the winner; the name stays for the next room"""
+    a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
+    try:
+        assert set_name(a, 'ANNA') == 'ANNA'
+        assert set_name(b, 'BOB', downs=1, net=2) == 'BOB9', b.rows[3]
+        code = host(a)
+        join(b, code); join(c, code)
+        wait(lambda: a.has('1 ANNA     PC') and a.has('2 BOB9     PC') and any(r.startswith('3 PC ') for r in a.rows),
+             5, 'A: the names in the rows')
+        assert c.rows[1:4] == a.rows[1:4], (a.rows, c.rows)
+        print('  ' + ' | '.join(a.rows[1:4]), flush=True)
+        for winner in (a, c):                             # a winner with a name, then one without
+            clear(a, b, c)
+            start(a, (a, b, c))
+            w = seats(winner)[0][0]
+            want = ('ANNA' if winner is a else f'PLAYER {w + 1}') + ' WINS THE MATCH'
+            end_match((a, b, c), winner=w, result=want)
+            compare((a, b, c), 'the match')
+            assert a.has(want) and c.has(want), (want, a.rows[5], c.rows[5])
+            print(f'  {a.rows[5].strip()}', flush=True)
+        a.brk(1); time.sleep(0.3); a.brk(0)                # A leaves; its name is kept for the next room
+        wait(a.menu, 10, 'A: back on the title')
+        host(a)
+        wait(lambda: a.has('1 ANNA     PC'), 5, 'A: the name again in a new room')
+    finally:
+        for m in (a, b, c): m.close()
+
+
 def chosen(port):
     """a chosen code: the host types ANNA, the joiner types ANNA; a second host choosing ANNA keeps its random code"""
     a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
@@ -257,13 +305,13 @@ def listed(port):
     host(a); code_c = host(c, mode=0)
     b = Machine('B', port)
     join(b, None, expect='OPEN ROOMS')
-    # (the permanent rooms PLAY and CZSK first, empty)
-    wait(lambda: sum(1 for r in b.rows[1:7] if r.strip()) == 4, 10, 'B: two rooms listed after PLAY and CZSK')
-    print('  ' + ' | '.join(r.strip() for r in b.rows[0:5]), flush=True)
-    assert b.hl[1] and b.rows[1].startswith('PLAY  EMPTY') and b.rows[2].startswith('CZSK  EMPTY'), b.text()
-    assert 'DM' in b.rows[3] and 'CO' in b.rows[4] and '1P  WAIT  PC' in b.rows[3], b.text()
+    # (the permanent rooms PLAY and CZSK first, empty: two lines each)
+    wait(lambda: sum(1 for r in b.rows[1:7] if r.strip()) == 6 and b.rows[5].strip(), 10, 'B: PLAY, CZSK, then two rooms')
+    print('  ' + ' | '.join(r.strip() for r in b.rows[0:7]), flush=True)
+    assert b.hl[1] and b.hl[2] and b.rows[1] == 'PLAY  EMPTY' and b.rows[2] == '  JOIN TO HOST' and b.rows[3] == 'CZSK  EMPTY', b.text()
+    assert 'DM' in b.rows[5] and b.rows[5].endswith('1P  WAIT') and b.rows[6] == '  PC', b.text()
     for _ in range(3): b.tap(DOWN)
-    wait(lambda: b.hl[4] and not b.hl[1], 5, 'B: the highlight on the second room')
+    wait(lambda: 'PAGE 2 OF 2' in b.rows[0] and b.hl[1] and b.hl[2] and 'CO' in b.rows[1], 5, 'B: the highlight on the second room (page 2)')
     c.tap(UP)                                               # C hides its room: LISTED NO
     wait(lambda: c.has('LISTED NO'), 5, 'C: LISTED NO')
     b.tap(SPACE)                                            # B picks C's room (the list it saw)
@@ -277,12 +325,43 @@ def listed(port):
     f, g = Machine('F', port), Machine('G', port)
     wait(lambda: e.has('DM  1P'), 10, 'E: A\'s room listed')
     for _ in range(2): e.tap(DOWN)                          # past PLAY and CZSK
-    wait(lambda: e.hl[3], 5, 'E: the highlight on A\'s room')
+    wait(lambda: e.hl[5] and e.hl[6], 5, 'E: the highlight on A\'s room (two lines)')
     f, g, h = Machine('F', port), Machine('G', port), Machine('H', port)
     for m in (f, g, h): join(m, a.get('code'))              # A's room full now; E's view is older (RELAY_LIST_S)
     e.tap(SPACE)
     wait(lambda: e.has('ROOM NOT FOUND OR FULL'), 10, 'E: ROOM NOT FOUND OR FULL')
     wait(lambda: e.has('OPEN ROOMS'), 10, 'E: the list again')
+
+
+def pages(port):
+    """the list room's pages: PLAY and CZSK (empty), then 4 rooms (the last host named), 3 to a page, two lines
+    each; DOWN and UP move by room across pages, LEFT and RIGHT turn them, SPACE joins the highlighted room"""
+    hs = [Machine(f'H{i}', port) for i in range(4)]
+    try:
+        set_name(hs[3], 'ANNA')
+        codes = [host(h) for h in hs]
+        v = Machine('V', port)
+        join(v, None, expect='OPEN ROOMS')
+        wait(lambda: 'PAGE 1 OF 2' in v.rows[0] and v.rows[5].strip(), 10, 'V: two pages')
+        print('  ' + ' | '.join(r.strip() for r in v.rows), flush=True)
+        assert [v.rows[i][:4] for i in (1, 3, 5)] == ['PLAY', 'CZSK', codes[0]] and v.hl[1] and v.hl[2] and not v.hl[3], v.text()
+        assert v.rows[2] == '  JOIN TO HOST' and v.rows[6] == '  PC', v.text()
+        for _ in range(5): v.tap(DOWN)
+        wait(lambda: 'PAGE 2 OF 2' in v.rows[0] and v.rows[5].startswith(codes[3]) and v.hl[5] and v.hl[6] and not v.hl[1],
+             5, 'V: the named host\'s room on page 2 by DOWN')
+        assert [v.rows[i][:4] for i in (1, 3, 5)] == codes[1:4] and v.rows[6] == '  ANNA PC', v.text()
+        print('  ' + ' | '.join(r.strip() for r in v.rows), flush=True)
+        v.tap(UP); v.tap(UP); v.tap(UP)
+        wait(lambda: 'PAGE 1 OF 2' in v.rows[0] and v.hl[5], 5, 'V: UP back across the page')
+        v.tap(RIGHT)
+        wait(lambda: 'PAGE 2 OF 2' in v.rows[0] and v.hl[1], 5, 'V: RIGHT to page 2')
+        v.tap(DOWN); v.tap(DOWN)
+        wait(lambda: v.hl[5] and v.hl[6], 5, 'V: on the named host\'s room')
+        v.tap(SPACE)
+        wait(lambda: v.has('MACHINE 1 STARTS') and v.get('code') == codes[3], 10, 'V joined the room on page 2')
+        wait(lambda: hs[3].has('2 PC'), 5, 'its host sees V')
+    finally:
+        for m in hs: m.close()
 
 
 def sitout(port):
@@ -849,7 +928,7 @@ def gone_p1(port):
         r.close()
 
 
-SCENARIOS = {'basic': basic, 'chosen': chosen, 'list': listed, 'sitout': sitout, 'cancel': cancel, 'away': away,
+SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
              'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,

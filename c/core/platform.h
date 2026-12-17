@@ -19,6 +19,14 @@
 #ifndef ASM_ARGS                /* the convention of a function that has an assembly version (cpu/<processor>/cpu.h) */
 #define ASM_ARGS
 #endif
+#ifndef NOINLINE                /* a helper kept out of line: llvm-mos's LTO copies it into every caller, which costs
+                                   the 6502 machines their room (print_num5: about 900 bytes) and saves no time worth it */
+#if defined(__clang__) || defined(__GNUC__)
+#define NOINLINE __attribute__((noinline))
+#else
+#define NOINLINE
+#endif
+#endif
 
 /* ---- input: key masks ---- */
 #define KEY_UP    0x01

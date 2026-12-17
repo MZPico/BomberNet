@@ -13,7 +13,8 @@ emulator harnesses. Step 6's game side is implemented: the gone marker in
 the game (`c/core/netplay.c`'s deal, `players_stage_reset`, the
 deathmatch's last-player end) with `BUILD_ID` 0x0800, together with #65
 (a player steps on the first frame its key is down); the 0.4.0 release
-is still to come.
+is still to come. Players' names (see "Names") come with 0.4.0 too, in the
+same `BUILD_ID`.
 
 ## Goals and non-goals
 
@@ -84,7 +85,8 @@ Non-goals:
 
    ```
    OPEN ROOMS          PAGE 1 OF 1
-   ANNA  DM  1P  WAIT  MZ800
+   ANNA  DM  1P  WAIT
+     MZ800
    ```
 
    Bob moves the highlight with UP and DOWN and presses SPACE. His machine
@@ -191,7 +193,7 @@ Up (machine to relay), byte 0 is the kind:
 | kind | bytes | when |
 |---|---|---|
 | 0x80 IDLE | `80` | the heartbeat, every 64 lobby frames (about 4 s) if nothing else went up. Always the exact line `{"op":"msg","to":127,"data":"80"}`, so the production relay can answer it without waking (see "The production relay") |
-| 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4]` | once, after `room`. `code` is the host's chosen code; zeros mean random (from joiners always zeros) |
+| 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4], name[8]` | once, after `room`. `code` is the host's chosen code; zeros mean random (from joiners always zeros). `name`, from 0.4.0, is optional: see "Names" |
 | 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys` is the `KEY_*` bits of `plat_keys_a()` OR'd with `input_read` of player 1's input, so a joystick host can start. Bit 0x80 is BREAK, sent only while the relay asks for it (FLAGS). The relay acts on key edges only, and whenever 0x80 is set it ignores SPACE: on the Spectrum, BREAK is CAPS SHIFT+SPACE |
 | 0x83 END | `83, frame lo, frame hi, hash lo, hash hi, mode, stage, then 4 x (wins, score lo, score hi)` (19 bytes) | once, when the match is over on this machine |
 | 0x84 FORFEIT | `84` | BREAK in a match |
@@ -618,22 +620,27 @@ answers a join to an object without a room with error 7 and closes the
 socket. LIST is a special case that sets up its state on its first join.
 
 - **Lines.** Row 0 is `OPEN ROOMS` and `PAGE n OF m`. Rows 1-6 hold the
-  rooms, 6 to a page. Row 7 is `SPACE JOIN  BREAK LEAVE`. One room per row,
-  30 columns:
+  rooms, 3 to a page, two lines each (the owner's decision, December
+  2026). Row 7 is `SPACE JOIN  BREAK LEAVE`. 30 columns:
 
   ```
-  ANNA  DM  2P  WAIT  MZ800 ZX48
+  ANNA  DM  2P  WAIT
+    ANNA ZX48  BOB MZ800  CPC
   ```
 
-  The fields are: the code (the alias if one was chosen), DM or CO, the
-  players in it, WAIT (lobby) or PLAY (a match runs, so the joiner waits),
-  and the machines, abbreviated (MZ800, ZX48, ZX128, NEXT, CPC, ATARI,
-  C64, AMIGA, ST, PC, WEB) and cut at 30 columns. If there are none, the
-  row reads `NO OPEN ROOMS - HOST ONE`.
+  Line 1 is the room: the code (the alias if one was chosen), DM or CO,
+  the players in it, WAIT (lobby) or PLAY (a match runs, so the joiner
+  waits). Line 2 is its members in join order, each by its player's name
+  and its machine, or the machine alone when it has no name, the machines
+  abbreviated (MZ800, ZX48, ZX128, NEXT, CPC, ATARI, C64, AMIGA, ST, PC,
+  WEB): as many whole members as fit in 30 columns, then `n MORE` for the
+  rest (`  ABCDEFGH MZ800  2 MORE`; the ports draw no `+`). Both lines of
+  the chosen room are highlighted.
+  If there are none, row 1 reads `NO OPEN ROOMS - HOST ONE`.
 - **What is listed:** lasting rooms that are listed, of the joiner's game
   and build (so a pick never ends in BUILD MISMATCH), with fewer than 4
   machines and fewer than 4 players, updated within the last 11 minutes.
-- **Keys.** UP and DOWN move the highlight; past the bottom of a page they
+- **Keys.** UP and DOWN move the highlight by room; past the bottom of a page they
   go on to the next page. LEFT and RIGHT turn pages. SPACE picks. BREAK
   leaves for the title, handled locally as in any lobby.
 - **Refresh.** The list is read when the viewer connects and every 10 s
@@ -821,8 +828,9 @@ for BomberNet's game id only, never made by a player:
   close): the next join makes it afresh, with the default settings (mode
   from that joiner, LISTED yes, no scores, no removal blocks).
 - **Always listed, first.** The list room shows them first, empty or not:
-  an empty one as `PLAY  EMPTY - JOIN TO HOST`, one with someone in it as
-  its usual row, even when full (its row then says `FULL`, and the site's
+  an empty one as `PLAY  EMPTY` over `  JOIN TO HOST`, one with someone in
+  it as its usual two lines, even when full (its first line then says
+  `FULL`, and the site's
   page gives it no Join); both only to viewers of `RELAY_PERMANENT_BUILD`,
   the only build that may join. GET `/net/rooms` gives an empty one with
   `"state": "empty"` and `"build"` that build, and mzpico.com's page shows
@@ -831,6 +839,87 @@ for BomberNet's game id only, never made by a player:
   storage and no registry row: its list entry is made from the setting.
   Once someone is in, it keeps its registry row as any lasting room (the
   list reads it by its code whatever its build, in the same query).
+
+### Names
+
+The owner's decision (December 2026, "option A only"): a player types a
+name on the machine, and the relay shows it. There is nothing else: no
+name in the program file, no setting on the MZPico card, no browser
+storage. The name lives in the machine's RAM and is gone after a reset.
+
+**On the machine.** In a network game the title menu has a NAME row, the
+last one. SPACE on it opens the code entry's screen, `TYPE YOUR NAME`, for
+up to 8 characters: the letters are typed, and UP and DOWN step through
+`A`-`Z` and `0`-`9` (the digits have no keys of their own:
+`plat_key_char` gives only letters). SPACE (or BREAK) takes what is there
+and puts the cursor back on the top row. A blank name is allowed and
+changes nothing: the row shows the machine, as before. The browser build
+uses the same entry. The name is never shown in a match.
+
+**In HELLO.** Bytes 8..15 carry the name as typed, `-` for a blank place.
+The relay drops the blanks (`-`, or 0 from another client): `AN-A` is ANA,
+`-ANNA` is ANNA. A name of any other character (lower case, a space), or
+none, is no name. An 8-byte HELLO
+(BomberNet 0x0800 builds before names) is no name, so old and new clients
+mix in one room. The list room ignores names in HELLO.
+
+**Where it shows (relay side only).**
+
+- The lobby's member rows: the name, padded to 8, before the machine's
+  abbreviation, the scores on the right as before:
+
+  ```
+  ROOM ANNA           DEATHMATCH
+  1 ANNA     MZ800              1
+  2 BOB9     ZX48               0
+  3 AMSTRAD CPC                 2
+  ```
+
+- The result after a deathmatch: `ANNA WINS THE MATCH`. A machine with two
+  or three players gives the name and the player at it, `ANNA 2 WINS THE
+  MATCH`; a winner without a name, or one that has left, is `PLAYER n`
+  as before. The game's own box (`PLAYER 1 WINS / THE MATCH`) is
+  unchanged.
+- The list room: each room's second line names its members, the name
+  and the machine (`  ANNA ZX48  BOB MZ800  CPC`); long names leave room
+  for fewer members, and `2 MORE` says how many are not shown.
+- `GET /net/rooms`: `"names": ["ANNA", ""]`, in member order, `""` for no
+  name, next to `machines`. The registry keeps them in a `names` column of
+  `net_rooms` (comma-separated). A name is set only by HELLO, which already
+  writes the row, so names add no registry writes.
+
+**The filter**, in both relays, from one data file: `relay/names.json`,
+copied as mz-catalog's `workers/site/net-names.json`
+(`relay/test_rooms.py`'s `t_names_file` compares the two, given
+`MZ_CATALOG`). A name holding a raw code as typed (1488, HH88) is blocked.
+Otherwise it is checked in four forms: upper-cased as typed; with the
+digits 0 1 3 4 5 7 8 9 read as O I E A S T B G; and that with every run of
+two or more, and of three or more, of a letter cut to one (FUUCK, SHIIT).
+In each form, every blocked stem found must lie wholly inside an allowed
+word found there (SCUNTHORPE, ANALOG, MESZAROS, KOLBASZ, ...), the allowed
+words put in the same form (SPEEDO is SPEDO among the cut doubles, which
+covers PEDO). A stem an allowed word does not cover makes it no name
+(EPICUNT: EPIC does not cover CUNT): the row shows the machine, and the
+player is not told why. Two allowed words that overlap can still hide a
+stem between them (ASUKANAL is ASUKA and KANAL); best effort. The
+stems (about 140) cover English, Czech, Slovak, Polish, Hungarian and
+German swear words and slurs and neo-Nazi codes, without diacritics; mild
+insults (DEBIL, IDIOT) and words that are also common names or words in
+another of the languages (PICI, PICO, DICK, ASS) are left out. The filter is **best effort**:
+names are self-chosen and unverified, and words get through it. The remedy
+for one that does is the host's remove-a-machine key (#47).
+
+**`BUILD_ID` stays 0x0800.** The name changes nothing in the simulation or
+in a match; it only lengthens HELLO, which the relays read either way. A
+0x0800 build without names (the test MZ-800 file, the staging browser
+page) and one with them play in the same room, the first simply nameless,
+so a new id would only split them for no gain.
+
+**Room.** The entry is the code entry's routine made generic (its length
+and alphabet), one menu row, an 8-byte buffer and 8 bytes more in HELLO.
+On the 6502 builds llvm-mos's link-time inlining had copied `lb_line` and
+`print_num5` into every caller; keeping them out of line (`NOINLINE`,
+`platform.h`) frees about 1.3 KB there, more than the names cost.
 
 ### Versioning
 
@@ -1635,6 +1724,17 @@ The owner's answers to the earlier open questions:
     within 2 minutes of host time, counted while another machine is in (in
     the lobby or a countdown, not in a match), passes the role on (`RELAY_PERMANENT_HOST_S`); each removal costs it 30 s of it.
     See "Permanent rooms".
+
+17. **Names: typed on the machine, option A only** (December 2026). Up to
+    8 characters of `A`-`Z` and `0`-`9`, in RAM only, sent in HELLO and
+    shown by the relays: the lobby rows, the deathmatch result, the list
+    room and `GET /net/rooms`; never in a match. No name in the program
+    file, on the card or in the browser's storage (see "Names").
+18. **A filter for offensive names, and the names public** (December
+    2026). Both relays check a name against one blocklist with an
+    allowlist; a blocked name is no name, silently. The filter is best
+    effort, and the host's remove-a-machine key (#47) is the remedy. The
+    names, filtered, are in the registry and in `GET /net/rooms`.
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The

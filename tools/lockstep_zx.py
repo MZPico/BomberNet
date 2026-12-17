@@ -40,6 +40,9 @@ deathmatch: the losers drop bombs where they stand, the winner pushes into its c
   MATCHES=3 ...                          three matches in a row, the hashes compared in each, the
                                          lobby's scores checked after each
   CODE=ANNA ...                          A types a chosen code on its keys, B types it too
+  PLAYER_NAME=ANNA ...                     A types its player's name first (the title's NAME row; letters):
+                                         its lobby row and B's show it, and with MATCHES A wins each match
+                                         and the result line names it
   JOIN=LIST ...                          B joins through the list of open rooms (SPACE, the code blank)
   PERMANENT=PLAY ...                     A JOINs the empty permanent room PLAY (typed) and is its host; B joins it
   SITOUT=1 ...                           B holds BREAK from the countdown past its end: B sits the
@@ -82,6 +85,7 @@ LOCAL_A = int(E('LOCAL_A', 2 if SITOUT or AWAY else 1))
 BREAK_AT, CUT_AT, KEYS, CUT_START = int(E('BREAK_AT', 0)), int(E('CUT_AT', 0)), E('KEYS'), E('CUT_START')
 NMACH = int(E('MACHINES', 2))
 MODE, CLEAR_AT = int(E('MODE', 1)), int(E('CLEAR_AT', 0))
+NAME = E('PLAYER_NAME', '')
 HP = 16
 UP, DOWN, RIGHT, LEFT, FIRE = 0x01, 0x02, 0x04, 0x08, 0x10
 SETS = ({0x01: 'Q', 0x02: 'A', 0x08: 'O', 0x04: 'P', 0x10: 'SPACE'},      # key set A (local player 1)
@@ -406,8 +410,23 @@ def entry_cancel(m, net, letters):
           f'{m.name}: BREAK cancels the code entry ({"HOST" if net == 1 else "JOIN"}, "{letters}" typed)')
 
 
+def set_name(m, name):
+    """the title's NAME row (the last: DOWN until there), SPACE, the name typed on its keys, SPACE: back on
+    the title menu, the cursor on its top row (the next SPACE hosts)"""
+    m.wr('_menu_net', [1]); m.wr('_menu_local', [LOCAL_A])
+    for _ in range(8): tap(m, 'A', 3)                     # DOWN (key set A)
+    tap(m, 'SPACE', 4)
+    until(lambda: m.has('TYPE YOUR NAME'), 200, f'{m.name}: the name entry')
+    for ch in name: tap(m, ch, 3)
+    until(lambda: m.rows()[3].replace(' ', '').startswith(name), 50, f'{m.name}: {name} typed')
+    tap(m, 'SPACE', 4)
+    frames(20)
+    check(m.rd('_shadow_vram', 1000)[19 * 40 + 3] == 0x22 and not m.has('CONNECTING'), f'{m.name}: the name {name} set, back on the title')
+
+
 entry_cancel(a, 1, '')
 entry_cancel(b, 2, 'K')
+if NAME: set_name(a, NAME)
 if PERMANENT:                                               # a joiner that finds the permanent room empty hosts it
     a.wr('_menu_mode', [MODE])
     join(a, LOCAL_A, PERMANENT, typed=True, expect='ROOM ' + PERMANENT)
@@ -435,6 +454,10 @@ else:
 for m in MS[2:]: join(m, 1, code)
 until(lambda: a.has(f'{len(MS)} ZX'), 300, f'A sees {len(MS)} machines')
 print('A\'s lobby: ' + ' | '.join(r.strip() for r in a.rows() if r.strip()), flush=True)
+if NAME:
+    until(lambda: b.rows()[1] == a.rows()[1], 100, 'B: A\'s row')
+    check(a.rows()[1].startswith(f'1 {NAME:<8} ') and b.rows()[1] == a.rows()[1] and a.rows()[2].startswith('2 ZX'),
+          f'the name in A\'s row on both machines ({a.rows()[1]!r}), B\'s row the machine ({a.rows()[2].strip()!r})')
 
 if CANCEL:
     until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')
@@ -480,13 +503,16 @@ if AWAY:
 if MATCHES:
     for k in range(MATCHES):
         seed = start(a, MS)
-        play_out(MS)
+        play_out(MS, winner_machine=a if NAME else None)
         common, mism = compare(seed, MS, f'match {k + 1}')
         check(common and not mism, f'match {k + 1}: the hashes agree')
         until(lambda: a.has('WINS THE MATCH') or a.has('GAME OVER'), 300, 'the result in the lobby')
         print(f'after match {k + 1}: ' + ' | '.join(r.strip() for r in a.rows()[1:1 + len(MS)]) + ' | ' + a.rows()[5].strip(), flush=True)
-        w = MS[-1]                                          # the last seated player wins (seat 2: B with LOCAL_A=1)
+        w = a if NAME else MS[-1]                           # the last seated player wins (seat 2: B with LOCAL_A=1)
         wrow = a.rows()[1 + MS.index(w)]
+        if NAME and LOCAL_A == 1:
+            frames(100, lambda: b.has(f'{NAME} WINS THE MATCH'))
+            check(a.has(f'{NAME} WINS THE MATCH') and b.has(f'{NAME} WINS THE MATCH'), f'match {k + 1}: the result names {NAME}')
         if LOCAL_A == 1 and LOCAL_B == 1: check(wrow.rstrip().endswith(f' {k + 1}'), f'{w.name}\'s score {k + 1} in the lobby')
     finish()
 

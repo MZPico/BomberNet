@@ -8,6 +8,7 @@ compared frame by frame.
   tools/lockstep_cpc.py [steps]          local relay (127.0.0.1, RELAY_PORT or 8765)
   RELAY=real tools/lockstep_cpc.py       production, api.mzpico.com
   LOCAL_A=2 LOCAL_B=1 ...                local players per machine, as in tools/lockstep_zx.py
+  PLAYER_NAME=ANNA ...                       A's player's name (put into its memory): both lobbies show it
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -72,6 +73,8 @@ def until(cond, n, what):
         for nm, c in (('A', a), ('B', b)): print(nm, 'code', c.read(NC, 4), 'rows', ' | '.join(r.strip() for r in rows(c)))
         sys.exit(f'FAIL: {what}')
 a.poke(MM, [1]); a.poke(MN, [1]); a.poke(ML, [LOCAL_A])
+NAME = os.environ.get('PLAYER_NAME', '')
+if NAME: a.poke(S('_menu_name'), (NAME + '--------')[:8].encode())
 b.poke(MN, [2]); b.poke(ML, [LOCAL_B])
 tap(a, 'SPACE', 4, b)                                            # A: the code entry (blank)
 until(lambda: a.read(NC, 4) == b'----' and has(a, 'CHOOSE A ROOM CODE'), 300, 'A: the code entry')
@@ -84,6 +87,9 @@ b.poke(NC, code.encode())
 until(lambda: has(b, 'SPACE JOIN'), 50, 'B: the code in the entry')
 tap(b, 'SPACE', 4, a)
 until(lambda: has(b, 'MACHINE 1 STARTS') and has(a, 'SPACE START'), 900, 'B joined')
+if NAME:
+    until(lambda: rows(a)[1].startswith(f'1 {NAME:<8} CPC') and rows(b)[1:3] == rows(a)[1:3], 300, f'A\'s name {NAME} in both lobbies')
+    print('names:', rows(a)[1].strip(), '|', rows(a)[2].strip(), flush=True)
 print('slots: A', a.read8(NS), 'B', b.read8(NS), f'{time.time() - t0:.1f} s, CPC time A {a.now() / 4e6:.1f} s B {b.now() / 4e6:.1f} s', flush=True)
 tap(a, 'SPACE', 4, b)                                            # A starts: the relay counts down
 until(lambda: a.read8(TM) == 0 and b.read8(TM) == 0, 1500, 'the match started')

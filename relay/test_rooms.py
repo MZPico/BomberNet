@@ -21,7 +21,7 @@ the query. Messages go as compact JSON, as the devices write them, so IDLE is
 the exact line the production relay answers without waking.
 Exit status: the number of failures.
 """
-import asyncio, json, math, os, random, socket, subprocess, sys, time
+import asyncio, json, math, os, random, socket, subprocess, sys, time, urllib.error, urllib.request
 import websockets
 
 GAME, BUILD = 0x424E, 0x0101
@@ -55,8 +55,10 @@ def check(cond, what):
         fails += 1
 
 
-def hello(local=1, mode=1, code=b"\0\0\0\0"):
-    return bytes([0x81, 1, local, mode]) + code
+def hello(local=1, mode=1, code=b"\0\0\0\0", name=None):
+    """HELLO; with a name, bytes 8..15 as the game sends them (blank: '-'); without, a 0x0800 build's 8 bytes"""
+    b = bytes([0x81, 1, local, mode]) + code
+    return b if name is None else b + (name.encode("latin-1") + b"--------")[:8]
 
 
 def end_msg(frame=100, h=0x1234, mode=1, stage=1, players=((3, 0), (1, 0), (0, 0), (0, 0))):
@@ -230,17 +232,17 @@ class Client:
     def closed(self):
         return any(isinstance(e, dict) and e.get("op") == "_closed" for e in self.events)
 
-    async def create(self, local=1, mode=1, code=b"\0\0\0\0", build=BUILD, lasting=True):
+    async def create(self, local=1, mode=1, code=b"\0\0\0\0", build=BUILD, lasting=True, name=None):
         await self.send({"op": "create", "game": GAME, "build": build, "slots": 4, "bytes": 4, "settings": ""})
         r = await self.wait_op("room")
         self.code = r["code"]
         if lasting:
-            await self.up(hello(local, mode, code))
+            await self.up(hello(local, mode, code, name))
             if not await self.wait(lambda: self.kinds(1)):          # the room is lasting once lines come
                 raise RuntimeError(f"{self.name}: no lobby line after HELLO")
         return r
 
-    async def join(self, code, build=BUILD, local=1, lasting=True):
+    async def join(self, code, build=BUILD, local=1, lasting=True, name=None):
         try:
             await self.send({"op": "join", "game": GAME, "build": build, "code": code})
         except websockets.exceptions.ConnectionClosed:
@@ -248,7 +250,7 @@ class Client:
 
         r = await self.wait(lambda: (self.ops("room") or self.ops("error")) and (self.ops("room") + self.ops("error"))[0])
         if r and r["op"] == "room" and lasting:
-            await self.up(hello(local))
+            await self.up(hello(local, name=name))
         return r
 
     async def input(self, frame, data="01000000"):
@@ -807,26 +809,31 @@ async def t_list():
         r = await v.join("LIST", build=build)
         awake.append(v)
         check(r["op"] == "room" and r["code"] == "LIST" and r["slot"] == 0 and r["slots"] == 4, "LIST: room, slot 0")
-        check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.rows[6].strip()), "7 rooms: page 1 of 2")
+        check(await v.wait(lambda: "PAGE 1 OF 3" in v.rows[0] and v.rows[6].strip()), "7 rooms, 3 a page: page 1 of 3")
         codes = [h.code for h in hosts]
-        P = sum(1 for i in range(1, 7) if v.rows[i][:4] in PERMANENT)   # the permanent rooms come first
-        first = [v.rows[i][:4] for i in range(1, 1 + P)]   # (those this viewer may see, in their order)
-        check(first == [c for c in PERMANENT if c in first], f"the permanent rooms first ({first})")
-        shown = [v.rows[i][:4] for i in range(1 + P, 7)]
-        check(shown == codes[:6 - P] and v.hl[1], "rooms in order, the first highlighted")
-        check(v.rows[1 + P].split() == [codes[0], "CO", "1P", "WAIT", "ZX48"], f"a room's row: {v.rows[1 + P]!r}")
+        check(not any(v.rows[i][:4] in PERMANENT for i in range(1, 7)),
+              "the permanent rooms are not listed to another build's viewer (t_permanent lists them)")
+        shown = [v.rows[i][:4] for i in (1, 3, 5)]
+        check(shown == codes[:3] and v.hl[1] and v.hl[2] and not v.hl[3], "rooms in order, two lines each, the first highlighted")
+        check(v.rows[1].split() == [codes[0], "CO", "1P", "WAIT"] and v.rows[2] == "  ZX48",
+              f"a room's lines: {v.rows[1]!r} {v.rows[2]!r}")
         check(hidden.code not in str(v.rows) and classic.code not in str(v.rows) and other.code not in str(v.rows),
               "hidden, classic and other builds' rooms are not listed")
-        for _ in range(6):
+        for _ in range(3):
             await v.tap(DOWN)
-        check(await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0] and v.rows[1].startswith(codes[6 - P]) and v.hl[1]),
-              "DOWN past the bottom goes on to the next page")
-        await v.tap(LEFT)
-        check(await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0] and v.hl[1]), "LEFT turns the page back")
+        check(await v.wait(lambda: "PAGE 2 OF 3" in v.rows[0] and v.rows[1].startswith(codes[3]) and v.hl[1] and v.hl[2]
+                           and not v.hl[3]), "DOWN moves by room, past the bottom on to the next page")
+        await v.tap(UP)
+        check(await v.wait(lambda: "PAGE 1 OF 3" in v.rows[0] and v.hl[5] and v.hl[6] and not v.hl[1]),
+              "UP past the top: the last room of the page before")
         await v.tap(RIGHT)
-        await v.wait(lambda: "PAGE 2 OF 2" in v.rows[0])
+        await v.tap(RIGHT)
+        check(await v.wait(lambda: "PAGE 3 OF 3" in v.rows[0] and v.rows[1].startswith(codes[6]) and not v.rows[3].strip()),
+              "RIGHT turns pages: the last holds one room")
         await v.tap(LEFT)
-        await v.wait(lambda: "PAGE 1 OF 2" in v.rows[0])
+        check(await v.wait(lambda: "PAGE 2 OF 3" in v.rows[0] and v.hl[1]), "LEFT turns the page back")
+        await v.tap(LEFT)
+        await v.wait(lambda: "PAGE 1 OF 3" in v.rows[0] and v.hl[1])
         await asyncio.sleep(1.5)
         n = len(v.lines)
         more = await Client("H7").open()
@@ -837,17 +844,15 @@ async def t_list():
         await hosts[2].tap(LEFT)                     # room 3's mode changes
         await v.wait(lambda: len(v.lines) > n, 3)
         await asyncio.sleep(0.5)
-        check([r for r, _ in v.lines[n:]] == [3 + P], "a refresh sends only the changed row")
+        check([r for r, _ in v.lines[n:]] == [5], "a refresh sends only the changed row (room 3's first line)")
         # a room that fills up meanwhile
         full = hosts[0]
         joiners = [await Client("J%d" % i).open() for i in range(3)]
         for j in joiners[:2]:
             await j.join(full.code, build=build)
         await asyncio.sleep(1.5)
-        check(v.rows[1 + P].startswith(full.code) and "3P" in v.rows[1 + P], "a room with 3 machines is still listed")
-        for _ in range(P):                           # past the permanent rooms to it
-            await v.tap(DOWN)
-        await v.wait(lambda: v.hl[1 + P])
+        check(v.rows[1].startswith(full.code) and "3P" in v.rows[1] and v.rows[2] == "  ZX48  OTHER  OTHER",
+              f"a room with 3 machines is still listed, its members on its second line ({v.rows[2]!r})")
         awake.remove(v)                              # (its keys stop: after GO nothing goes to it)
         await asyncio.sleep(0.1)
         await v.tap(SPACE)                           # picked while listed ...
@@ -869,13 +874,13 @@ async def t_list():
         await v3.join("LIST", build=build + 1)
         # (each viewer's own offset: the permanent rooms show only to RELAY_PERMANENT_BUILD's viewers)
         p3 = lambda: sum(1 for i in range(1, 7) if v3.rows[i][:4] in PERMANENT)
-        check(await v3.wait(lambda: v3.rows[1 + p3()].startswith(other.code) and "PAGE 1 OF 1" in v3.rows[0]), "LIST accepts any build and filters by it")
+        check(await v3.wait(lambda: v3.rows[1 + 2 * p3()].startswith(other.code) and "PAGE 1 OF 1" in v3.rows[0]), "LIST accepts any build and filters by it")
         await v3.close()
         v4 = await Client("V4").open()
         await v4.join("LIST", build=0x0FFF)
         p4 = lambda: sum(1 for i in range(1, 7) if v4.rows[i][:4] in PERMANENT)
         check(await v4.wait(lambda: ("NO OPEN ROOMS - HOST ONE" in v4.rows[1]) if not p4() else
-                            not v4.rows[1 + p4()].strip()),
+                            not v4.rows[1 + 2 * p4()].strip()),
               "no rooms of its build: only the permanent ones (else NO OPEN ROOMS - HOST ONE)")
         check(await v4.wait(lambda: len(v4.kinds(0)) == 4, 3), "a viewer gets its 4 NOPs too")
         await v4.close()
@@ -1209,9 +1214,8 @@ async def t_permanent():
         v = await Client("V").open()
         await v.join("LIST")
         awake.append(v)
-        # (one line a room, or two: PLAY  EMPTY / JOIN TO HOST)
-        check(await v.wait(lambda: v.rows[1].startswith("PLAY  EMPTY") and any(r.startswith("CZSK  EMPTY") for r in v.rows[2:4])),
-              f"empty, listed first: {v.rows[1:4]}")
+        check(await v.wait(lambda: v.rows[1:5] == ["PLAY  EMPTY", "  JOIN TO HOST", "CZSK  EMPTY", "  JOIN TO HOST"]),
+              f"empty, listed first, two lines each: {v.rows[1:5]}")
         w = await Client("W").open()
         r = await w.join("PLAY", build=BUILD + 7)
         check(r and r["op"] == "error" and r["code"] == 6, f"another build cannot make it: BUILD MISMATCH ({r})")
@@ -1232,13 +1236,13 @@ async def t_permanent():
         await a.tap(UP)
         await asyncio.sleep(0.5)
         check("ALWAYS LISTED" in a.rows[6], "UP and DOWN do not hide it")
-        check(await v.wait(lambda: v.rows[1].split()[:4] == ["PLAY", "DM", "1P", "WAIT"], 3),
-              f"the list shows it with its player: {v.rows[1]!r}")
+        check(await v.wait(lambda: v.rows[1].split() == ["PLAY", "DM", "1P", "WAIT"] and v.rows[2] == "  C64", 3),
+              f"the list shows it with its player: {v.rows[1:3]}")
         await asyncio.sleep(PERMANENT_HOST_S + 1.5)
         check(a.hl[1] and "LEFT RIGHT MODE" in a.rows[7], "a host alone keeps the role past the time (alone, it does not run)")
         w = await Client("W").open()
         b = await Client("B").open(ip=test_ip())
-        r = await b.join("PLAY")
+        r = await b.join("PLAY", name="BOB")
         awake.append(b)
         t_join = time.monotonic()
         check(r and r["op"] == "room" and r["slot"] == 1, "a second join: slot 1")
@@ -1249,9 +1253,9 @@ async def t_permanent():
         await evict(a)                               # (production relay: the time so far survives a reload)
         await asyncio.sleep(max(0, t_join + PERMANENT_HOST_S - 2 - time.monotonic()))
         check(a.hl[1], "a host that waited alone keeps its whole time once a player is in")
-        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7] and "MACHINE 1 IS HOST NOW" in b.rows[5], 5)
-              and await a.wait(lambda: "MACHINE 1 STARTS" in a.rows[7] and "MACHINE 1 IS HOST NOW" in a.rows[5]
-                               and a.rows[2].startswith("2 ") and a.hl[2]),
+        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7] and "BOB IS HOST NOW" in b.rows[5], 5)
+              and await a.wait(lambda: "MACHINE 1 STARTS" in a.rows[7] and "BOB IS HOST NOW" in a.rows[5]
+                               and a.rows[1].startswith("1 BOB ") and a.rows[2].startswith("2 ") and a.hl[2]),
               f"no start in its time: the next is host, the old host a member, and all are told ({b.rows[5]!r}, {a.rows[1:3]})")
         check(a.ops("members")[-1]["count"] == 2 and not a.closed(), "the old host stays")
         await b.tap(LEFT)
@@ -1362,7 +1366,8 @@ async def t_permanent():
         for x in cd:
             await x.join("PLAY")
         # (the production relay writes a room's registry row 6 times at once, then once in 15 s)
-        check(await v.wait(lambda: v.rows[1].split()[2:4] == ["4P", "FULL"], 35), f"full, it is still listed, as FULL: {v.rows[1]!r}")
+        check(await v.wait(lambda: v.rows[1].split()[2:4] == ["4P", "FULL"] and "BOB OTHER" in v.rows[2], 35),
+              f"full, it is still listed, as FULL, its members below: {v.rows[1:3]}")
         await close_all(cd)
         await a.wait(lambda: a.ops("members")[-1]["count"] == 2)
         await asyncio.sleep(0.5)
@@ -1372,7 +1377,7 @@ async def t_permanent():
         check(await other.wait(lambda: "LEFT RIGHT MODE" in other.rows[7] and other.hl[1]), "the host leaves: the next one is host")
         awake.remove(other)
         await other.close()
-        check(await v.wait(lambda: v.rows[1].startswith("PLAY  EMPTY"), 5), "everybody gone: empty and still listed")
+        check(await v.wait(lambda: v.rows[1:3] == ["PLAY  EMPTY", "  JOIN TO HOST"], 5), "everybody gone: empty and still listed")
         c = await Client("C").open()
         r = await c.join("PLAY", local=2)
         check(r and r["op"] == "room" and r["slot"] == 0, "joined again: made afresh")
@@ -1760,11 +1765,147 @@ async def t_delay():
     await close_all([a, b])
 
 
+NAMES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "names.json")
+
+
+async def t_names():
+    print("-- names")
+    pf = "&pf=zx-spectrum-48k"
+    a, b, c, d = [await Client(n).open(query=pf) for n in "ABCD"]
+    await a.create(name="ANNA")
+    await b.join(a.code, name="--------")                # a name left blank
+    await c.join(a.code)                                  # an 8-byte HELLO (a 0x0800 build): no name
+    await d.join(a.code, name="5H1T")                     # blocked, in leetspeak
+    want = [f"{left:<29}0" for left in ("1 ANNA     ZX48", "2 ZX SPECTRUM 48K", "3 ZX SPECTRUM 48K", "4 ZX SPECTRUM 48K")]
+    ok = await a.wait(lambda: a.rows[1:5] == want)
+    check(ok, f"a name in its row, next to the machine; blank, none and blocked show the machine {a.rows[1:5]}")
+    check(await b.wait(lambda: b.rows[1:5] == want), "every member sees the same rows")
+    await close_all([a, b, c, d])
+
+    tries = [("ANNA", "ANNA"), ("anna", ""), ("AN A", ""), ("AN-A", "ANA"), ("-ANNA", "ANNA"), ("A#", ""),
+             ("FUUUCK", ""), ("KURV4", ""), ("CHUJ", ""), ("FICKEN", ""), ("FASZ", ""), ("KOKOT", ""),
+             ("KURVENA", ""), ("SHITASS", ""), ("COCKERS", ""), ("FVCK", ""), ("1488", ""), ("HH88", ""),
+             ("CLASSIC", "CLASSIC"), ("SCUNTHOR", "SCUNTHOR"), ("ANALOG", "ANALOG"), ("PEACOCK", "PEACOCK"),
+             ("SZARKA", "SZARKA"), ("MESZAROS", "MESZAROS"), ("KOLBASZ", "KOLBASZ"), ("SPEEDO", "SPEEDO"),
+             ("MZPICO", "MZPICO"), ("R2D2", "R2D2"), ("ABCDEFGH", "ABCDEFGH")]
+    tries += [(w, "") for w in "EPICUNT TOPICUNT TYPICUNT EPICOCK MZPICOCK EPICLIT FUKUNDA FUKURV GECIKURV SWANKURV RAPEKURV GRAPEDO TRAPENIS TOPICA TYPICA EPICSA FUUCK FUCCK SHIIT KURRVA KOKKOT PICCA CHUUJ HUUJ PIZZDA SUUKA FAASZ SKURVENY NAZIMAN".split()]       # blocked: a stem no allowed word covers
+    tries += [(w, w) for w in "SPEEDO PICCOLO BUZZI ANNALENA RAPPER FUKA FUKSA FUKAL FUKAN HUJER HUJBER HUJSA PICEK PICENO SRACEK NIGAR RYSZARD SZARAS CIGANIK TROPICAL TYPICAL TOPICAL HUSZAR CSASZAR VASZARY".split()]       # real names and words: covered
+    for i in range(0, len(tries), 3):                     # three joiners a room: the host has no name
+        cs = [await Client(n).open(query=pf) for n in "HJKL"[:1 + len(tries[i:i + 3])]]
+        await cs[0].create()
+        for c, (name, _) in zip(cs[1:], tries[i:i + 3]):
+            await c.join(cs[0].code, name=name)
+        h = cs[0]
+        await h.wait(lambda: all(h.rows[2 + k].strip() for k in range(len(cs) - 1)))
+        await asyncio.sleep(0.3)
+        for k, (name, shown) in enumerate(tries[i:i + 3]):
+            row = h.rows[2 + k]
+            got = row[2:10].rstrip() if row[2:].startswith(shown + " ") and shown else ""
+            check(got == shown and (shown or "ZX SPECTRUM 48K" in row), f"name {name!r}: {shown or 'no name'} ({row!r})")
+        await close_all(cs)
+    long = await Client("N").open(query=pf)
+    await long.create(name="ABCDEFGH")
+    await long.wait(lambda: long.rows[1].startswith("1 ABCDEFGH ZX48"))
+    check(long.rows[1].startswith("1 ABCDEFGH ZX48"), f"8 characters fit: {long.rows[1]!r}")
+    await long.close()
+
+    # results: a winner's name; a winner with no name is its seat; two players at one machine
+    a, b = [await Client(n).open(query=pf) for n in "AB"]
+    await a.create(name="ANNA")
+    await b.join(a.code)
+    await a.wait(lambda: "SPACE START" in a.rows[7])
+    for winner, want in ((a, "ANNA WINS THE MATCH"), (b, None)):
+        await start_match([a, b])
+        table, slot = a.kinds(2)[-1][3:7], winner.ops("room")[-1]["slot"]
+        seat = next(i for i, t in enumerate(table) if t != 0xFF and t >> 2 == slot)
+        ps = [(3 if i == seat else 1, 0) for i in range(4)]
+        await play([a, b], range(3))
+        await finish([a, b], end_msg(frame=3, players=ps))
+        want = want or f"PLAYER {seat + 1} WINS THE MATCH"
+        check(await a.wait(lambda: want in a.rows[5]), f"the result: {want} ({a.rows[5].strip()!r})")
+    check(a.rows[1].startswith("1 ANNA") and a.rows[1].endswith(" 1") and a.rows[2].endswith(" 1"),
+          f"the scores beside the name ({a.rows[1]!r}, {a.rows[2]!r})")
+    await close_all([a, b])
+    a = await Client("A").open(query=pf)
+    await a.create(local=2, name="ANNA")
+    await a.wait(lambda: "SPACE START" in a.rows[7])
+    await start_match([a])
+    table = a.kinds(2)[-1][3:7]
+    seat = next(i for i, t in enumerate(table) if t != 0xFF and t & 3 == 1)
+    await play([a], range(3))
+    await finish([a], end_msg(frame=3, players=[(3 if i == seat else 0, 0) for i in range(4)]))
+    check(await a.wait(lambda: "ANNA 2 WINS THE MATCH" in a.rows[5]), f"two players at one machine: ANNA 2 ({a.rows[5].strip()!r})")
+    await a.close()
+
+    # the list room: names instead of the machines' abbreviations
+    build = random.randint(0x2000, 0x7000)
+    h, j = [await Client(n).open(query=pf) for n in "HJ"]
+    await h.create(build=build, name="ANNA")
+    await j.join(h.code, build=build)
+    v = await Client("V").open()
+    await v.join("LIST", build=build)
+    mine = lambda: next((v.rows[i + 1] for i in range(1, 7) if v.rows[i].startswith(h.code + " ")), "")   # (a relay may list rooms of its own first)
+    check(await v.wait(lambda: mine() == "  ANNA ZX48  ZX48"), f"the list's second line: names and machines ({mine()!r})")
+    # long names: as many whole members as fit, then how many more
+    build2 = random.randint(0x2000, 0x7000)
+    ls = [await Client(n).open(query=pf) for n in "XYZ"]
+    await ls[0].create(build=build2, name="ABCDEFGH")
+    for c, nm in zip(ls[1:], ("IJKLMNOP", "QRSTUVWX")):
+        await c.join(ls[0].code, build=build2, name=nm)
+    other = await Client("O").open(query=pf)
+    await other.create(build=build2)
+    v2 = await Client("V2").open()
+    await v2.join("LIST", build=build2)
+    two = lambda: next((v2.rows[i + 1] for i in range(1, 7) if v2.rows[i].startswith(ls[0].code + " ")), "")
+    check(await v2.wait(lambda: two() == "  ABCDEFGH ZX48  2 MORE"), f"a full second line: whole members, then N MORE ({two()!r})")
+    if await evict(v2):                       # the production relay: the viewer keeps only codes, the lines are read again
+        await v2.tap(DOWN)                    # (from the first room listed on: on staging PLAY and CZSK come first)
+        ok = lambda: any(v2.hl[i] and v2.rows[i].startswith(other.code + " ") and v2.rows[i + 1] == "  ZX48" for i in range(1, 7))
+        for _ in range(4):
+            if await v2.wait(ok, 1.5):
+                break
+            await v2.tap(DOWN)
+        check(ok(), f"after an eviction the list room keeps its place and draws whole lines ({v2.rows})")
+    await close_all(ls + [other, v2])
+    # GET /net/rooms (the production relay's, cached for 10 s; relay.py has none): "names" in member order
+    page = URL.replace("ws", "http", 1).split("?")[0] + "/rooms?game=%d" % GAME
+    room = None
+    for _ in range(14):
+        try:
+            req = urllib.request.Request(page, headers={"User-Agent": "BomberNet test_rooms"})   # (robots get [])
+            got = await asyncio.to_thread(lambda: json.loads(urllib.request.urlopen(req, timeout=5).read()))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                print("skip GET /net/rooms: this relay has none")
+                break
+            raise
+        room = next((r for r in got["rooms"] if r["code"] == h.code), None)
+        if room:
+            break
+        await asyncio.sleep(1)
+    else:
+        check(False, "GET /net/rooms lists the room")
+    if room:
+        check(room.get("names") == ["ANNA", ""] and room["machines"] == ["zx-spectrum-48k"] * 2,
+              f"GET /net/rooms: names in member order, '' for none ({room})")
+    await close_all([h, j, v])
+
+
+async def t_names_file():
+    """mz-catalog's copy of the filter is this one (MZ_CATALOG: its checkout)"""
+    other = os.path.join(os.environ.get("MZ_CATALOG", ""), "workers", "site", "net-names.json")
+    if not os.environ.get("MZ_CATALOG"):
+        print("skip names file: MZ_CATALOG not set")
+        return
+    check(os.path.exists(other) and open(other, "rb").read() == open(NAMES_FILE, "rb").read(),
+          f"{other} is relay/names.json")
+
+
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
-             t_review2, t_unit2, t_dead_member, t_reload, t_outbox, t_delay]
+             t_review2, t_unit2, t_dead_member, t_reload, t_outbox, t_delay, t_names, t_names_file]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
     if unknown:

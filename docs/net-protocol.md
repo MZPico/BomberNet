@@ -223,7 +223,7 @@ Up (machine to relay):
 | kind | bytes | when |
 |---|---|---|
 | 0x80 IDLE | `80` | the heartbeat, every 64 lobby frames (about 4 s) if nothing else went up; always the exact line `{"op":"msg","to":127,"data":"80"}`. Answer: `{"op":"pong"}` |
-| 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4]` | once, after `room`. `code`: the host's chosen code (ASCII), zeros for a random one; joiners send zeros |
+| 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4], name[8]` | once, after `room`. `code`: the host's chosen code (ASCII), zeros for a random one; joiners send zeros. `name` (optional, from 0.4.0): the player's name, ASCII `A`-`Z` and `0`-`9`; blanks (`-`, as the game sends its entry, or 0) are dropped. A HELLO of 8 bytes, or a name with any other byte, or one the relay's filter blocks, is no name (see "Names") |
 | 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys`: bits 0x01 UP, 0x02 DOWN, 0x04 RIGHT, 0x08 LEFT, 0x10 SPACE/fire, 0x80 BREAK (only while FLAGS bit 0 is set). The count is the relay messages received since the join, mod 256 |
 | 0x83 END | `83, frame lo, frame hi, hash lo, hash hi, then the game's bytes` | once, when the match is over on this machine. BomberNet: `mode, stage, 4 x (wins, score lo, score hi)`, 19 bytes in all |
 | 0x84 FORFEIT | `84` | BREAK in a match: this machine's players drop out |
@@ -429,22 +429,52 @@ reserved for the relay: **LIST** is the list room, any other gets error 7
 A join to LIST (any build) answers `{"op":"room","code":"LIST","slot":0,
 "slots":4,"bytes":4,"settings":""}`; the client sends HELLO and runs its
 lobby loop. Each viewer gets its own view: row 0 `OPEN ROOMS` and `PAGE n
-OF m`, rows 1-6 the rooms, 6 to a page, the selected one highlighted, row 7
-`SPACE JOIN  BREAK LEAVE` (`NO OPEN ROOMS - HOST ONE` when there are
-none). A room's row: its code (the alias if one was chosen), DM or CO, the
-players, WAIT or PLAY, and the machines (MZ800, ZX48, ZX128, NEXT, CPC,
-ATARI, C64, AMIGA, ST, PC, WEB), cut at 30 columns:
+OF m`, rows 1-6 the rooms, 3 to a page and two lines each (both lines of
+the selected one highlighted), row 7 `SPACE JOIN  BREAK LEAVE` (`NO OPEN
+ROOMS - HOST ONE` when there are none). A room's first line: its code (the
+alias if one was chosen), DM or CO, the players, WAIT or PLAY. Its second:
+its members, each by its player's name and its machine, or the machine
+alone, the machines abbreviated (MZ800, ZX48, ZX128, NEXT, CPC, ATARI, C64,
+AMIGA, ST, PC, WEB), as many whole members as fit in 30 columns, then
+`n MORE` for the rest:
 
 ```
-ANNA  DM  2P  WAIT  MZ800 ZX48
+ANNA  DM  2P  WAIT
+  MZ800  ZX48
+KQZT  DM  3P  WAIT
+  ANNA ZX48  BOB MZ800  CPC
+BUKC  DM  3P  WAIT
+  ABCDEFGH ZX48  2 MORE
 ```
 
 Listed: lasting rooms with LISTED on, of the viewer's game and build, with
-fewer than 4 machines and fewer than 4 players. UP and DOWN move (past a
+fewer than 4 machines and fewer than 4 players. UP and DOWN move by room (past a
 page's end to the next page), LEFT and RIGHT turn pages, SPACE sends GO
 with the room's real code, after which the viewer gets nothing more. The
 list is read at HELLO and every `RELAY_LIST_S` (10 s), and only changed rows
 are sent. A room that filled up meanwhile refuses the join with error 7.
+
+### Names
+
+HELLO may carry the player's name (bytes 8..15). The relay keeps it for the
+member when, its blanks (`-` or 0) dropped (`AN-A` is ANA), it is 1 to 8
+characters of `A`-`Z` and `0`-`9` and its filter does not block it;
+anything else is no name. The filter (`relay/names.json`, the same file as
+mz-catalog's `workers/site/net-names.json`) blocks a name holding a raw
+code (1488, HH88). Then it looks at four forms of the name: as typed, with
+the digits 0 1 3 4 5 7 8 9 read as O I E A S T B G, and that with every run
+of two or more, and of three or more, of a letter cut to one. In each form
+every listed stem found must lie wholly inside an allowed word found there
+(SCUNTHORPE, MESZAROS, SPEEDO; the allowed words put in the same form), or
+the name is blocked. It is best effort; names are self-chosen and
+unverified.
+
+A name shows in the lobby's member row, before the machine's abbreviation,
+`1 ANNA     MZ800` (no name: `1 MZ-800`, as before), in the result line
+after a deathmatch, `ANNA WINS THE MATCH` (`ANNA 2` for the second player
+at a machine of two or three; no name: `PLAYER 1`), and in the list room's
+rows. The production relay also lists them in `GET /net/rooms` as `names`,
+in member order, `""` for none. They are not shown in a match.
 
 ### Chosen codes and private rooms
 
@@ -490,7 +520,8 @@ says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST NOW`). Not while it holds
 SPACE, for `RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
 last member leaves, or it closes idle, it is gone; the next join makes it
 again. The list room shows them first: an empty one as
-`PLAY  EMPTY - JOIN TO HOST`, one in use as its usual row, full or not;
+`PLAY  EMPTY` over `  JOIN TO HOST`, one in use as its usual two lines, full
+or not (`PLAY  DM  4P  FULL`);
 both only to viewers of `RELAY_PERMANENT_BUILD`. In GET `/net/rooms` an empty
 one has `"state": "empty"`, `"build"` that build, no machines.
 
