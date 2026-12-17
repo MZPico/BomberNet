@@ -392,10 +392,15 @@ goes back to the list). The block is per room and per address, IPv6 per
   (no accounts, Decision 5). A new address (a phone's mobile data) gets
   round it; a block on anything finer would be as easy to shed, and one
   coarser would shut out strangers;
-- in the room's own record, so it costs nothing in D1: `relay.py` keeps it
-  in memory; `net.js` keeps the join limit's hash of the address (never the
-  address) in the room's stored record, which is written anyway when the
-  members change, so it survives an eviction and goes with the room.
+- in the room's own record, so it costs nothing in D1: `relay.py` keeps the
+  address in memory; `net.js` never stores the address. It stores an
+  HMAC-SHA-256 of it (IPv6: of its /64), keyed with the site's secret
+  `STATS_SALT` and cut to 128 bits, the same key the failed-join limit uses:
+  in each member's socket attachment while it is in the room, and, after a
+  removal, in the room's stored record (written anyway when the members
+  change, so it survives an eviction) until the block ends, when an alarm
+  drops it. The limiter likewise forgets its counts and blocks at the end of
+  their window. Without `STATS_SALT` no hash is kept and nothing is blocked.
 
 Two machines behind one address (a household, a carrier's NAT) share the
 fate: the one still in the room stays, but neither can join it again in

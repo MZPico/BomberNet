@@ -806,7 +806,9 @@ class LastingRoom:
         self.blocks[JoinLimit.key(x.conn.ip)] = now + REMOVED_S
         trace(f"room {self.code}: the host removed slot {x.slot} ({x.conn.platform})")
         if x.hello and not x.in_match:           # (best effort: what the window takes; it is closed anyway)
-            x.want = [r if r is not None else ("", False) for r in x.rows]
+            # only rows 5 to 7 go: rows never sent stay so (else they would fill the window first)
+            x.rows = [r if r is not None else ("", False) for r in x.rows]
+            x.want = list(x.rows)
             x.want[5:8] = [(centre("THE HOST REMOVED THIS MACHINE"), False), ("", False), ("", False)]
             x.flush(now)
         x.quiet = True
@@ -1214,6 +1216,8 @@ class LastingRoom:
                 self.remove(m, now)
         if self.state == CLOSED:
             return
+        for k in [k for k, t in self.blocks.items() if t <= now]:
+            del self.blocks[k]                   # a removal's block is kept no longer than it runs
         if self.state in (RUNNING, ENDING):
             self.gone_check(now)
         if self.state == LOBBY:
