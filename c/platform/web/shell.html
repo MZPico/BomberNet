@@ -90,6 +90,7 @@
 <script>
 // BomberNet compiled to WebAssembly (c/platform/web, docs/port-web.md).
 // ?relay=ws://host:port picks the relay (else the page's own origin over https, or the game's built-in one).
+// ?join=ABCD joins that room at once (the site's list of open rooms; see the end).
 (function () {
   const canvas = document.getElementById('screen');
   const ctx = canvas.getContext('2d');
@@ -211,6 +212,32 @@
     sync(); canvas.focus();
   });
   canvas.focus();
+  // ?join=ABCD (mzpico.com's list of open rooms): straight into that room, as a player would get there:
+  // NETWORK set to JOIN on the title, SPACE, the code typed, SPACE. Read once and taken off the address,
+  // so a reload or the back button does not join again. A room gone or full meanwhile: the game says so.
+  const join = (params.get('join') || '').toUpperCase();
+  if (params.has('join')) {
+    params.delete('join');
+    const q = params.toString();
+    try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash); } catch (err) {}
+  }
+  if (/^[A-HJ-NP-Z]{4}$/.test(join)) {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const press = async (id) => { Module._web_key(id, 1); await wait(120); Module._web_key(id, 0); await wait(120); };
+    const onTitle = () => {
+      try { return / title 1 /.test(' ' + UTF8ToString(Module._web_state()) + ' '); } catch (err) { return false; }
+    };
+    (async () => {
+      for (let i = 0; i < 300 && !(Module._web_state && Module._web_poke && onTitle()); i++) await wait(100);
+      if (!onTitle()) return;
+      await wait(400);
+      Module._web_poke(2, 2);                     // menu_net = NET_JOIN
+      await press(5);                             // SPACE: the code entry
+      await wait(300);
+      for (const ch of join) await press(ch.charCodeAt(0));
+      await press(5);                             // SPACE: join
+    })();
+  }
 })();
 </script>
 {{{ SCRIPT }}}

@@ -127,6 +127,13 @@ https page the game uses the site's own relay (`wss://<host>/net`), so it
 meets everybody on that site's relay: the emulated play page there and any
 machine set to that relay.
 
+**Joining from the site** (#47): `?join=ABCD` takes the page straight into
+that room, as a player would get there: the page sets NETWORK to JOIN
+(`web_poke`), presses SPACE, types the code and presses SPACE (`web_key`).
+The game is unchanged. The parameter is read once and taken off the address,
+so a reload or the back button does not join again. mzpico.com's BomberNet
+page lists the open rooms (GET `/net/rooms`) with a Join button for each.
+
 **Touch controls** (on a touch screen, or `?touch=1`): a d-pad, BOMB (SPACE,
 and RETURN too: key set A fires with RETURN when two players share the
 keyboard), BREAK (ESC: the game's prompts say BREAK, the MZ's key; small, in
