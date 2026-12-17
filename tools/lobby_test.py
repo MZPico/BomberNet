@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
-forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, coalesce, deaf, members, host,
+forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, heldspace, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break. Every match's
 state hashes are compared between the machines that played it.
@@ -562,6 +562,25 @@ def shorttap(port):
         compare((a, b), f'match {k + 1}')
 
 
+def heldspace(port):
+    """SPACE held into the lobby is no press; let go and pressed again within one frame's wait (never up when
+    the game reads its keys) it is one: the match starts"""
+    a, b = Machine('A', port), Machine('B', port)
+    wait(a.menu, 10, 'A: on the title')
+    a.setv('menu_net', 1); time.sleep(0.2)
+    a.tap(SPACE)
+    wait(lambda: a.has('CHOOSE A ROOM CODE'), 5, 'A: the code entry')
+    a.keys(SPACE)                                           # SPACE confirms the code, and stays down
+    wait(lambda: a.has('LEFT RIGHT MODE') or a.has('SPACE START'), 10, 'A: the lobby as the host')
+    join(b, a.get('code'))
+    wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+    time.sleep(0.5)
+    assert a.title() and b.title(), 'the held SPACE started a match'
+    a.cmd('gap 10'); time.sleep(0.3)
+    a.keys(0)
+    wait(lambda: not a.title() and not b.title(), 10, 'the match started with SPACE let go and pressed in one wait')
+
+
 def coalesce(port):
     """a machine that runs late (descheduled for half a second) still sees a short BREAK"""
     a, b = Machine('A', port), Machine('B', port)
@@ -955,7 +974,7 @@ def gone_p1(port):
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,

@@ -382,8 +382,12 @@ uint8_t plat_frame_idle;
 /* the keys pressed meanwhile (core/input.c; PLAT_OWN_HOLD): not the sticks,
  * reading one stops the interrupts for a while (the UART's among them) */
 void input_hold(void) {
-  input_held[INPUT_KBD_A] |= plat_keys_a() & (uint8_t)~input_last[INPUT_KBD_A];
-  input_held[INPUT_KBD_B] |= plat_keys_b() & (uint8_t)~input_last[INPUT_KBD_B];
+  uint8_t s;
+  for (s = INPUT_KBD_A; s <= INPUT_KBD_B; s++) {
+    uint8_t k = s == INPUT_KBD_A ? plat_keys_a() : plat_keys_b();
+    input_last[s] &= k;                       /* let go meanwhile (core/input.c) */
+    input_held[s] |= k & (uint8_t)~input_last[s];
+  }
 }
 
 void plat_frame_sync(void) {                    /* 60 ms */

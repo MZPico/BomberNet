@@ -378,7 +378,7 @@ hr_done:
 }
 
 #ifdef PLAT_ASM_HOLD
-/* input_hold (core/input.c): input_held[s] |= input_now(s) & ~input_last[s]
+/* input_hold (core/input.c): input_last[s] &= input_now(s), input_held[s] |= input_now(s) & ~input_last[s]
  * for the sources 4..1. */
 void input_hold(void) __naked {
   __asm
@@ -393,6 +393,8 @@ ih_loop:
     ld   hl,_input_last
     add  hl,bc
     ld   a,(hl)
+    and  e                  ; let go meanwhile: up at the last read from now on
+    ld   (hl),a
     cpl
     and  e                  ; and up at the last read
     ld   hl,_input_held

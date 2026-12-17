@@ -539,11 +539,11 @@ NOINLINE static void lb_line(uint8_t row, const char *s) {      /* a row, centre
  * code entry takes only SPACE from the wait: a short Q (the Spectrum's UP, a
  * letter) must not step the letter. */
 static uint8_t lb_latch;              /* the held presses that count: KEY_SPACE in the code entry, else all */
-static uint8_t lb_now;                /* the keys down at the read, without the held ones */
+static uint8_t lb_now;                /* the keys down at the read and at every hold since the last one */
 static uint8_t lobby_source(uint8_t s) {
   uint8_t k = input_now(s);
+  lb_now |= k & input_last[s];        /* (input_hold drops a key let go meanwhile from input_last) */
   input_last[s] = k;                  /* the wait holds what goes down after this read */
-  lb_now |= k;
   return k | (input_held[s] & lb_latch);
 }
 
@@ -555,7 +555,8 @@ static uint8_t lobby_brk, lobby_chr;
 static uint8_t lobby_frame(void) {
   uint8_t k, edge, r;
   lb_now = 0;
-  k = lobby_source(INPUT_KBD_A) | lobby_source(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
+  k = lobby_source(INPUT_KBD_A);
+  if (menu_inputs[0] != INPUT_KBD_A) k |= lobby_source(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
   lobby_brk = plat_break();
   lobby_chr = plat_key_char();
   edge = k & ~menu_prev_keys;         /* before title_menu records this frame's keys */
@@ -765,8 +766,8 @@ static uint8_t lobby(void) {
     if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby state=%u count=%u flags=%u setup=%u row5=%s\n", st.state, lb_count, lb_flags, lb_setup, lobby_lines[5]);
 #endif
     k = lobby_keys;
-    lb_held &= lb_now;                /* let go: a press again, also one the wait held (SPACE let go after a
-                                         match and pressed again before the lobby's next read) */
+    lb_held &= lb_now;                /* let go, at a read or in between: a press again (SPACE held from a
+                                         match, let go and pressed again before the lobby's next read) */
     k &= (uint8_t)~lb_held;
     if (lb_deaf != 255) lb_deaf++;
     if (lobby_brk) {
