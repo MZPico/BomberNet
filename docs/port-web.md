@@ -127,8 +127,11 @@ https page the game uses the site's own relay (`wss://<host>/net`), so it
 meets everybody on that site's relay: the emulated play page there and any
 machine set to that relay.
 
-**Joining from the site** (#47): `?join=ABCD` takes the page straight into
-that room, as a player would get there: the page sets NETWORK to JOIN
+**Joining from the site** (#47): `?join=ABCD` shows "Join room ABCD?" over
+the game (in `?lang=cs|de|ja` if given, else English); only a person's click
+on its Join (a trusted event with user activation) goes on, so a crawler or a
+link preview that runs the page reaches no relay. Then the page goes into
+that room as a player would get there: the page sets NETWORK to JOIN
 (`web_poke`), presses SPACE, types the code and presses SPACE (`web_key`).
 The game is unchanged. The parameter leaves the address once the join has
 started, so a reload or the back button does not join again; a game not on
