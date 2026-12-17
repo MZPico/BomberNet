@@ -250,6 +250,7 @@ extern uint16_t hash_n;
  * for step N+NET_DELAY and the step's input vector is awaited from the
  * device, then copied into players[].keys like a replay. */
 #define GAME_VERSION "0.4.0-rc1"  /* shown on the title (9 characters at most); git tag v0.4.0-rc1 */
+typedef char game_version_fits[sizeof(GAME_VERSION) <= 10 ? 1 : -1];   /* the title's room after MZPICO */
 #define FRAME_MS 60             /* one game frame on every platform: three 50 Hz TV frames */
 #ifndef BUILD_ID                 /* (the tests may build another, an old one's) */
 #define BUILD_ID  0x0800          /* bump on any change of the simulation or protocol (0x0700: the lasting rooms' lobby; 0x0800: the gone marker, a step on the key's first frame) */

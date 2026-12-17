@@ -3,7 +3,7 @@
 # workflows), the files gathered under one naming scheme with their SHA-256
 # sums, and a DRAFT release made for them. Publishing it stays a person's
 # decision (the release page's "Publish").
-# A tag with a suffix, vX.Y.Z-rc1 or vX.Y.Z-beta1 (GAME_VERSION "X.Y.Z-rc1"), is a
+# A tag with a suffix, vX.Y.Z-rc1 or vX.Y.Z-b1 (GAME_VERSION "X.Y.Z-rc1": at most 9 characters, the title's room), is a
 # pre-release for testers: every file's relay is the staging one
 # (tools/set_relay.py; the browser's page uses its own site's relay, the MZ-800
 # its card's setting), the notes say it is a test build, and the draft is
@@ -30,6 +30,7 @@ jobs:
         run: |
           game=$(sed -n 's/^#define GAME_VERSION "\(.*\)".*/\1/p' c/core/game.h)
           [ -n "$game" ] || { echo "::error::no GAME_VERSION in c/core/game.h"; exit 1; }
+          [ ${#game} -le 9 ] || { echo "::error::GAME_VERSION over 9 characters (the title's room after MZPICO)"; exit 1; }
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             tag="${GITHUB_REF_NAME#v}"
             echo "tag $tag, GAME_VERSION $game"
@@ -99,7 +100,7 @@ jobs:
             cat > notes.md <<NOTES
           **A test build, not a release.** BomberNet $v is for testers: it plays through the **staging relay** (staging.mzpico.com), not the public one, so it meets only other testers, and the rooms there may be reset at any time. Players should keep using the latest release.
 
-          - Every file here already points at staging.mzpico.com, port 80. The PC also takes \`/RELAY=staging.mzpico.com:80\` (its README.TXT still names the public relay).
+          - Every file here but two already points at staging.mzpico.com, port 80: the MZ-800's .mzf takes the relay from its card (below; unset, it goes to the public relay), and the browser zip uses the relay of the site it is served from. The PC also takes \`/RELAY=staging.mzpico.com:80\` (its README.TXT still names the public relay).
           - **MZ-800 with an MZPico:** set the relay on the card, in mzpico.ini: \`[cloud]\` \`net_relay = staging.mzpico.com\` and \`net_port = 80\`; remove the two lines to go back to the public relay. A Unicard plays through a relay of your own only.
           - **Browser:** the zip uses the relay of the site it is served from; play it at https://staging.mzpico.com/bombernet/.
           - What to try and how to report: [docs/testing-0.4.0.md](https://github.com/${{ github.repository }}/blob/$GITHUB_REF_NAME/docs/testing-0.4.0.md); reports through the [test report](https://github.com/${{ github.repository }}/issues/new?template=test-report.yml) form.

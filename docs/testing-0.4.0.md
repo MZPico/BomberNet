@@ -9,9 +9,9 @@ go between the matches. Please break it before the players do.
 - **GitHub:** the pre-release *BomberNet 0.4.0-rc1 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
-- **Later also** on the BomberNet page of
-  [staging.mzpico.com](https://staging.mzpico.com/bombernet/), where the
-  browser version runs too.
+- **The browser version** on the BomberNet page of
+  [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
+  the test build when the test build is published.
 
 The title screen shows `0.4.0-RC1` at the bottom right.
 
@@ -23,7 +23,9 @@ of 0.3.1, and the rooms may be reset now and then.
 
 - **Spectrum, CPC, Atari XL, C64, Amiga, Atari ST, PC:** nothing to do, the
   files already point at the staging relay.
-- **MZ-800 with an MZPico:** set the relay on the card. In `mzpico.ini`:
+- **MZ-800 with an MZPico:** the MZ-800 file takes its relay from the card,
+  so without the setting below it goes to the public relay, not the test
+  one. **You must set it.** In `mzpico.ini`:
 
   ```
   [cloud]
@@ -34,7 +36,8 @@ of 0.3.1, and the rooms may be reset now and then.
   Remove the two lines again to play 0.3.1 on the public relay.
 - **MZ-800 with a Unicard:** it plays only through a relay of your own, as
   before (see the [network play guide](setup/README.md#the-relay)).
-- **Browser:** play on staging.mzpico.com; the page uses its own relay.
+- **Browser:** play on the staging BomberNet page (see above); it uses the
+  staging relay by itself.
 
 ## What to try
 
@@ -42,7 +45,9 @@ The [network play guide](setup/README.md) explains how everything works.
 Please try:
 
 1. **A lasting room.** Host a room, let others join, and play several
-   matches in a row. Join while a match is running, leave and come back.
+   matches in a row. Join while a match is running: you should see
+   `MATCH RUNNING - YOU PLAY NEXT`, wait in the lobby, and play in the next
+   match. Leave and come back.
 2. **The room list.** JOIN, then SPACE with the code blank: are the rooms
    there, with the right players and machines? Join one from the list.
 3. **Your own code and private rooms.** Type four letters before SPACE when
@@ -53,8 +58,10 @@ Please try:
    page?
 5. **PLAY and CZSK**, the two rooms that are always open: join them by code
    or from the top of the list.
-6. **Removing a machine.** As the host, hold SPACE, pick a machine with UP
-   or DOWN until it says REMOVE, then press LEFT or RIGHT.
+6. **Removing a machine.** As the host, hold SPACE (or fire), pick a
+   machine with UP or DOWN until its row says REMOVE, then press LEFT or
+   RIGHT while still holding SPACE. Letting go of SPACE instead keeps
+   everybody.
 7. **Keys at the end of a match.** Keep holding a direction or SPACE as the
    match ends: back in the lobby, the key you are still holding must do
    nothing. Let go and press again: now it works as usual (the host's SPACE
