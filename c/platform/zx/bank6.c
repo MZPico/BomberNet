@@ -46,34 +46,40 @@ static uint8_t esp01_machine(void) __naked {
 
 /* The eLeMeNt's CPU to 20 MHz, its fastest without overclocking (ZXi
  * register e_zxi_030 at 783Bh/793Bh: 00 3.5, 01 7, 02 14, 03 20 MHz, 04-07
- * the overclock modes, which a player may have chosen: kept). The game's
- * timing is the 50 Hz interrupt's and the UART's, never the CPU's (the AY
- * plays the tones). -> L = 1 when it runs at 14 MHz or more */
+ * the overclock modes, which a player may have chosen: kept; no other bits
+ * are defined). A value with bits 7:3 set is not that register (a firmware
+ * without it reads FFh): no write, no turbo. Turbo only as read back after
+ * the write, or as the player set it. The game's timing is the 50 Hz
+ * interrupt's and the UART's, never the CPU's (the AY plays the tones).
+ * -> L = 1 when it runs at 20 MHz or more */
 static uint8_t element_turbo(void) __naked {
   __asm
+    ld   hl,0
     ld   bc,0x783b
     ld   a,0x30             ; e_zxi_030, the CPU speed
     out  (c),a
     inc  b
     in   a,(c)
+    cp   8
+    ret  nc                 ; bits 7:3 set: not the speed register
     cp   3
-    jr   nc,et_set
+    jr   nc,et_on           ; 20 MHz or an overclock already
     ld   a,3                ; 20 MHz
     out  (c),a
-    in   a,(c)              ; as it reads back
-et_set:
-    and  7
-    ld   hl,0
-    cp   2
-    ret  c
+    in   a,(c)              ; as it reads back: changed to 3, or no turbo
+    cp   3
+    ret  nz
+et_on:
     inc  l
     ret
   __endasm;
 }
 
-/* The Next's CPU to 28 MHz (nextreg 07h = 3; reading it back, bits 1:0 are
- * the speed set, bits 5:4 the one running). The UART's clock is the video
- * timing's, not the CPU's. -> L = 1 when it runs at 14 MHz or more */
+/* The Next's CPU to 28 MHz (nextreg 07h = 3). Read back, bits 1:0 are the
+ * speed asked for, bits 5:4 the one running: a Next may refuse turbo (its
+ * expansion bus on, for one), so the turbo counts by bits 5:4. The UART's
+ * clock is the video timing's, not the CPU's. -> L = 1 when it runs at
+ * 14 MHz or more */
 static uint8_t next_turbo(void) __naked {
   __asm
     ld   bc,0x243b
@@ -82,10 +88,16 @@ static uint8_t next_turbo(void) __naked {
     inc  b
     ld   a,3                ; 28 MHz
     out  (c),a
+    ld   a,(0x5c78)         ; a TV frame for the change (FRAMES, counted by the ROM)
+    ld   e,a
+nt_wait:
+    ld   a,(0x5c78)
+    cp   e
+    jr   z,nt_wait
     in   a,(c)
-    and  3
+    and  0x30               ; the speed running
     ld   hl,0
-    cp   2
+    cp   0x20               ; 14 MHz or more
     ret  c
     inc  l
     ret
