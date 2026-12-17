@@ -1366,7 +1366,7 @@ async def t_permanent():
         for x in cd:
             await x.join("PLAY")
         # (the production relay writes a room's registry row 6 times at once, then once in 15 s)
-        check(await v.wait(lambda: v.rows[1].split()[2:4] == ["4P", "FULL"] and "BOB OTHER" in v.rows[2], 35),
+        check(await v.wait(lambda: v.rows[1].split()[2:4] == ["4P", "FULL"] and len(v.rows[2].split("  ")) == 5, 35),
               f"full, it is still listed, as FULL, its members below: {v.rows[1:3]}")
         await close_all(cd)
         await a.wait(lambda: a.ops("members")[-1]["count"] == 2)
