@@ -50,8 +50,9 @@ CROW, G3 = S('fz_crow'), S('fz_g3')
 def logic_rets():
     """where frame_logic_ is done: after its call in frame(), or, when frame() ends in
     'jp _frame_logic_' (zsdcc), after every call of frame()"""
-    t = S('_frame_logic_')
-    if binary.find(bytes([0xcd, t & 0xff, t >> 8])) >= 0: return {ret_after_call('_frame_logic_')}
+    name = '_frame_logic_' if '\n_frame_logic_ ' in open(MAP).read() else '_frame_logic'   # (PLAT_RUNAHEAD: frame_logic(guessed))
+    t = S(name)
+    if binary.find(bytes([0xcd, t & 0xff, t >> 8])) >= 0: return {ret_after_call(name)}
     f = S('_frame'); pat = bytes([0xcd, f & 0xff, f >> 8]); out = set(); i = binary.find(pat)
     while i >= 0: out.add(ORG + i + 3); i = binary.find(pat, i + 1)
     if not out: sys.exit('frame_logic_ found neither called nor at the end of frame(): the code changed')

@@ -14,6 +14,19 @@ down), then the state hashes of the machines are compared frame by frame.
                                          an eLeMeNt with an ESP-01 when that is its driver
   A_NEXT=1, B_NEXT=1 ...                 that machine is a ZX Spectrum Next with its ESP instead
                                          (NEXT_TIMING=7: its video timing, HDMI; default 0)
+  A_MB03=1, B_MB03=1 ...                 that machine is a plain 128K with an MB03+ instead (3.5 MHz, no turbo)
+The run-ahead (docs/rollback-plan.md; the 128K build has it, used on a Next or an eLeMeNt at turbo):
+every machine's frames in the match are counted at its frame sync, late ones (three TV frames or more
+gone) apart; a run-ahead build's lead (the frames its picture is ahead of the agreed one) is shown
+  RUNAHEAD=0 ...                         A plays lockstep at turbo too (its net_runahead_cap 0)
+  LEAD_MIN=50 ...                        fail unless A's lead is above 0 in at least 50 % of its frames
+  LEAD_MAX=0 ...                         fail when A's lead is ever above it
+  LATE_MAX=2 ...                         fail when more than 2 % of A's frames are slow (four TV frames or more)
+  RA_LOG=build/ra ...                    each run-ahead machine's frames as build/ra.<name>.csv
+  KEYLAG=150 ...                         A's player 1 moves now and then on its own keys (the others as
+                                         KEYS or walking): the time from a key going down to the player's
+                                         new cell written on A's screen, 150 moves (see tools/zx_keylag.py)
+(TURBO_MHZ, NEXT_28_MHZ: the emulated speeds, tools/zxemu.py)
   KEYS=build/ref/dm4.bnr ...             the players' keys from a recording (A's local players
                                          are its players 1 and 2, B's 3 and 4): a busy match
   QUIET=1 ...                            tones off
@@ -75,7 +88,7 @@ WALL = (LEFT, RIGHT, UP, DOWN)            # per player: into the wall of its dea
 
 class Mach:
     """One Spectrum: its build's symbols, its memory (the game's variables in page 0), its keys."""
-    def __init__(self, name, build, next_=False):
+    def __init__(self, name, build, next_=False, mb03=False):
         self.name, self.build = name, build
         self.map = os.path.join(build, 'bomber.map')
         text = open(self.map).read()
@@ -84,6 +97,7 @@ class Mach:
         esp = os.path.exists(b6) and 'stream_rx' in open(b6 + '.map').read()      # the ESP-01 driver in bank 6
         if next_ and not esp: sys.exit(f'{build}: a Next needs the ESP driver in bank 6 (A_NEXT/B_NEXT)')
         if esp and next_: esp = 'next'
+        elif esp and mb03: esp = 'mb03'
         self.z = ZX(spectranet=not esp, esp01=esp, relay=relay, bank6=b6 if os.path.exists(b6) else None)
         self.z.load(os.path.join(build, 'bomber'))
         self.F = self.S('_flush_screen')
@@ -95,7 +109,13 @@ class Mach:
         self.abort = 0                                      # the first abort seen in a match
         self.gone = {}                                      # seed -> [(the players gone as bits, frame, emulated time)]
         self.cleared = set()                                # the matches whose stage CLEAR_AT cleared
-    def S(self, n): return sym_from_map(self.map, n)
+        self.SYNC = self.S('_plat_frame_sync')
+        self.ra = re.search(r'^_shown\s', text, re.M) is not None   # a run-ahead build: its lead
+        self.syncs = []                                     # in the match: (late, lead, the delay, the time)
+    def S(self, n):
+        c = self.__dict__.setdefault('_syms', {})
+        if n not in c: c[n] = sym_from_map(self.map, n)
+        return c[n]
     def rd(self, n, k=1): return self.z.read(self.S(n), k, page=0)
     def r8(self, n): return self.rd(n)[0]
     def r16(self, n): return int.from_bytes(self.rd(n, 2), 'little')
@@ -277,8 +297,9 @@ IDLE = set()
 t0 = time.monotonic()
 stack_short = False
 A_BUILD, B_BUILD = E('A_BUILD', 'build/zx'), E('B_BUILD', 'build/zx')
-a = Mach('A', A_BUILD, E('A_NEXT') == '1')
-MS = [a] + [Mach(n, B_BUILD if n == 'B' else A_BUILD, n == 'B' and E('B_NEXT') == '1') for n in 'BCD'[:NMACH - 1]]
+a = Mach('A', A_BUILD, E('A_NEXT') == '1', E('A_MB03') == '1')
+MS = [a] + [Mach(n, B_BUILD if n == 'B' else A_BUILD, n == 'B' and E('B_NEXT') == '1', n == 'B' and E('B_MB03') == '1')
+            for n in 'BCD'[:NMACH - 1]]
 b = MS[1]
 for m in MS:                      # stack watermark (page 0 on a 128K): up to 32 bytes under the stack pointer now
     m.bss = m.S('__BSS_END_tail')
@@ -475,12 +496,133 @@ if CUT_START:                                               # the last machine s
     check(common and not mism, 'the others played the match out')
     finish()
 
+def on_sync(m):
+    """a frame sync in the match: late (three TV frames or more since the last), the lead"""
+    fr, lt = m.z.read(0x5c78, 1, page=0)[0], m.r8('_last_tick')       # FRAMES, the sync's count
+    lead = (m.r16('_shown') + 1 - m.r16('_net_frame')) & 0xffff if m.ra else 0
+    m.syncs.append(((fr - lt) & 0xff, lead, m.r8('_net_delay'), m.z.now(),
+                    (m.r8('_lead_max'), m.r8('_plat_frame_idle'), m.r8('_ra_hold')) if m.ra else ()))
+
+
+def ra_summary():
+    for m in MS:
+        sy = m.syncs[10:]                                   # (the match's first frames: the start's)
+        if len(sy) < 2: continue
+        n, late = len(sy), sum(x[0] >= 3 for x in sy)      # the TV frames gone since the last sync's end
+        slow = sum(x[0] >= 4 for x in sy)                   # a TV frame lost: the frame took 80 ms or more
+        fl = m.z.FL                                         # the frame's work: from the sync's end (a TV frame's start:
+        work = sorted((x[0] * fl + x[3] % fl) / 3546.9 for x in sy)   # now() counts whole TV frames) to the next sync
+        leads = {}
+        for x in sy: leads[x[1]] = leads.get(x[1], 0) + 1
+        sp = m.z.turbo()
+        print(f'{m.name}: {n} frames, at the sync {late} late ({late / n * 100:.1f} %: three TV frames gone, the run-ahead\'s '
+              f'idle 0), {slow} slow ({slow / n * 100:.1f} %: 80 ms or more); work median {work[n // 2]:.1f} ms, 90 % '
+              f'{work[n * 9 // 10]:.1f}, 99 % {work[n * 99 // 100]:.1f}' + (f'; CPU {sp * 3.5:.1f} MHz' if sp > 1 else '') +
+              ('; lead ' + ', '.join(f'{k} {v / n * 100:.0f} %' for k, v in sorted(leads.items())) +
+               f' (cap {m.r8("_net_runahead_cap")}); delay {"/".join(map(str, sorted({x[2] for x in sy})))}' if m.ra else ''), flush=True)
+        m.slow = slow / n * 100
+        if E('RA_LOG') and m.ra:                            # its frames as a CSV, one per sync
+            with open(f'{E("RA_LOG")}.{m.name}.csv', 'w') as fo:
+                fo.write('t_ms,tv_frames,lead,delay,lead_max,idle_before,ra_hold\n')
+                for x in m.syncs: fo.write(f'{x[3] / 3546.9:.1f},{x[0]},{x[1]},{x[2]},' + ','.join(map(str, x[4])) + '\n')
+    sy = a.syncs[10:]
+    if sy and E('LEAD_MIN'):
+        k = sum(x[1] > 0 for x in sy) / len(sy) * 100
+        check(k >= float(E('LEAD_MIN')), f'A\'s lead above 0 in {k:.0f} % of its frames (LEAD_MIN {E("LEAD_MIN")})')
+    if sy and E('LEAD_MAX'):
+        k = max(x[1] for x in sy)
+        check(k <= int(E('LEAD_MAX')), f'A\'s lead at most {k} (LEAD_MAX {E("LEAD_MAX")})')
+    if sy and E('LATE_MAX'):
+        check(a.slow <= float(E('LATE_MAX')), f'A\'s slow frames {a.slow:.1f} % (LATE_MAX {E("LATE_MAX")})')
+
+
+class KeyLag:
+    """KEYLAG: A's player 1 (key set A) rests a few frames, then holds a free direction until
+    the player has moved, then lets go; the time from the key going down to the flush writing
+    the group of four cells with the player's new position (tools/zx_keylag.py, here in a
+    network match). The key goes down at a flush; the game sees it at its next read
+    (input_read: the keys pressed during the frame's wait are held for it), so a key pressed
+    any time since the read before would have acted the same: each move gives a range of lags,
+    sampled uniformly."""
+    DIRS = [(0x02, 0, 1, 'A'), (0x08, -1, 0, 'O'), (0x04, 1, 0, 'P'), (0x01, 0, -1, 'Q')]   # down, left, right, up
+
+    def __init__(self, m, n):
+        self.m, self.n = m, n
+        mp = open(m.map).read()
+        binary = open(os.path.join(m.build, 'bomber'), 'rb').read()
+        t = m.S('fz_group'); pat = bytes([0xcd, t & 0xff, t >> 8]); i = binary.find(pat)
+        self.GROUP_RET = 24000 + i + 3                      # after the flush's one call of its group writer
+        self.IR = m.S('_input_read')
+        for x in (self.GROUP_RET, self.IR): m.z.set_breakpoint(x)
+        self.rng = __import__('random').Random(1)
+        self.state, self.rest, self.key, self.held = 'rest', 3, None, 0
+        self.reads, self.trials, self.blocked, self.want = [], [], 0, None
+        self.player = seats(m)[0][0]
+
+    def pos(self):
+        p = self.m.rd('_players', 64)[self.player * 16:self.player * 16 + 7]
+        return (p[3], p[4]), p[0] and p[5] < 6
+
+    def drive(self, m, f):
+        """at a flush (the previous frame's state is what it shows): the keys from now on"""
+        xy, alive = self.pos()
+        if self.state == 'held' and xy != self.pos0:
+            self.want = (xy, self.press, self.reads[-1] if self.reads else None)   # its group in this flush
+            self.state, self.rest, self.key = 'rest', self.rng.randint(2, 3), None
+        elif self.state == 'held':
+            self.held += 1
+            if self.held > 6: self.blocked += 1; self.state, self.rest, self.key = 'rest', 2, None
+        elif alive:
+            self.rest -= 1
+            if self.rest <= 0:
+                sh = m.rd('_shadow_vram', 960)              # what the screen shows: what the move tests
+                free = [d for d in self.DIRS if not any(sh[(xy[1] + d[2] + j) * 40 + xy[0] + d[1] + i] in (0x80, 0x88, 0x89)
+                                                         for i in (0, 1) for j in (0, 1))]
+                if free:
+                    d = self.rng.choice(free); self.key, self.state, self.pos0, self.held = d[3], 'held', xy, 0
+                    self.press = (self.reads[-1] if self.reads else m.z.now(), None)   # (the read before, the read after)
+                else: self.rest = 1
+        return {self.key} if self.key else set()
+
+    def hit(self, pc):
+        m = self.m
+        if pc == self.IR:
+            self.reads.append(m.z.now())
+            if self.state == 'held' and self.press[1] is None: self.press = (self.press[0], m.z.now())
+        elif pc == self.GROUP_RET and self.want:
+            (x, y), press, _ = self.want
+            row, g = m.r8('fz_crow'), m.r8('fz_g3') // 3
+            if row in (y, y + 1) and 4 * g <= x + 1 and x <= 4 * g + 3:
+                if press[1] is not None: self.trials.append((press[0], press[1], m.z.now()))
+                self.want = None
+
+    def done(self): return len(self.trials) >= self.n
+
+    def report(self, label):
+        rng, samp = self.rng, []
+        for i in range(20000):
+            tp, tr, tw = self.trials[i % len(self.trials)]
+            samp.append((tw - rng.uniform(tp, tr)) / 3546.9)
+        samp.sort()
+        q = lambda v: samp[min(len(samp) - 1, int(len(samp) * v))]
+        rd = sorted((tw - tr) / 3546.9 for tp, tr, tw in self.trials)
+        print(f'{label}: {len(self.trials)} moves, {self.blocked} blocked; key down -> cell written: min {samp[0]:.0f} ms, '
+              f'median {q(.5):.0f}, mean {sum(samp) / len(samp):.0f}, 90% {q(.9):.0f}, max {samp[-1]:.0f}; '
+              f'read -> written median {rd[len(rd) // 2]:.0f} ms', flush=True)
+
+
 # ---- one match: N steps of play (or BREAK_AT / CUT_AT) ----
+if E('RUNAHEAD') == '0' and a.ra: a.wr('_net_runahead_cap', [0])   # (tcp_present set it at the start)
+for m in MS: m.z.set_breakpoint(m.SYNC)
 seed = start(a, MS)
 if KEYS:
     for m in MS: DRIVE[m] = recorded(0 if m is a else 2)
 else:
     DRIVE[a], DRIVE[b] = walker('P'), walker('O')            # both walk: inputs cross the network
+kl = None
+if E('KEYLAG'):
+    kl = KeyLag(a, int(E('KEYLAG'))); DRIVE[a] = kl.drive
+    N = 100000                                              # until the moves are timed
 IP, UB, SYNC = a.S('_input_poll'), a.S('_update_bombs'), a.S('_plat_frame_sync')
 for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
 PROF = {a.S(n): n for n in E('PROF', '').split(',') if n}
@@ -490,8 +632,12 @@ fa0 = a.r16('_frame_no')
 done = {m: 0 for m in MS}
 cut_t = cut_after = None
 end = a.z.now() + 120 * 3500000
+t_start = {m: m.z.now() for m in MS}                       # (the machines' clocks drifted apart in the lobby)
 while min(done.values()) < N and a.z.now() < end:
+    t_min = min(m.z.now() - t_start[m] for m in MS)
     for m in MS:
+        if m.z.now() - t_start[m] > t_min + 70908: continue   # a TV frame ahead of the slowest: the machines side by side
+                                                            # in emulated time (a breakpoint ends a quantum early)
         pc = m.z.step()
         if m is a and pc is not None:                       # A's own quanta, to time its frames
             if pc in PROF and work:
@@ -507,28 +653,39 @@ while min(done.values()) < N and a.z.now() < end:
             elif pc == UB:
                 if 'ip' in last: netw.append((a.z.now() - last.pop('ip')) / 3500.0)
             elif pc == a.F: last['flush'] = a.z.now()
+        if pc == m.SYNC and m.in_match() and m.r8('_net_active'): on_sync(m)
+        if kl and m is a and pc is not None: kl.hit(pc)
         if pc == m.F:
             on_flush(m); done[m] += 1
             if m is a and BREAK_AT and done[a] == BREAK_AT: DRIVE.pop(a); a.keys(('CAPS SHIFT', 'SPACE'))
             if m is a and BREAK_AT and done[a] == BREAK_AT + 17: a.keys(())
             if m is a and CUT_AT and done[a] == CUT_AT and cut_t is None:
                 a.z.cut = True; cut_t = a.z.now(); cut_tm = {x: x.z.now() for x in MS}; abits = bits_of(a)
+                LEAVE = a.S('_lobby_leave'); a.z.set_breakpoint(LEAVE)   # the game leaves the room on a lost link (run_game):
+                                                    # its net_abort is cleared by then, and at turbo within one quantum
+        if m is a and cut_t is not None and pc == LEAVE and not a.abort: a.abort = 9   # (CONNECTION LOST shown next)
         if not m.abort and m.r8('_net_abort'): m.abort = m.r8('_net_abort')
         if cut_t is not None and cut_after is None and a.abort:   # when A gave up (before it hangs up)
             cut_after = (a.z.now() - cut_t) / 3500000
     if CUT_AT and cut_after is not None and a.z.now() > cut_t + int((cut_after + 8) * 3500000): break
     if BREAK_AT and done[a] > BREAK_AT + 17 and not a.in_match(): break
+    if kl and (kl.done() or not a.in_match()): break
 aborts = tuple(m.abort or m.r8('_net_abort') for m in MS)
 print(f'frames: ' + ' '.join(f'{m.name} {m.r16("_frame_no")}' for m in MS) + f' abort {aborts}', flush=True)
 common, mism = compare(seed, MS, 'the match')
 if len(work) > 20:
-    w, nw = sorted(work[10:]), sorted(netw[10:])
+    w, nw = sorted(work[10:]), sorted(netw[10:]) or [0]   # (a run-ahead step: no input_poll)
     pc = lambda v, q: v[min(len(v) - 1, int(len(v) * q))]
     print(f'A: flush and colours (flush .. frame sync, not the frame\'s whole work: tools/zx_frametime.py), median {pc(w, .5):.1f} ms, 90th {pc(w, .9):.1f}, max {w[-1]:.1f}; '
           f'over 60 ms {sum(x > 60 for x in w)} of {len(w)} ({sum(x > 60 for x in w) / len(w) * 100:.0f} %); '
           f'network (input_poll) median {pc(nw, .5):.1f} ms, 90th {pc(nw, .9):.1f}')
     for n_, t in sorted(prof.items(), key=lambda x: -x[1]):
         print(f'   {n_:22} {t / len(work) / 3500.0:5.2f} ms per frame, {pcalls[n_] / len(work):5.1f} calls')
+ra_summary()
+if kl:
+    sp = a.z.turbo() * 3.5
+    kl.report(f'A ({sp:.1f} MHz, {"run-ahead" if a.ra and a.r8("_net_runahead_cap") else "lockstep"}, delay {a.r8("_net_delay")})')
+    check(kl.done(), f'KEYLAG: {kl.n} moves timed')
 for m in MS: DRIVE.pop(m, None); m.keys(())
 if BREAK_AT:
     until(lambda: a.has('MATCH RUNNING - YOU PLAY NEXT'), 600, 'A: back in its lobby')
@@ -567,7 +724,7 @@ if CUT_AT:
     common, mism = compare(seed, rest, 'the match, the others')
     check(common and not mism, 'their hashes agree to the end')
     finish()
-check(common and not mism and not any(aborts), f'{N} steps of the match: the hashes agree, nobody aborted')
+check(common and not mism and not any(aborts), f'{min(N, done[a])} steps of the match: the hashes agree, nobody aborted')
 if CLEAR_AT:
     check(all(seed in m.cleared for m in MS) and not any(g[0] for m in MS for g in m.gone.get(seed, [])) and a.r8('_stage') > 1,
           f'the stage cleared after frame {CLEAR_AT} on every machine (stage {a.r8("_stage")} now), nobody marked gone')

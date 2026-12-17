@@ -79,7 +79,8 @@ SYNC_RET = returns_of('_plat_frame_sync', PF)        # (zsdcc: jp plat_frame_syn
 # frame(): present_frame, sim_frame_begin, input_poll, frame_logic_ in a row (zsdcc: jp frame_logic_)
 BEGIN_RET = returns_of('_sim_frame_begin', FR)
 INPUT_RET = returns_of('_input_poll', FR)
-LOGIC_RET = returns_of('_frame_logic_', FR)
+LOGIC = '_frame_logic_' if re.search(r'^_frame_logic_\s', open(MAP).read(), re.M) else '_frame_logic'   # (PLAT_RUNAHEAD: frame_logic(guessed))
+LOGIC_RET = returns_of(LOGIC, FR)
 POINTS = {F: 'flush', SYNC: 'sync'}
 for name, rets in (('flush_ret', FLUSH_RET), ('sync_ret', SYNC_RET), ('begin_ret', BEGIN_RET),
                    ('input_ret', INPUT_RET), ('logic_ret', LOGIC_RET)):
