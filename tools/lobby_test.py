@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
-forfeit, breakhold, hostforfeit, caps, spaceafter, coalesce, deaf, members, host,
+forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break. Every match's
 state hashes are compared between the machines that played it.
@@ -536,6 +536,32 @@ def spaceafter(port):
     wait(lambda: a.has('BREAK CANCELS') or not a.title(), 10, 'A: the countdown again')
 
 
+def shorttap(port):
+    """taps shorter than a frame (netsim's tap: down and up within one frame's wait, never down when the game
+    reads its keys), as a lobby loop slower than a tap sees a real one: SPACE confirms the code, UP in the code
+    entry steps no letter (a held UP is the Spectrum's Q), and SPACE right after a match starts the next one"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a)
+    wait(b.menu, 10, 'B: on the title')
+    b.setv('menu_net', 2); time.sleep(0.2)
+    b.tap(SPACE)
+    wait(lambda: b.has('TYPE THE ROOM CODE'), 5, 'B: the code entry')
+    b.cmd('tap 1'); time.sleep(0.3)                         # a short UP: no letter in the code entry
+    assert b.get('code') == '----', 'a short UP stepped a letter: ' + b.get('code')
+    b.cmd(f'type {code}')
+    wait(lambda: b.has('SPACE JOIN'), 5, 'B: the code typed')
+    b.cmd('tap 10')
+    wait(lambda: b.has('MACHINE 1 STARTS'), 10, 'B joined with a short SPACE')
+    for k in range(2):
+        clear(a, b)
+        wait(lambda: a.has('SPACE START') and a.has('2 PC'), 10, 'A: SPACE START')
+        if k: a.cmd('tap 10')                               # right after the match: a short SPACE
+        else: a.tap(SPACE)
+        wait(lambda: not a.title() and not b.title(), 10, f'match {k + 1} started' + (' with a short SPACE' if k else ''))
+        end_match((a, b))
+        compare((a, b), f'match {k + 1}')
+
+
 def coalesce(port):
     """a machine that runs late (descheduled for half a second) still sees a short BREAK"""
     a, b = Machine('A', port), Machine('B', port)
@@ -929,7 +955,7 @@ def gone_p1(port):
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,

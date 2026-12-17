@@ -140,8 +140,8 @@ static void tones_due(void);
 static uint8_t last_tick;
 
 void plat_frame_sync(void) {               /* a game frame is three TV frames: 18 interrupts */
-  while ((uint8_t)(cpc_ticks - last_tick) < 18) { tones_due(); input_hold(); }   /* (keys pressed meanwhile: core/input.c) */
-  tones_due();                             /* also after a late frame, which does not wait */
+  do { tones_due(); input_hold(); }        /* (keys pressed meanwhile: core/input.c; also after a late */
+  while ((uint8_t)(cpc_ticks - last_tick) < 18);   /* frame, which does not wait: the lobby's after a match) */
   last_tick = cpc_ticks;
 }
 
@@ -537,7 +537,16 @@ fs_row:
     inc  a
     ld   (_cd_y),a
     cp   25
-    jp   nz,fs_row
+    jp   z,fs_rows
+    rra
+    jp   c,fs_row
+    push de                 ; every second row, the keys pressed meanwhile (core/input.c):
+    push hl                 ; a title frame after a match redraws most of the screen
+    call _input_hold
+    pop  hl
+    pop  de
+    jp   fs_row
+fs_rows:
 
     di                      ; the draw buffer starts every frame empty
     ld   (fs_sp),sp

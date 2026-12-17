@@ -234,8 +234,8 @@ void plat_frame_sync(void) {                       /* a game frame is three TV f
     if (d > 3) { test_late++; test_lost += d - 3; }
   }
 #endif
-  while ((uint8_t)(*FRAMES_LO - last_tick) < 3) { TONES_DUE(); input_hold(); }   /* (keys pressed meanwhile: core/input.c) */
-  TONES_DUE();                                     /* also after a late frame, which does not wait */
+  do { TONES_DUE(); input_hold(); }               /* (keys pressed meanwhile: core/input.c; also after a late */
+  while ((uint8_t)(*FRAMES_LO - last_tick) < 3);   /* frame, which does not wait: the lobby's after a match) */
   TONE_FRAME();
   last_tick = *FRAMES_LO;
   /* A new TV frame has just begun: the beam is in the top border (64 lines,
@@ -696,6 +696,12 @@ fz_row:
     ld   a,(_title_mode)
     or   a
     jr   z,fz_mask
+    bit  0,c
+    jr   nz,fz_tall
+    push bc                 ; a title frame takes 60 to 230 ms: every second row, the
+    call _input_hold        ; keys pressed meanwhile (core/input.c; the lobby's taps)
+    pop  bc
+fz_tall:
     ld   de,0x3ff           ; a title frame: all of it
 fz_mask:
     ld   a,c

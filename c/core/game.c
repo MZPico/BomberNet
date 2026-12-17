@@ -188,10 +188,11 @@ void tick_timers(void) {
 }
 
 void present_frame(void) {
+  memset(input_held, 0, sizeof input_held);   /* the keys of this frame's flush and wait only (input.c;
+                                                 the Spectrum's title flush holds them too) */
   flush_screen();
   players_colours();
   hud_colours();
-  memset(input_held, 0, sizeof input_held);   /* the keys of this frame's wait only (input.c) */
   plat_frame_sync();
 }
 

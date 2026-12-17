@@ -13,6 +13,7 @@
 extern const char *net_relay_host;
 extern uint16_t net_relay_port;
 void plat_delay(void) { usleep(20000); }
+void input_hold(void) {}
 
 static int fail(const char *what, int r) { printf("FAIL %s (%d)\n", what, r); return 1; }
 

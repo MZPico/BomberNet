@@ -290,14 +290,22 @@ static void bin_input(const uint8_t *b, uint8_t n) {
 }
 #endif
 
+/* A JSON line takes 10 to 20 ms on a 3.5 MHz Z80, and the lobby's burst
+ * after a match is many: the keys pressed meanwhile are held for the game's
+ * next read (input_hold, core/input.c), which a slow lobby loop would miss. */
+static void line(const char *l) {
+  input_hold();
+  handle_line(l);
+}
+
 static void pump(void) {
   const char *l;
 #ifdef NET_BINARY_INPUT
   while ((l = ws_poll()) != 0)
     if (ws_bin) bin_input((const uint8_t *)l, ws_len);
-    else handle_line(l);
+    else line(l);
 #else
-  while ((l = ws_poll()) != 0) handle_line(l);
+  while ((l = ws_poll()) != 0) line(l);
 #endif
   if (ws_lost) { ws_lost = 0; link_lost(); }
 }
