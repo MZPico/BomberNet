@@ -55,9 +55,10 @@ Please try:
    or from the top of the list.
 6. **Removing a machine.** As the host, hold SPACE, pick a machine with UP
    or DOWN until it says REMOVE, then press LEFT or RIGHT.
-7. **Quick key taps after a match.** When the match ends and you are back in
-   the lobby, tap keys and SPACE quickly: nothing should start, leave or
-   change by itself.
+7. **Keys at the end of a match.** Keep holding a direction or SPACE as the
+   match ends: back in the lobby, the key you are still holding must do
+   nothing. Let go and press again: now it works as usual (the host's SPACE
+   starts the countdown, the arrows change the room's settings).
 8. **ZX Spectrum Next and eLeMeNt ZX:** the game switches them to turbo
    speed. Does it feel smooth, and does your own player answer the keys at
    once?
@@ -71,5 +72,6 @@ Please try:
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
 whether it worked or not. As the version write `0.4.0-RC1` and the file
-you loaded, and choose "The staging relay" as the relay. Photos of the
+you loaded, and choose the relay you actually used: "The staging relay", or
+"My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.
