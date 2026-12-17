@@ -42,7 +42,8 @@ lobby keeps the score.
    FOUND OR FULL, and the list comes back. In the code entry UP and DOWN
    also step through the letters, LEFT and RIGHT move along the code, and
    DELETE clears a letter. In the browser you can also pick a room from the
-   list of open rooms on the BomberNet page at mzpico.com and press Join.
+   list of open rooms on the BomberNet page at mzpico.com and press Join;
+   the game opens and asks "Join room ANNA?" first.
 
    **PLAY and CZSK are always open.** Join PLAY to meet anybody (CZSK for
    Czech and Slovak players): type the code, or pick it at the top of the

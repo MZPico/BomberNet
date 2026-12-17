@@ -109,6 +109,8 @@
     return 0;
   }
   function key(e, down) {
+    const jb = document.getElementById('joinbox');
+    if (jb && jb.contains(e.target)) return;       // (the join prompt's own keys: its buttons)
     const id = keyId(e);
     if (!id || !Module._web_key) return;
     e.preventDefault();
@@ -213,10 +215,12 @@
     sync(); canvas.focus();
   });
   canvas.focus();
-  // ?join=ABCD (mzpico.com's list of open rooms): straight into that room, as a player would get there:
-  // NETWORK set to JOIN on the title, SPACE, the code typed, SPACE. Taken off the address once the join
-  // has started, so a reload or the back button does not join again. A room gone or full meanwhile: the
-  // game says so. A game that is not on its title within 90 s: a note says the join was not made.
+  // ?join=ABCD (mzpico.com's list of open rooms): a prompt "Join room ABCD?"; only a real click on its Join
+  // (isTrusted, with the browser's user activation) goes into that room, as a player would get there:
+  // NETWORK set to JOIN on the title, SPACE, the code typed, SPACE. Before that nothing reaches the relay,
+  // so a crawler or a link preview that runs the page joins nothing. Taken off the address once the join
+  // has started (or on Cancel), so a reload or the back button does not join again. ?lang=cs|de|ja: the
+  // prompt's language (the site passes its own). A room gone or full meanwhile: the game says so.
   const join = (params.get('join') || '').toUpperCase();
   const dropJoin = () => {
     params.delete('join');
@@ -225,16 +229,45 @@
   };
   if (params.has('join') && !/^[A-HJ-NP-Z]{4}$/.test(join)) dropJoin();
   if (/^[A-HJ-NP-Z]{4}$/.test(join)) {
+    const T = {
+      en: ['Join room CODE?', 'Join', 'Cancel', 'Room CODE was not joined: the game took too long to start. Reload the page to try again, or choose JOIN and type the code.'],
+      cs: ['Připojit se k místnosti CODE?', 'Připojit', 'Zrušit', 'Do místnosti CODE se nepodařilo připojit: hra se spouštěla příliš dlouho. Obnovte stránku, nebo zvolte JOIN a zadejte kód.'],
+      de: ['Raum CODE beitreten?', 'Beitreten', 'Abbrechen', 'Raum CODE wurde nicht betreten: das Spiel brauchte zu lange zum Start. Seite neu laden, oder JOIN wählen und den Code eintippen.'],
+      ja: ['ルーム CODE に参加しますか?', '参加', 'キャンセル', 'ルーム CODE に参加できませんでした: ゲームの起動に時間がかかりすぎました。ページを再読み込みするか、JOIN を選んでコードを入力してください。'],
+    }[params.get('lang')] || null;
+    const L = (T || ['Join room CODE?', 'Join', 'Cancel', 'Room CODE was not joined: the game took too long to start. Reload the page to try again, or choose JOIN and type the code.']).map((t) => t.replace('CODE', join));
+    const box = document.createElement('div');
+    box.id = 'joinbox';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'joinq');
+    box.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);z-index:50';
+    box.innerHTML = '<div style="background:#1a2233;border:1px solid #555;border-radius:12px;padding:20px 24px;text-align:center;font:16px system-ui,sans-serif;color:#eee;max-width:90vw">'
+      + '<p id="joinq" style="margin:0 0 16px;font-size:18px"></p>'
+      + '<button id="joinyes" style="font:600 16px system-ui;padding:8px 22px;margin:0 6px;border-radius:8px;border:0;background:#3ddc84;color:#062012"></button>'
+      + '<button id="joinno" style="font:16px system-ui;padding:8px 18px;margin:0 6px;border-radius:8px;border:1px solid #555;background:#222;color:#ddd"></button></div>';
+    box.querySelector('#joinq').textContent = L[0];
+    box.querySelector('#joinyes').textContent = L[1];
+    box.querySelector('#joinno').textContent = L[2];
+    document.body.appendChild(box);
+    box.querySelector('#joinyes').focus();
+    const close = () => { box.remove(); canvas.focus(); };
+    box.querySelector('#joinno').addEventListener('click', () => { close(); dropJoin(); });
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); dropJoin(); } });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const press = async (id) => { Module._web_key(id, 1); await wait(120); Module._web_key(id, 0); await wait(120); };
     const onTitle = () => {
       try { return / title 1 /.test(' ' + UTF8ToString(Module._web_state()) + ' '); } catch (err) { return false; }
     };
-    (async () => {
+    box.querySelector('#joinyes').addEventListener('click', async (e) => {
+      // a person's click only: a script's synthetic click is not trusted and brings no user activation
+      if (!e.isTrusted || (navigator.userActivation && !navigator.userActivation.isActive)) return;
+      close();
+      if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) {} }
       for (let i = 0; i < 900 && !(Module._web_state && Module._web_poke && onTitle()); i++) await wait(100);
       if (!onTitle()) {
         const note = document.getElementById('hint');
-        note.textContent = 'Room ' + join + ' was not joined: the game took too long to start. Reload the page to try again, or choose JOIN and type the code.';
+        note.textContent = L[3];
         note.style.opacity = 1;
         document.body.classList.remove('touch');      // (the hint is hidden under the touch controls)
         return;
@@ -246,7 +279,7 @@
       await wait(300);
       for (const ch of join) await press(ch.charCodeAt(0));
       await press(5);                             // SPACE: join
-    })();
+    });
   }
 })();
 </script>
