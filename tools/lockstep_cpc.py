@@ -36,6 +36,19 @@ def tap(c, key, n=3, *others):
     c.press(key); frames(n, c, *others); c.release(key); frames(1, c, *others)
 
 
+def start_held(c, main=S('_main')):
+    """The start-up code to main with an interrupt pending all the way: none may be taken before
+    plat_init has cleared the variables and put its own handler in (z88dk's interposer would call
+    whatever the uncleared variables hold; CRT_ENABLE_EIDI=1 keeps interrupts off)"""
+    for _ in range(200000):
+        if c.m.pc == main: return
+        c.int_pending = True
+        c._slice(1)
+        c._service()                                                 # takes it if interrupts are on
+        if not c.int_pending: sys.exit(f'FAIL: an interrupt taken in the start-up code (at {c.m.pc:04x})')
+    sys.exit('FAIL: main not reached')
+
+
 t0 = time.time()
 a, b = inst(), inst()
 BSS_END = S('__BSS_END_tail')
@@ -43,6 +56,8 @@ STACK_TOP = 0xC000
 for c in (a, b):
     c.poke(BSS_END, bytes([0xa5]) * (STACK_TOP - BSS_END))           # stack watermark (nothing has run yet)
     c.firmware_stubs()                                               # inside that range: put them back
+    c.poke(S('__BSS_head'), bytes([0xa5]) * (BSS_END - S('__BSS_head')))   # the variables: RAM left by others
+    start_held(c)
 frames(4, a, b)
 a.poke(S('_hit_x'), [9]); a.poke(S('_hit_y'), [5])                # A played before (a hit spot), B is fresh
 print('network device: A', a.read8(ND), 'B', b.read8(ND), flush=True)
