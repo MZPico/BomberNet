@@ -1,0 +1,75 @@
+# Testing BomberNet 0.4.0
+
+Thank you for trying the test build of BomberNet 0.4.0! It brings rooms that
+stay open: the players play one match after another, and machines come and
+go between the matches. Please break it before the players do.
+
+## Where to get it
+
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc1 (test build)* on the
+  [releases page](https://github.com/MZPico/BomberNet/releases), one file
+  for each machine, as in a normal release.
+- **Later also** on the BomberNet page of
+  [staging.mzpico.com](https://staging.mzpico.com/bombernet/), where the
+  browser version runs too.
+
+The title screen shows `0.4.0-RC1` at the bottom right.
+
+## The staging relay
+
+The test build plays through the **staging relay**, `staging.mzpico.com`,
+not the public one. So you meet only other testers there, not the players
+of 0.3.1, and the rooms may be reset now and then.
+
+- **Spectrum, CPC, Atari XL, C64, Amiga, Atari ST, PC:** nothing to do, the
+  files already point at the staging relay.
+- **MZ-800 with an MZPico:** set the relay on the card. In `mzpico.ini`:
+
+  ```
+  [cloud]
+  net_relay = staging.mzpico.com
+  net_port = 80
+  ```
+
+  Remove the two lines again to play 0.3.1 on the public relay.
+- **MZ-800 with a Unicard:** it plays only through a relay of your own, as
+  before (see the [network play guide](setup/README.md#the-relay)).
+- **Browser:** play on staging.mzpico.com; the page uses its own relay.
+
+## What to try
+
+The [network play guide](setup/README.md) explains how everything works.
+Please try:
+
+1. **A lasting room.** Host a room, let others join, and play several
+   matches in a row. Join while a match is running, leave and come back.
+2. **The room list.** JOIN, then SPACE with the code blank: are the rooms
+   there, with the right players and machines? Join one from the list.
+3. **Your own code and private rooms.** Type four letters before SPACE when
+   hosting. Switch `LISTED` to NO in the lobby: the room should disappear
+   from the list, and only those who know the code can join.
+4. **Player names.** The NAME row on the title screen: does your name show
+   in the lobby, in the room list, in "... WINS THE MATCH" and on the web
+   page?
+5. **PLAY and CZSK**, the two rooms that are always open: join them by code
+   or from the top of the list.
+6. **Removing a machine.** As the host, hold SPACE, pick a machine with UP
+   or DOWN until it says REMOVE, then press LEFT or RIGHT.
+7. **Quick key taps after a match.** When the match ends and you are back in
+   the lobby, tap keys and SPACE quickly: nothing should start, leave or
+   change by itself.
+8. **ZX Spectrum Next and eLeMeNt ZX:** the game switches them to turbo
+   speed. Does it feel smooth, and does your own player answer the keys at
+   once?
+9. **Join from the website.** On the BomberNet page, pick an open room and
+   press Join: the browser game should open and ask "Join room ...?".
+10. **Mixed machines.** Any machines in one room, as many different ones as
+    you have.
+
+## Tell us how it went
+
+Fill in a
+[test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
+whether it worked or not. As the version write `0.4.0-RC1` and the file
+you loaded, and choose "The staging relay" as the relay. Photos of the
+screen help a lot, especially of any message.

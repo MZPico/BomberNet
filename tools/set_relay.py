@@ -14,7 +14,8 @@ standard or extended; the field may cross sectors), .cpc (an AMSDOS file),
 first program, whose sector chain the field may cross), an AmigaOS
 executable and .adf (an OFS disk with the file bomber; the port's bytes in
 the 68000's order), the Atari ST's .PRG and .st (a FAT12 floppy image with
-BOMBER.PRG in its root or a folder, AUTO; big-endian too). The MZ-800 takes its relay from its card: mzpico.ini
+BOMBER.PRG in its root or a folder, AUTO; big-endian too), the PC's BOMBER.EXE and
+.img (its FAT12 floppy, the program in the root; the PC also takes /RELAY=). The MZ-800 takes its relay from its card: mzpico.ini
 ([cloud] net_relay, net_port) on an MZPico, /unicard/network.cfg on a Unicard.
 """
 import os, struct, sys
@@ -137,7 +138,8 @@ def adf_map(d, name=b'bomber'):
 
 def st_map(d, names=(b'BOMBER  PRG',)):
     """the data bytes of an Atari ST floppy image's (.st: FAT12, any geometry, its
-    BPB read) BOMBER.PRG, in the root or a folder of it, in cluster order"""
+    BPB read) BOMBER.PRG, in the root or a folder of it, in cluster order (a PC's
+    360 KB floppy has the same layout: names BOMBER.EXE then)"""
     sec, spc, res, nfats, nroot, total, _, spf = struct.unpack('<HBHBHHBH', bytes(d[11:24]))
     if sec != 512 or not spc or not spf or total * sec > len(d): raise ValueError('not an Atari ST disk image (no BPB)')
     fat_at, root_at = res * sec, (res + nfats * spf) * sec
@@ -162,7 +164,7 @@ def st_map(d, names=(b'BOMBER  PRG',)):
             for cl in chain(c):
                 for n2, a2, c2, s2 in entries(data_at + (cl - 2) * csize, csize // 32):
                     if n2 in names and not a2 & 0x18: found = found or (c2, s2)
-    if not found: raise ValueError('no BOMBER.PRG on the disk')
+    if not found: raise ValueError(f'no {names[0][:8].strip().decode()}.{names[0][8:].decode()} on the disk')
     c, size = found
     offs = []
     for cl in chain(c): offs += range(data_at + (cl - 2) * csize, data_at + (cl - 1) * csize)
@@ -176,9 +178,10 @@ def st_disk(d):
     return sec == 512 and 9 <= spt <= 11 and len(d) % (512 * spt) == 0 and len(d) <= 2 * 84 * 11 * 512
 
 
-def big_endian(d):
+def big_endian(d, path=''):
     """a 68000's file, which reads the port's two bytes high first: an AmigaOS executable (a hunk file,
     000003F3 first) or an Amiga disk (DOS), a TOS program (601A first: a C64 .prg begins with its load address)"""
+    if path.lower().endswith(('.img', '.exe')): return False         # the PC's: its floppy has an ST's layout
     return d[:4] == b'\x00\x00\x03\xf3' or d[:3] == b'DOS' or d[:2] == b'\x60\x1a' or st_disk(d)
 
 
@@ -191,6 +194,7 @@ def load(path):
     elif low.endswith('.d64'): offs, fix = d64_map(d)
     elif low.endswith('.adf'): offs, fix = adf_map(d)
     elif low.endswith('.st'): offs, fix = st_map(d)
+    elif low.endswith('.img'): offs, fix = st_map(d, (b'BOMBER  EXE',))
     elif low.endswith('.xex'): offs, addrs = xex_map(d)
     else: offs = list(range(len(d)))                 # .cpc and anything plain
     stream = bytes(d[o] for o in offs)
@@ -203,7 +207,7 @@ def load(path):
 
 def show(path, d, at):
     raw = bytes(d[o] for o in at)
-    port = int.from_bytes(raw[54:56], 'big' if big_endian(d) else 'little')
+    port = int.from_bytes(raw[54:56], 'big' if big_endian(d, path) else 'little')
     print(f'{path}: {raw[8:8 + HOST].split(b"\0")[0].decode("ascii", "replace")}:{port}')
 
 
@@ -228,7 +232,7 @@ def main(argv):
                                               '/unicard/network.cfg)' if path.lower().endswith('.mzf') else '')); rc = 1
             continue
         if target:
-            new = MARK + host.encode().ljust(HOST, b'\0') + int(port).to_bytes(2, 'big' if big_endian(d) else 'little')
+            new = MARK + host.encode().ljust(HOST, b'\0') + int(port).to_bytes(2, 'big' if big_endian(d, path) else 'little')
             for o, v in zip(at, new): d[o] = v
             if fix: fix(d)
             open(path, 'wb').write(d)

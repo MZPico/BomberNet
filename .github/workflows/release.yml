@@ -3,6 +3,11 @@
 # workflows), the files gathered under one naming scheme with their SHA-256
 # sums, and a DRAFT release made for them. Publishing it stays a person's
 # decision (the release page's "Publish").
+# A tag with a suffix, vX.Y.Z-rc1 or vX.Y.Z-beta1 (GAME_VERSION "X.Y.Z-rc1"), is a
+# pre-release for testers: every file's relay is the staging one
+# (tools/set_relay.py; the browser's page uses its own site's relay, the MZ-800
+# its card's setting), the notes say it is a test build, and the draft is
+# marked a pre-release, so the last release stays "Latest".
 name: release
 
 on:
@@ -17,6 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -30,6 +36,9 @@ jobs:
             [ "$tag" = "$game" ] || { echo "::error::tag v$tag but c/core/game.h has GAME_VERSION \"$game\""; exit 1; }
           else echo "dry run: GAME_VERSION $game"; fi
           echo "version=$game" >> "$GITHUB_OUTPUT"
+          case "$game" in *-*) pre=true;; *) pre=false;; esac      # 0.4.0-rc1: a pre-release
+          echo "pre-release: $pre"
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
@@ -71,23 +80,46 @@ jobs:
           put artifacts/pc/BOMBER.EXE          pc-dos.exe
           put artifacts/pc/bombernet.img       pc-dos.img
           (cd artifacts/web && zip -q -9 "../../dist/bombernet-$v-web.zip" bombernet.html bombernet.js bombernet.wasm)
-          (cd dist && sha256sum * > SHA256SUMS)
-          ls -l dist
-      - name: the files (a dry run)
-        if: github.event_name != 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-files
-          path: dist/
-          retention-days: 7
-      - name: draft release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: a pre-release's relay, the staging one
+        if: needs.version.outputs.prerelease == 'true'
+        shell: bash
+        run: |
+          relay=staging.mzpico.com:80
+          files=$(ls dist/* | grep -v -e '-mz800\.mzf$' -e '-web\.zip$')     # the MZ-800: its card's; the browser: its site's
+          python3 tools/set_relay.py $files "$relay"
+          [ "$(python3 tools/set_relay.py $files | grep -c ": $relay\$")" = "$(echo "$files" | wc -l)" ] || {
+            echo "::error::not every file names $relay"; exit 1; }
+      - name: the sums and the notes
         shell: bash
         run: |
           v=${{ needs.version.outputs.version }}
-          cat > notes.md <<NOTES
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -l dist
+          if [ "${{ needs.version.outputs.prerelease }}" = true ]; then
+            cat > notes.md <<NOTES
+          **A test build, not a release.** BomberNet $v is for testers: it plays through the **staging relay** (staging.mzpico.com), not the public one, so it meets only other testers, and the rooms there may be reset at any time. Players should keep using the latest release.
+
+          - Every file here already points at staging.mzpico.com, port 80. The PC also takes \`/RELAY=staging.mzpico.com:80\` (its README.TXT still names the public relay).
+          - **MZ-800 with an MZPico:** set the relay on the card, in mzpico.ini: \`[cloud]\` \`net_relay = staging.mzpico.com\` and \`net_port = 80\`; remove the two lines to go back to the public relay. A Unicard plays through a relay of your own only.
+          - **Browser:** the zip uses the relay of the site it is served from; play it at https://staging.mzpico.com/bombernet/.
+          - What to try and how to report: [docs/testing-0.4.0.md](https://github.com/${{ github.repository }}/blob/$GITHUB_REF_NAME/docs/testing-0.4.0.md); reports through the [test report](https://github.com/${{ github.repository }}/issues/new?template=test-report.yml) form.
+
+          | Machine | File |
+          |---|---|
+          | Sharp MZ-800 (an MZPico with a Pico W, its relay set as above) | bombernet-$v-mz800.mzf |
+          | ZX Spectrum 48K and up (Spectranet or Spectranext) | bombernet-$v-zx-spectrum-48k.tap |
+          | ZX Spectrum 128K, eLeMeNt / MB03+ with an ESP-01; ZX Spectrum Next (128K mode) | bombernet-$v-zx-spectrum-128k-esp01.tap |
+          | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
+          | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
+          | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
+          | Amiga (any TCP/IP stack) | bombernet-$v-amiga, bombernet-$v-amiga.adf |
+          | Atari ST (WiFi modem) | bombernet-$v-atari-st.prg, .st |
+          | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
+          | Any browser (WebAssembly) | bombernet-$v-web.zip |
+
+          NOTES
+          else
+            cat > notes.md <<NOTES
           BomberNet $v for every machine. Built and tested by the release workflow; the files' SHA-256 sums are in SHA256SUMS.
 
           | Machine | File |
@@ -105,4 +137,27 @@ jobs:
           | Any browser (WebAssembly) | bombernet-$v-web.zip |
 
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "BomberNet $v" --notes-file notes.md --generate-notes
+          fi
+          cat notes.md
+          mv notes.md dist-notes.md
+      - name: the files (a dry run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/
+            dist-notes.md
+          retention-days: 7
+      - name: draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          v=${{ needs.version.outputs.version }}
+          if [ "${{ needs.version.outputs.prerelease }}" = true ]; then
+            gh release create "$GITHUB_REF_NAME" dist/* --draft --prerelease --latest=false --title "BomberNet $v (test build)" --notes-file dist-notes.md --generate-notes
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --draft --title "BomberNet $v" --notes-file dist-notes.md --generate-notes
+          fi
