@@ -100,6 +100,7 @@
   const KEYS = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 3, ArrowRight: 4, Space: 5, Enter: 6, NumpadEnter: 6,
                  Escape: 7, Backspace: 8, Delete: 9 };
   let audio = null;
+  let joinBlock = false;                          // ?join=: the prompt open or its typing under way: no physical input
   let muted = false;                              // the SOUND button; remembered in this browser
   try { muted = localStorage.getItem('bombernet-mute') === '1'; } catch (err) {}
 
@@ -109,7 +110,11 @@
     return 0;
   }
   function key(e, down) {
-    if (document.getElementById('joinbox')) return;   // (the join prompt is open: no key reaches the game)
+    if (joinBlock) {                                  // (the join prompt or its typing: no key reaches the game)
+      const jb = document.getElementById('joinbox');
+      if (!(jb && jb.contains(e.target))) e.preventDefault();
+      return;
+    }
     const id = keyId(e);
     if (!id || !Module._web_key) return;
     e.preventDefault();
@@ -135,7 +140,7 @@
       if (b(15) || ax(0) > 0.5) m |= 4;
       if (b(14) || ax(0) < -0.5) m |= 8;
       if (b(0) || b(1) || b(2) || b(3)) m |= 16;
-      Module._web_pad(n, document.getElementById('joinbox') ? 0 : m);   // (nothing while the join prompt is open)
+      Module._web_pad(n, joinBlock ? 0 : m);       // (nothing while the join prompt or its typing runs)
     }
   }
 
@@ -167,7 +172,7 @@
   // touch: each button holds its key while pressed (pointer events: fingers and the mouse alike)
   if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || params.has('touch')) document.body.classList.add('touch');
   function hold(b, id, id2) {                         // FIRE holds SPACE and RETURN: key set A fires with RETURN
-    const set = (v) => { if (!Module._web_key || (v && document.getElementById('joinbox'))) return; Module._web_key(id, v); if (id2) Module._web_key(id2, v); };   // when two share the keyboard
+    const set = (v) => { if (!Module._web_key || (v && joinBlock)) return; Module._web_key(id, v); if (id2) Module._web_key(id2, v); };   // when two share the keyboard
     const up = (e) => { e.preventDefault(); b.classList.remove('on'); set(0); };
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on');
@@ -261,9 +266,13 @@
     window.addEventListener('blur', () => { if (busy) lost = true; });
     async function run() {
       busy = true; lost = false;
+      joinBlock = true;                           // (from Join to the end: the SPACE that pressed Join, held or
+      try { await typeIn(); } finally { joinBlock = false; busy = false; }   // repeating, must not start a local game)
+    }
+    async function typeIn() {
       canvas.focus();
       for (let i = 0; i < 900 && !(Module._web_state && Module._web_poke && onTitle()); i++) await wait(100);
-      if (!onTitle()) { busy = false; say(L[3]); return; }
+      if (!onTitle()) { say(L[3]); return; }
       dropJoin();
       await wait(400);
       Module._web_poke(2, 2);                     // menu_net = NET_JOIN
@@ -273,12 +282,11 @@
       await wait(150);
       if (lost || !state().includes(' code ' + join + ' ')) {   // the code as typed, checked before SPACE
         await press(7);                           // BREAK: out of the code entry, back to the title
-        busy = false;
         say(L[4]);
         return;
       }
       await press(5);                             // SPACE: join
-      busy = false;
+      await wait(300);
     }
     const box = document.createElement('div');
     box.id = 'joinbox';
@@ -295,11 +303,13 @@
     yes.textContent = L[1];
     no.textContent = L[2];
     document.body.appendChild(box);
+    joinBlock = true;
     yes.focus();
     const close = () => { box.remove(); canvas.focus(); };
-    no.addEventListener('click', () => { close(); dropJoin(); });
+    const cancel = () => { close(); dropJoin(); joinBlock = false; };
+    no.addEventListener('click', cancel);
     box.addEventListener('keydown', (e) => {     // the focus stays in the prompt; Escape is Cancel
-      if (e.key === 'Escape') { e.preventDefault(); close(); dropJoin(); }
+      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
       else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? no : yes).focus(); }
     });
     document.addEventListener('focusin', (e) => { if (document.getElementById('joinbox') && !box.contains(e.target)) yes.focus(); });
