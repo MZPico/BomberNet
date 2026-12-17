@@ -758,7 +758,8 @@ for m in MS: DRIVE.pop(m, None); m.keys(())
 if BREAK_AT:
     until(lambda: a.has('MATCH RUNNING - YOU PLAY NEXT'), 600, 'A: back in its lobby')
     check(not a.in_match() and b.in_match() and not mism, f'A forfeits with BREAK held at frame {BREAK_AT}: in its lobby, in the room; B plays on')
-    frames(30)
+    frames(5)                      # (B's BREAK must come before its match is decided, A's players out and B
+                                   # the winner, at about B's frame 100: after 30 here B pressed it at 97 to 100)
     check(a.has('MATCH RUNNING'), 'A still in the room')
     b.keys(('CAPS SHIFT', 'SPACE')); frames(17); b.keys(())        # B forfeits too: nobody left
     until(lambda: a.has('NOBODY LEFT') and b.has('NOBODY LEFT'), 600, 'both back: NOBODY LEFT - MATCH VOID')
