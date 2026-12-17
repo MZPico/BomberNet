@@ -486,13 +486,27 @@ for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
 PROF = {a.S(n): n for n in E('PROF', '').split(',') if n}
 for x in PROF: a.z.set_breakpoint(x)
 prof, pcalls, open_calls, last, work, netw = {}, {}, {}, {}, [], []
+RA_LOG = E('RA_LOG')                                       # A's frames as a CSV: the run-ahead experiment
+ralog, ra_last = [], {}
+if RA_LOG:
+    def _sym(n):
+        try: return a.S(n)
+        except KeyError: return None
+    RA_MARK = {x for x in (_sym('_net_runahead_step'), _sym('_sim_frame_begin')) if x}
+    RA_LS, RA_NF, RA_SH, RA_ID, RA_DL = (_sym(n) for n in ('_lead_max', '_net_frame', '_shown', '_plat_frame_idle', '_net_delay'))
+    for x in RA_MARK: a.z.set_breakpoint(x)
+B_STALL = [int(x) for x in E('B_STALL', '0,0').split(',')]  # every n of A's frames B stands still for k TV frames (jitter)
+b_until = 0
 fa0 = a.r16('_frame_no')
 done = {m: 0 for m in MS}
 cut_t = cut_after = None
 end = a.z.now() + 120 * 3500000
 while min(done.values()) < N and a.z.now() < end:
     for m in MS:
+        if m is b and a.z.now() < b_until: continue
         pc = m.z.step()
+        if m is a and pc == a.F and B_STALL[0] and done[a] % B_STALL[0] == B_STALL[0] - 1:
+            b_until = a.z.now() + B_STALL[1] * 70908
         if m is a and pc is not None:                       # A's own quanta, to time its frames
             if pc in PROF and work:
                 ret = a.z.read16(a.z.sp)
@@ -501,6 +515,12 @@ while min(done.values()) < N and a.z.now() < end:
             if pc in open_calls and a.z.sp == open_calls[pc][1] + 2:
                 n_, _, t = open_calls.pop(pc)
                 prof[n_] = prof.get(n_, 0) + a.z.now() - t; pcalls[n_] = pcalls.get(n_, 0) + 1
+            if RA_LOG and pc == SYNC: ra_last['sync'] = a.z.now()
+            if RA_LOG and pc in RA_MARK and 'sync' in ra_last and a.in_match():   # the first after a sync: its return
+                rd = lambda x, k=1: a.z.read(x, k, page=0) if x else bytes(k)
+                ralog.append((ra_last.pop('sync'), a.z.now(), rd(RA_ID)[0], rd(RA_LS)[0],
+                              (int.from_bytes(rd(RA_SH, 2), 'little') + 1 - int.from_bytes(rd(RA_NF, 2), 'little')) & 0xffff if RA_SH else 0,
+                              rd(RA_DL)[0], a.r16('_frame_no')))
             if pc == SYNC:
                 if 'flush' in last: work.append((a.z.now() - last.pop('flush')) / 3500.0)
             elif pc == IP: last['ip'] = a.z.now()
@@ -520,9 +540,13 @@ while min(done.values()) < N and a.z.now() < end:
     if BREAK_AT and done[a] > BREAK_AT + 17 and not a.in_match(): break
 aborts = tuple(m.abort or m.r8('_net_abort') for m in MS)
 print(f'frames: ' + ' '.join(f'{m.name} {m.r16("_frame_no")}' for m in MS) + f' abort {aborts}', flush=True)
+if RA_LOG:
+    with open(RA_LOG, 'w') as fo:
+        fo.write('sync_in,sync_out,idle,lead_max,lead,delay,frame_no\n')
+        for r in ralog: fo.write(','.join(map(str, r)) + '\n')
 common, mism = compare(seed, MS, 'the match')
 if len(work) > 20:
-    w, nw = sorted(work[10:]), sorted(netw[10:])
+    w, nw = sorted(work[10:]), sorted(netw[10:]) or [0]
     pc = lambda v, q: v[min(len(v) - 1, int(len(v) * q))]
     print(f'A: flush and colours (flush .. frame sync, not the frame\'s whole work: tools/zx_frametime.py), median {pc(w, .5):.1f} ms, 90th {pc(w, .9):.1f}, max {w[-1]:.1f}; '
           f'over 60 ms {sum(x > 60 for x in w)} of {len(w)} ({sum(x > 60 for x in w) / len(w) * 100:.0f} %); '

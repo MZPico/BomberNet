@@ -884,6 +884,8 @@ class LastingRoom:
     def match_delay(ms: list) -> int:
         """ceil((r1 + r2) / 2 / 60 ms) for the two slowest machines; one machine: ceil(r1 / 60 ms)"""
         # a machine not sampled yet counts with the default delay's round trip, not left out
+        if os.environ.get("RELAY_DELAY"):                  # (experiments: a fixed delay)
+            return int(os.environ["RELAY_DELAY"])
         r = sorted((x.rtt() if x.rtt() is not None else DEFAULT_RTT_S for x in ms), reverse=True)
         if not r:
             return 3

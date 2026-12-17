@@ -322,6 +322,9 @@ uint8_t net_runahead_step(void) {
   if (plat_frame_idle == 0) { if (lead_max) lead_max--; ra_hold = RUNAHEAD_HOLD; }
   else if (ra_hold) ra_hold--;
   else if (plat_frame_idle >= RUNAHEAD_IDLE_MIN && lead_max < NET_DELAY_MAX) lead_max++;
+#ifdef RA_PIN_LEAD
+  lead_max = RA_PIN_LEAD;                         /* experiment: the lead pinned, whatever the time */
+#endif
   for (i = 0; i < ADAPT_BYTE; i++) local[i] = i < menu_local ? input_read(menu_inputs[i]) : 0;
   local[ADAPT_BYTE] = report;
   ra_send(local);
@@ -333,6 +336,9 @@ uint8_t net_runahead_step(void) {
   if (cap > net_delay) cap = net_delay;
   while (!net_abort && net_frame <= target) {           /* the agreed frames */
     if (net_poll(net_frame, &avail, keys) != 0) { net_fail(); break; }
+#ifdef RA_FORCE_LEAD
+    if ((uint16_t)(target - net_frame + 1) <= cap) break;   /* experiment: the last cap frames guessed, known or not */
+#endif
     if (avail != 0xffff && avail >= net_frame) {
       if (!noted) {                               /* in time: frames early + 1, for the delay's adjustment */
         noted = 1;

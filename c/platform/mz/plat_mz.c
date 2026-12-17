@@ -77,7 +77,11 @@ void plat_frame_sync(void) {
     static uint16_t e, t;
     e = mz_frame_elapsed();
     t = joy_type == JOY_1X03 ? FRAME_TICKS_VBLK : net_active ? FRAME_TICKS_NET : FRAME_TICKS;
-    plat_frame_idle = e >= t ? 0 : (uint8_t)(((t - e) >> 4) + 1);   /* (15.6 ticks a ms) */
+    if (e >= t) plat_frame_idle = 0;
+    else {                                     /* (15.6 ticks a ms; zsdcc lost the high byte of (uint8_t)(((t - e) >> 4) + 1)) */
+      e = t - e;
+      plat_frame_idle = (uint8_t)(e >> 4) + 1;
+    }
   }
 #endif
   if (joy_type == JOY_1X03) {
