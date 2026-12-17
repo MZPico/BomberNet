@@ -2,10 +2,13 @@
 """Two emulated Amstrad CPCs with an M4 board play a network match through
 the relay (tools/cpcemu.py: the M4 at its port interface, real sockets):
 A hosts a lasting room (a random code), B joins by code, A starts the match
-from the lobby (the relay counts down), then the state hashes of both are
-compared frame by frame.
+from the lobby (the relay counts down), then both play until each has run
+the given number of game frames, and their state hashes are compared: the
+hash of every 16th frame, per match, in the blocks of 16 frames both machines
+have finished. The match must not end on the way: its end reason (net_abort
+as run_match returns, a relay's DESYNC - MATCH VOID among them) fails the run.
 
-  tools/lockstep_cpc.py [steps]          local relay (127.0.0.1, RELAY_PORT or 8765)
+  tools/lockstep_cpc.py [frames]         local relay (127.0.0.1, RELAY_PORT or 8765)
   RELAY=real tools/lockstep_cpc.py       production, api.mzpico.com
   LOCAL_A=2 LOCAL_B=1 ...                local players per machine, as in tools/lockstep_zx.py
   PLAYER_NAME=ANNA ...                       A's player's name (put into its memory): both lobbies show it
@@ -19,7 +22,7 @@ S = lambda n: sym_from_map(M, n)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
 LOCAL_A, LOCAL_B = int(os.environ.get('LOCAL_A', 1)), int(os.environ.get('LOCAL_B', 1))
 relay = None if os.environ.get('RELAY') == 'real' else ('127.0.0.1', int(os.environ.get('RELAY_PORT', 8765)))
-F, TM, SH, FN = S('_flush_screen'), S('_title_mode'), S('_state_hash'), S('_frame_no')
+F, TM, SH, FN, MSD = S('_flush_screen'), S('_title_mode'), S('_state_hash'), S('_frame_no'), S('_match_seed')
 MN, MM, MP, ML, NC, NA, NAB, NS, NT, NTOT, NDLY, ND = (S(n) for n in ('_menu_net', '_menu_mode', '_menu_players', '_menu_local',
     '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_table', '_net_total', '_net_delay', '_net_device'))
 
@@ -52,6 +55,10 @@ def start_held(c, main=S('_main')):
 
 t0 = time.time()
 a, b = inst(), inst()
+RM = S('_run_match')                                             # run_game's call of run_match: what follows it is the
+calls = [i for i in range(0x100, 0xBFFD) if a.read(i, 3) == bytes([0xCD, RM & 0xFF, RM >> 8])]   # match's end, net_abort its reason
+if len(calls) != 1: sys.exit(f'FAIL: {len(calls)} calls of run_match found, not 1 (the match end is watched after it)')
+RET = calls[0] + 3
 BSS_END = S('__BSS_END_tail')
 STACK_TOP = 0xC000
 for c in (a, b):
@@ -97,21 +104,51 @@ print('in game: title_mode', a.read8(TM), b.read8(TM), 'net_active', a.read8(NA)
       '| seats', a.read8(NTOT), a.read(NT, 4).hex(), '| delay', a.read8(NDLY), b.read8(NDLY), flush=True)
 a.press('RIGHT'); b.press('LEFT')                                # both walk: inputs cross the network
 HP = 16
-seen = {'A': {}, 'B': {}}
-def on_flush(i, c):
-    f = c.read16(FN)
-    if f >= HP: seen['AB'[i]][(f // HP) * HP] = c.read16(SH).to_bytes(2, 'little').hex()
-run_together((a, b), F, N, on_hit=on_flush, max_seconds=600)
-print(f'frames: A {a.read16(FN)} B {b.read16(FN)} abort {a.read8(NAB)}/{b.read8(NAB)}', flush=True)
-common = sorted(set(seen['A']) & set(seen['B']))
-mism = [f for f in common if seen['A'][f] != seen['B'][f]]
-for f in common: print(f'frame {f}: A {seen["A"][f]} B {seen["B"][f]} {"MISMATCH" if f in mism else "ok"}')
-aborts = (a.read8(NAB), b.read8(NAB))
-print(f'done: {N} steps, {len(common)} hashed frames compared, {len(mism)} mismatches; abort flags {aborts}; {time.time() - t0:.0f} s')
+MS_ = {'A': a, 'B': b}
+seen = {'A': {}, 'B': {}}                                       # (match seed, frame // HP * HP) -> the hash
+last = {'A': {}, 'B': {}}                                       # match seed -> the last frame seen in it
+ended = {}                                                      # machine -> (frame, net_abort) as run_match returned
+REASON = {0: 'its end', 2: 'the relay ended it', 4: 'DESYNC - MATCH VOID', 5: 'dropped by the relay', 7: 'BREAK (a forfeit)',
+          9: 'CONNECTION LOST'}
+seed0 = a.read16(MSD)
+for c in (a, b): c.set_breakpoint(F); c.set_breakpoint(RET)
+end_t = {nm: c.now() + 120 * 4_000_000 for nm, c in MS_.items()}   # emulated time: 300 frames take about 20 s
+late = None                                                     # one machine's match over: the other's end within 10 s
+while not all(nm in ended or c.read16(FN) >= N + HP for nm, c in MS_.items()):
+    if ended and late is None: late = {nm: c.now() + 10 * 4_000_000 for nm, c in MS_.items()}
+    if late and any(c.now() > late[nm] for nm, c in MS_.items()): break
+    if any(c.now() > end_t[nm] for nm, c in MS_.items()): break
+    for nm, c in MS_.items():
+        pc = c.step()
+        if pc == F and not c.read8(TM) and c.read8(NA):         # a flush in the match: the frame before it is done
+            f, sd = c.read16(FN), c.read16(MSD)
+            if f >= HP: seen[nm][(sd, f // HP * HP)] = c.read16(SH).to_bytes(2, 'little').hex()
+            last[nm][sd] = max(last[nm].get(sd, 0), f)
+        elif pc == RET and nm not in ended and c.read8(NA):     # run_game reads net_abort here and clears it
+            ended[nm] = (c.read16(FN), c.read8(NAB))
+for c in (a, b): c.clear_breakpoint(RET)
+why = ''
+if ended:                                                       # the lobby's line says why (a desync reads as the relay's
+    for _ in range(150):                                        # end: the room message follows its DESYNC at once)
+        why = ' / '.join(r.strip() for r in rows(a)[4:6] if 'MATCH' in r or 'DIFFER' in r or 'WINS' in r)
+        if why: break
+        frames(1, a, b)
+print(f'frames: A {a.read16(FN)} B {b.read16(FN)}, delay {a.read8(NDLY)} {b.read8(NDLY)}', flush=True)
+for nm in ended: print(f'{nm}: the match ended at frame {ended[nm][0]}: {REASON.get(ended[nm][1], ended[nm][1])}', flush=True)
+common = sorted(k for k in set(seen['A']) & set(seen['B']) if all(last[m].get(k[0], 0) >= k[1] + HP - 1 for m in 'AB'))   # whole blocks
+mism = [k for k in common if seen['A'][k] != seen['B'][k]]
+for k in common: print(f'frame {k[1]}: A {seen["A"][k]} B {seen["B"][k]} {"MISMATCH" if k in mism else "ok"}')
+want = max(1, N // HP - 2)                                      # (300 frames: 17 blocks whole on both)
+print(f'done: {N} frames, {len(common)} hashed frames compared (at least {want}), {len(mism)} mismatches; '
+      f'match seed {seed0:04x}; {time.time() - t0:.0f} s')
 a.screenshot('build/cpc_net_A.png'); b.screenshot('build/cpc_net_B.png')
 for name, c in (('A', a), ('B', b)):
     m = c.read(BSS_END, STACK_TOP - BSS_END)
     used_from = next((BSS_END + i for i, v in enumerate(m) if v != 0xa5 and BSS_END + i not in (0xBCCB, 0xBD16)), STACK_TOP)
     print(f'{name}: lowest stack use {used_from:04x} ({STACK_TOP - used_from} bytes deep), '
           f'{used_from - BSS_END} bytes above the variables left unused')
-sys.exit(1 if mism or any(aborts) or not common else 0)
+fails = ([f'{len(mism)} hash mismatches'] if mism else []) + [f'{nm}: the match ended at frame {ended[nm][0]}: '
+         f'{REASON.get(ended[nm][1], ended[nm][1])}' for nm in ended] + ([f'A\'s lobby: {why}'] if why else []) + ([f'only {len(common)} hashed frames compared'] if len(common) < want else []) \
+        + [f'{nm} not at frame {N + HP} (at {c.read16(FN)})' for nm, c in MS_.items() if nm not in ended and c.read16(FN) < N + HP]
+if fails: sys.exit('FAIL: ' + '; '.join(fails))
+print('passed')
