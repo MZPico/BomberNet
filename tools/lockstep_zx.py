@@ -177,7 +177,7 @@ def tap_tv(m, key, n=4):
     after a match a lobby loop takes 150 ms and more, so the game sees such a tap only by the presses held
     between its reads (core/input.c)"""
     m.z.press(key)
-    end = m.z.now() + n * (70908 if m.z.bank6 else 69888)
+    end = m.z.now() + n * m.z.FL                          # (real time also at turbo: zxemu.now)
     while m.z.now() < end:
         for x in MS:
             if x.z.step() == x.F: on_flush(x)
