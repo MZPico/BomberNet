@@ -23,7 +23,19 @@ uint16_t net_relay_port;         /* 0: net_relay_cfg's */
 
 uint8_t net_device;
 
-#define WIN 16                   /* frames kept; a peer is at most the input delay (8) ahead */
+/* The input window: the frames kept, from s_next, the first frame not dealt
+ * yet. A peer deals at most up to our own last input (s_next - 1 + the delay)
+ * and sends its keys the delay ahead of what it deals: up to s_next + 2 x the
+ * delay + 1, s_next + 17 at the delay's most (8, NET_DELAY_MAX in game.h).
+ * 16 frames were too few for that: at delay 8 a peer 8 frames ahead sent the
+ * keys of frame F + 16 before frame F was dealt here, and they took frame F's
+ * place (a desync; 0.2.0 to 0.3.1). A power of two (the index is a mask). */
+#define WIN 32
+#if WIN < 2 * 8 + 2 || (WIN & (WIN - 1))
+#error "WIN: a power of two over twice the input delay's most (NET_DELAY_MAX) + 1"
+#endif
+/* frame in the window: not dealt yet, nor complete already (s_base >= s_next) */
+#define IN_WIN(frame) ((frame) >= s_base && (uint16_t)((frame) - s_next) < WIN)
 #ifdef NET_BINARY_INPUT          /* plat_config.h: the input lines as binary messages (the relay's bin=1) */
 #define BIN_ARG "&bin=1"
 #else
@@ -52,7 +64,9 @@ static uint8_t s_state, s_slot, s_ready, s_err, s_slots, s_full, s_started;
 uint8_t s_members;             /* public for tests */
 uint8_t s_nbytes;              /* public for the assembly: bytes per slot, base of the window */
 static uint16_t s_seed, s_start;
-uint16_t s_base;
+uint16_t s_base;               /* the first frame not complete (every slot's input in) */
+uint16_t s_next;               /* the first frame not dealt yet (net_poll gave it out) */
+uint8_t net_win_over;          /* inputs refused past the window: never at a delay of 8 or less (a test reads it) */
 static char s_code[8];
 static uint8_t s_settings[16], s_settings_len;
 uint8_t have[WIN];
@@ -131,7 +145,7 @@ static char *put_hex(char *p, const uint8_t *b, uint8_t n) {
 /* ---------------- state ---------------- */
 
 static void frames_clear(void) {
-  s_base = 0;
+  s_base = s_next = 0;
   memset(have, 0, sizeof(have));
   memset(data, 0, sizeof(data));
 }
@@ -139,7 +153,7 @@ static void frames_clear(void) {
 static void store_input(uint16_t frame, uint8_t slot, const char *hex) {
   uint8_t i;
   if (slot >= NET_SLOTS) return;
-  if (frame < s_base || frame - s_base >= WIN) return;
+  if (!IN_WIN(frame)) { if (frame >= s_base) net_win_over++; return; }
   i = (uint8_t)frame & (WIN - 1);
   hex_decode(hex, data[i][slot], NET_BYTES);
   have[i] |= (uint8_t)(1 << slot);
@@ -149,7 +163,7 @@ static void store_input(uint16_t frame, uint8_t slot, const char *hex) {
 static uint16_t avail_frame(void) {
   uint8_t full = s_full ? s_full : (uint8_t)((1 << s_slots) - 1);
   while (s_base != 0xffff && (have[(uint8_t)s_base & (WIN - 1)] & full) == full) {
-    have[(uint8_t)s_base & (WIN - 1)] = 0;   /* the slot is free for frame base + WIN */
+    have[(uint8_t)s_base & (WIN - 1)] = 0;   /* (its data stays until it is dealt: IN_WIN) */
     s_base++;
   }
   return s_base ? s_base - 1 : 0xffff;
@@ -188,7 +202,7 @@ static uint8_t fast_input(const char *l) {
   slot = (uint8_t)fv;
   while (*fp && *fp != ':') fp++;           /* "data" */
   while (*fp == ':' || *fp == ' ' || *fp == '"') fp++;
-  if (frame < s_base || frame - s_base >= WIN) return 1;
+  if (!IN_WIN(frame)) { if (frame >= s_base) net_win_over++; return 1; }
   i = (uint8_t)frame & (WIN - 1);
   d = data[i][slot];
   for (hi = 0; hi < NET_BYTES && fp[0] && fp[1] && fp[0] != '"'; hi++, fp += 2)
@@ -254,7 +268,7 @@ static void handle_line(const char *l) {
     s_started = 1;
     if (s_state != NETST_SPECTATOR) s_state = NETST_RUNNING;
     frames_clear();
-    s_base = s_start;
+    s_base = s_next = s_start;
   } else if (!strcmp(op, "desync")) {
     s_state = NETST_DESYNC;
   } else if (!strcmp(op, "dropped")) {
@@ -282,7 +296,7 @@ static void bin_input(const uint8_t *b, uint8_t n) {
   uint8_t i;
   if (n < 3 || b[0] >= NET_SLOTS) return;
   frame = b[1] | (uint16_t)b[2] << 8;
-  if (frame < s_base || frame - s_base >= WIN) return;
+  if (!IN_WIN(frame)) { if (frame >= s_base) net_win_over++; return; }
   i = (uint8_t)frame & (WIN - 1);
   n -= 3;
   memcpy(data[i][b[0]], b + 3, n < NET_BYTES ? n : NET_BYTES);
@@ -405,7 +419,7 @@ uint8_t net_ready(uint8_t ready, uint16_t *seed, uint16_t *start_frame) {
 uint8_t net_send(uint16_t frame, const uint8_t keys[NET_BYTES]) {
   uint8_t i;
   if (s_state != NETST_RUNNING) return E_NOROOM;
-  if (frame >= s_base && frame - s_base < WIN) {      /* our own input: kept as it is */
+  if (IN_WIN(frame)) {                                /* our own input: kept as it is */
     i = (uint8_t)frame & (WIN - 1);
     memcpy(data[i][s_slot], keys, NET_BYTES);
     have[i] |= (uint8_t)(1 << s_slot);
@@ -438,6 +452,7 @@ uint8_t net_poll(uint16_t frame, uint16_t *avail, uint8_t keys[NET_SLOTS * NET_B
     s = s_slots < NET_SLOTS ? s_slots : NET_SLOTS;
     memcpy(keys, data[i], (uint16_t)s * NET_BYTES);
     memset(keys + (uint16_t)s * NET_BYTES, 0, (uint16_t)(NET_SLOTS - s) * NET_BYTES);
+    s_next = frame + 1;                               /* dealt: its slot may take frame + WIN */
   } else memset(keys, 0, NET_SLOTS * NET_BYTES);
   return 0;
 }

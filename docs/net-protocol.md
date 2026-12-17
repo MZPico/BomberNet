@@ -271,7 +271,7 @@ leaves the room. Any key clears AWAY.
 | `ready` | ignored |
 | `members` | `{"op":"members","count":n,"ready":0}` on joins and leaves and at the end of a match |
 | `start` | at the end of the countdown, to the match's roster only: a new `seed`, `frame` 0, `mask` = the roster's slots |
-| `input` | relayed only to the roster members still in the match; the relay also writes the gone marker. A frame more than 16 past the member's highest so far, or above 65535, is refused (error 10): the devices hold 16 frames |
+| `input` | relayed only to the roster members still in the match; the relay also writes the gone marker. A frame more than 16 past the member's highest so far, or above 65535, is refused (error 10): a machine sends its frames one after another, so a jump is a fault. (The devices hold 32 frames from the one they deal next: a peer's keys come at most twice the input delay + 1 past it, 17 frames at delay 8; netdev_soft.c held 16 until 0.4.0, and at delay 8 a peer's frame F + 16 took frame F's place, a desync) |
 | `dropped` | only to a member the relay removes (its own slot: silent, lost, a missing END), and `slot: -1` to everyone when the room closes (idle) |
 | `hash` | as today among the players, for a frame the member has sent input for and within the last 256 frames hashed; others are ignored |
 | `desync` | as today, to the players; then the room goes back to the lobby |
@@ -359,7 +359,7 @@ F = 1 + the highest frame forwarded for it (that highest starts at -1, so a
 member that sent nothing gets F = 0): at once for every frame up to the
 highest any other roster member has sent, then for each new frame as soon as
 any other member sends input for it (at most 16 at a time: the rest follow
-with the next inputs, as the devices hold 16 frames). Each frame of each slot is written
+with the next inputs: one line with a huge frame number must not cost the relay that many markers). Each frame of each slot is written
 once, so every machine assembles the same vector. The markers continue
 through ENDING, until the room is back in the lobby.
 
@@ -547,6 +547,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_PERMANENT_REMOVE_PENALTY_S` | 30 | ... each machine it removes costs it this much |
 | `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while it holds SPACE, for this long at most |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
+| `RELAY_DELAY` | 0 | `relay.py` only, for tests: every lasting-room match at this input delay (1..8), not the measured one (0) |
 
 Behind a proxy, `relay.py` counts failed joins against the client's address
 as uvicorn gives it: uvicorn believes `X-Forwarded-For` only from the

@@ -198,7 +198,8 @@ What turned out differently from the plan:
 - sccz80 made the network code about 8 KB, not 5, and the program ran past
   64 KB. The C library's console driver, linked by the start-up code but
   never used, is redirected to nothing (1 KB); the input window is 16 frames
-  (a peer is at most 8 ahead); the WebSocket frame header is written in
+  (a peer is at most 8 ahead; too few, as it turned out: the peer also
+  sends its keys 8 ahead of itself, and 0.4.0 keeps 32); the WebSocket frame header is written in
   front of the line instead of copying the line into a frame buffer.
 - Per character work in C is slow on the Z80: the first version spent 31 ms
   per frame on one input line each way. The WebSocket payload is now copied

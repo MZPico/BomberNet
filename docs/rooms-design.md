@@ -429,8 +429,10 @@ member that sent nothing gets F = 0. A member sends from frame 0, one frame
 per step (two when the delay goes up), and never leaves a gap, so every
 frame below F has already gone out. The relay refuses a frame more than 16
 past a member's highest (or above 65535), and writes markers at most 16 at
-a time, the rest with the next inputs: the devices hold 16 frames, and one
-line with a huge frame number must not cost the relay that many markers.
+a time, the rest with the next inputs: a member's frames come one after
+another, and one line with a huge frame number must not cost the relay that
+many markers. (The devices hold 32 frames from the one they deal next, more
+than the 2 x delay + 1 a peer's keys can be ahead of it.)
 
 From then on the relay ignores the member's `input`, `hash` and END, and
 fills its match slot with the marker:
@@ -1117,8 +1119,9 @@ them for the tests. The defaults:
 | `RELAY_PERMANENT_REMOVE_PENALTY_S` | 30 | ... each machine it removes costs it this much of that time |
 | `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while it holds SPACE, for this long at most |
 
-`relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
-checked. Behind a proxy, uvicorn's `--forwarded-allow-ips` (default
+`relay.py` has two more: `RELAY_TICK_S` (1), how often its timers are
+checked, and `RELAY_DELAY` (0: measured), a test's fixed input delay for
+every match (tools/lobby_test.py's delay8). Behind a proxy, uvicorn's `--forwarded-allow-ips` (default
 127.0.0.1) names the proxies whose `X-Forwarded-For` it believes; the
 failed-join limit counts the address uvicorn derives. With an
 `RELAY_IDLE_S` under 120 s, the idle warning comes at half the time.
