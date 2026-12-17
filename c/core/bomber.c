@@ -456,11 +456,13 @@ static void title_menu(void) {
   p = draw_at(2, TR(23));
   title_text(p, "COPYRIGHT  C  2026  MZPICO");
   p[10] = 0x17; p[12] = 0x18;               /* the original's "(" ")" glyphs */
-  {                                         /* version at the right end of the line */
-    const char *v = GAME_VERSION;
-    p = draw_at(38 - (uint8_t)strlen(v) - 1, TR(23));
-    *p++ = 'V';
-    while (*v) { *p++ = *v == '.' ? 0x19 : (uint8_t)(*v - '0'); v++; }   /* 19h = '.' in the title table */
+  {                                         /* version at the right end of the line: "V0.3.1"; a */
+    const char *v = GAME_VERSION;           /* pre-release's "0.4.0-RC1" fills columns 29-37, no V */
+    uint8_t c, n = (uint8_t)strlen(v);
+    p = draw_at(38 - n, TR(23));
+    if (n < 9) p[-1] = 'V';
+    while ((c = (uint8_t)*v++) != 0)        /* 19h = '.', 40h = '-' in the title table; letters direct */
+      *p++ = c > '9' ? c & 0xdf : c == '.' ? 0x19 : c == '-' ? 0x40 : (uint8_t)(c - '0');
   }
 }
 

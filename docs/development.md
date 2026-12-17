@@ -7,6 +7,12 @@ The continuous integration (GitHub Actions) builds every machine on each pull
 request (`.github/workflows/build.yml`), runs the deterministic tests
 (`test.yml`) and the real emulators (`emulators.yml`, also nightly), and a
 tag `v*` drafts a release with every machine's files (`release.yml`).
+A tag with a suffix, `v0.4.0-rc1` or `v0.4.0-beta1`, drafts a **pre-release**
+for testers instead: every file's relay set to `staging.mzpico.com:80` by
+`tools/set_relay.py` (the MZ-800 takes its card's, the browser its site's),
+notes that say it is a test build, and the last release kept "Latest". The
+tag always equals `GAME_VERSION`, which the title shows in at most 9
+characters (`0.4.0-RC1` then, without the V).
 Pinned tool versions: `tools/ci/toolchains.env`.
 
 **A release whose `BUILD_ID` changed** (`c/core/game.h`) needs on mzpico.com,
@@ -141,7 +147,7 @@ Then point each machine at that PC (192.168.1.10 here):
 | Machine | Where the relay is set |
 |---|---|
 | IBM PC (DOS) | `BOMBER /RELAY=192.168.1.10` (the port 8765 unless given as `host:port`) |
-| ZX Spectrum, CPC, Atari, C64, Amiga, Atari ST | `tools/set_relay.py bomber.tap 192.168.1.10` rewrites the release file (`.tap`, `.dsk`, `.cpc`, `.xex`, `.prg`, `.d64`, the Amiga's executable or `.adf`, the ST's `.PRG` or `.st`; the port is 8765 unless given as `host:port`); without an address it shows the file's relay; `api.mzpico.com:80` sets production again |
+| ZX Spectrum, CPC, Atari, C64, Amiga, Atari ST (and the PC's built-in one) | `tools/set_relay.py bomber.tap 192.168.1.10` rewrites the release file (`.tap`, `.dsk`, `.cpc`, `.xex`, `.prg`, `.d64`, the Amiga's executable or `.adf`, the ST's `.PRG` or `.st`, the PC's `.EXE` or `.img`; the port is 8765 unless given as `host:port`); without an address it shows the file's relay; `api.mzpico.com:80` sets production again |
 | MZ-800 with an MZPico | `mzpico.ini`: `[cloud]` `net_relay = 192.168.1.10`, `net_port = 8765` |
 | MZ-800 with a Unicard | `/unicard/network.cfg`: `NETRELAYADDR`, `NETRELAYPORT` (8766, the TCP port) |
 
@@ -176,7 +182,7 @@ measurements and the reasoning behind the delay rule: `net-timing.md`.
 | `tools/fusex_match.py` | two FuseX with the real Spectranet firmware (`tools/fusex.py` drives FuseX through its GDB server) |
 | `tools/softnet_test.sh` | the software network device on a PC: two processes in one room |
 | `tools/lobby_test.py` | lasting rooms with networked machines on the PC (`c/platform/host/netsim.c`; `netsim_ra` runs ahead as the browser does) through a relay of its own: the lobby, and the gone marker (a machine killed, stopped or forfeiting; a co-op stage clear at different speeds, or with a delay switch in flight, marks nobody; a run-ahead and a lockstep survivor; CONNECTION LOST with player 1 gone) |
-| `tools/set_relay.py` | not a test: points a release file (Spectrum, CPC, Atari, C64, Amiga) at another relay |
+| `tools/set_relay.py` | not a test: points a release file (Spectrum, CPC, Atari, C64, Amiga, ST, PC) at another relay; `release.yml` sets a pre-release's to staging |
 | `tools/amiga_test.py`, `tools/amiga_play.py`, `tools/amiga_match.py`, `tools/amiga_icon_test.py` | the Amiga build in FS-UAE: a recording replayed (from `DH0:` or the ADF), the inputs played, two Amigas in a match, the icons and a start from Workbench |
 | `tools/test_portable.sh` | the PC simulator natively and on big-endian PowerPC (qemu), replaying `tests/recordings`: the core's byte-order check |
 | `tools/sim6502.py` | the core on a 6502 (llvm-mos and its simulator, `c/platform/sim6502`): a recording replayed with its hashes checked, frames timed in cycles |

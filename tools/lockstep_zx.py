@@ -6,6 +6,8 @@ down), then the state hashes of the machines are compared frame by frame.
 
   tools/lockstep_zx.py [steps]           local relay (127.0.0.1, RELAY_PORT or 8765)
   RELAY=real tools/lockstep_zx.py        production, api.mzpico.com
+  RELAY=staging tools/lockstep_zx.py     the relay the program names, which must be staging.mzpico.com:80
+                                         (a pre-release's: tools/set_relay.py build/zx/bomber staging.mzpico.com:80)
   PLAYERS=3 LOCAL_A=2 LOCAL_B=1 ...      local players per machine (PLAYERS: the old builds' room size)
   B_BUILD=build/v031/build/zx ...        B runs another build (its bomber and bomber.map); an old one
                                          (0.2.0 to 0.3.1, no lasting rooms): both old play a classic
@@ -77,7 +79,8 @@ from zxemu import ZX, sym_from_map
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
 E = os.environ.get
-relay = None if E('RELAY') == 'real' else ('127.0.0.1', int(E('RELAY_PORT', 8765)))
+relay = None if E('RELAY') in ('real', 'staging') else ('127.0.0.1', int(E('RELAY_PORT', 8765)))
+STAGING = b'BNRELAY\0' + b'staging.mzpico.com'.ljust(46, b'\0') + (80).to_bytes(2, 'little')
 PLAYERS, LOCAL_B = int(E('PLAYERS', 2)), int(E('LOCAL_B', 1))
 MATCHES, CODE, JOIN, SITOUT, CANCEL, AWAY = int(E('MATCHES', 0)), E('CODE', ''), E('JOIN', ''), E('SITOUT'), E('CANCEL'), E('AWAY')
 PERMANENT = E('PERMANENT', '')
@@ -107,6 +110,8 @@ class Mach:
         elif esp and mb03: esp = 'mb03'
         self.z = ZX(spectranet=not esp, esp01=esp, relay=relay, bank6=b6 if os.path.exists(b6) else None)
         self.z.load(os.path.join(build, 'bomber'))
+        if E('RELAY') == 'staging' and self.z.read(self.S('_net_relay_cfg'), len(STAGING), page=0) != STAGING:
+            sys.exit(f'{build}/bomber: not staging.mzpico.com:80 (tools/set_relay.py {build}/bomber staging.mzpico.com:80)')
         self.F = self.S('_flush_screen')
         self.z.set_breakpoint(self.F)
         self.held = set()

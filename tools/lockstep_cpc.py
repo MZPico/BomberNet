@@ -10,6 +10,8 @@ as run_match returns, a relay's DESYNC - MATCH VOID among them) fails the run.
 
   tools/lockstep_cpc.py [frames]         local relay (127.0.0.1, RELAY_PORT or 8765)
   RELAY=real tools/lockstep_cpc.py       production, api.mzpico.com
+  RELAY=staging tools/lockstep_cpc.py    the relay the program names, which must be staging.mzpico.com:80
+                                         (a pre-release's: tools/set_relay.py build/cpc/bomber.cpc staging.mzpico.com:80)
   LOCAL_A=2 LOCAL_B=1 ...                local players per machine, as in tools/lockstep_zx.py
   PLAYER_NAME=ANNA ...                       A's player's name (put into its memory): both lobbies show it
 """
@@ -21,7 +23,8 @@ M = 'build/cpc/bomber.map'
 S = lambda n: sym_from_map(M, n)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
 LOCAL_A, LOCAL_B = int(os.environ.get('LOCAL_A', 1)), int(os.environ.get('LOCAL_B', 1))
-relay = None if os.environ.get('RELAY') == 'real' else ('127.0.0.1', int(os.environ.get('RELAY_PORT', 8765)))
+relay = None if os.environ.get('RELAY') in ('real', 'staging') else ('127.0.0.1', int(os.environ.get('RELAY_PORT', 8765)))
+STAGING = b'BNRELAY\0' + b'staging.mzpico.com'.ljust(46, b'\0') + (80).to_bytes(2, 'little')
 F, TM, SH, FN, MSD = S('_flush_screen'), S('_title_mode'), S('_state_hash'), S('_frame_no'), S('_match_seed')
 MN, MM, MP, ML, NC, NA, NAB, NS, NT, NTOT, NDLY, ND = (S(n) for n in ('_menu_net', '_menu_mode', '_menu_players', '_menu_local',
     '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_table', '_net_total', '_net_delay', '_net_device'))
@@ -30,6 +33,8 @@ MN, MM, MP, ML, NC, NA, NAB, NS, NT, NTOT, NDLY, ND = (S(n) for n in ('_menu_net
 def inst():
     c = CPC(m4=True, relay=relay)
     c.load('build/cpc/bomber.cpc')
+    if os.environ.get('RELAY') == 'staging' and c.read(S('_net_relay_cfg'), len(STAGING)) != STAGING:
+        sys.exit('build/cpc/bomber.cpc: not staging.mzpico.com:80 (tools/set_relay.py build/cpc/bomber.cpc staging.mzpico.com:80)')
     return c
 
 
