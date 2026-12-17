@@ -790,7 +790,11 @@ for BomberNet's game id only, never made by a player:
   again must not stop it), not while the host waits alone nor in a match.
   The pass never comes in a countdown: at its cancel, if the time ran out
   meanwhile, or not at all when it ends in a match, which restarts the time.
-  A member's BREAK in a countdown sits it out and changes nothing here. It starts afresh when the room is made, when a
+  A member's BREAK in a countdown sits it out and changes nothing here. A
+  match's end restarts the time only if another machine had a seat in it
+  and the host did not give it up: after a match the host forfeited, the
+  time used stays (the match was a pause) and the host pays the removal's
+  30 s; after one only the host played, the time just stays. It starts afresh when the room is made, when a
   machine becomes host and when a match ends. Each machine the host removes
   costs it `RELAY_PERMANENT_REMOVE_PENALTY_S` (30 s): an honest host that
   removes one spoiler keeps most of its time, one that removes every joiner

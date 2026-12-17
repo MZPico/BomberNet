@@ -483,7 +483,8 @@ room or not), and the lists show them to that build only. A host that
 uses up its host time, `RELAY_PERMANENT_HOST_S` (120 s, counted only while
 2 or more machines are in, in the lobby or a countdown but not in a match;
 never passed in a countdown, but at its cancel; afresh at the room's making, a host
-change and a match's end; each removal costs `RELAY_PERMANENT_REMOVE_PENALTY_S`,
+change and the end of a match another machine played and the host did not forfeit (a
+forfeit costs the removal's 30 s); each removal costs `RELAY_PERMANENT_REMOVE_PENALTY_S`,
 30 s) passes the role to the next in join order and goes last itself; row 5
 says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST NOW`). Not while it holds
 SPACE, for `RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
