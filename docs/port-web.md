@@ -130,8 +130,12 @@ machine set to that relay.
 **Joining from the site** (#47): `?join=ABCD` takes the page straight into
 that room, as a player would get there: the page sets NETWORK to JOIN
 (`web_poke`), presses SPACE, types the code and presses SPACE (`web_key`).
-The game is unchanged. The parameter is read once and taken off the address,
-so a reload or the back button does not join again. mzpico.com's BomberNet
+The game is unchanged. The parameter leaves the address once the join has
+started, so a reload or the back button does not join again; a game not on
+its title within 90 s says on the page that the join was not made. The page
+carries its `BUILD_ID` (`<meta name="bombernet-build">`, written by
+`tools/build_web.py`), which mz-catalog's validate compares with the title's
+`rooms.build`. mzpico.com's BomberNet
 page lists the open rooms (GET `/net/rooms`) with a Join button for each.
 
 **Touch controls** (on a touch screen, or `?touch=1`): a d-pad, BOMB (SPACE,
