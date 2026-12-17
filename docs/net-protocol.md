@@ -286,7 +286,10 @@ the match). A joiner takes the lowest slot no present member holds.
 The **host** is the present member that joined first; when it leaves, the
 next in join order is host. The host may start once the lobby holds 2 or
 more players (the members' local players; AWAY members' do not count),
-two on one machine included. Then:
+two on one machine included. The host's keys in the lobby: UP or DOWN
+switches LISTED, LEFT or RIGHT the mode, and SPACE starts **when it is let
+go** (see "Removing a machine" for SPACE held). Only a SPACE pressed in this
+lobby counts: one held from a match or across a BREAK starts nothing. Then:
 
 1. **Countdown.** FLAGS (bit 0) goes to every member present, who are the
    **eligible** ones. The count starts once all of them have acknowledged
@@ -320,6 +323,30 @@ ENDs is **AWAY** in the lobby: its row says AWAY, it sits the next match out
 by itself, and its players do not count for a start. Any KEYS with a key
 set clears it, the countdown included. Forfeiters, gone members and
 seatless watchers are never AWAY.
+
+**Removing a machine.** In the lobby (the room's state, not only the
+host's), while the host holds SPACE:
+
+- UP and DOWN move a marker over the other members' rows (never the
+  host's own), wrapping round. The marked row is highlighted and reads
+  `REMOVE`; rows 5 to 7 read `REMOVE MACHINE n`, `LEFT OR RIGHT - YES`,
+  `LET GO OF SPACE - NO`. SPACE let go after the marker moved starts
+  nothing and removes nobody.
+- LEFT or RIGHT removes the marked member. Its rows 5 to 7 change to
+  `THE HOST REMOVED THIS MACHINE` (as far as its window takes them), it is
+  out of the room at once (its players leave the roster; the others get
+  `members`), and 2 s later it gets `{"op":"dropped","slot":s,"reason":"removed"}`
+  and its connection closes. The game shows `ROOM CLOSED` / `OR CONNECTION
+  LOST`, then the title.
+- For `RELAY_REMOVED_S` (600 s) a join to that room from the removed
+  member's address (IPv6: its /64) gets error 7 `removed by the host`,
+  which the game shows as `ROOM NOT FOUND OR FULL`. The block is the room's
+  own; other rooms, and creating one, stay open to it.
+
+Only KEYS bits the game already sends are used, so the feature needs no new
+build. The host's lobby shows `HOLD SPACE - DOWN TO REMOVE` on row 4 while
+2 or 3 machines are in (a full room has no free row). When the host leaves,
+the next host may remove in turn.
 
 ### The gone marker
 
@@ -458,6 +485,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_LIST_S` | 10 | the list room's refresh |
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
+| `RELAY_REMOVED_S` | 600 | a machine the host removed may not join that room again for this long |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
 
 Behind a proxy, `relay.py` counts failed joins against the client's address

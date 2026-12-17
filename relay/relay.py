@@ -20,7 +20,7 @@ reserved for the relay.
 
 Settings (environment variables, for the tests mostly): RELAY_GONE_S,
 RELAY_END_S, RELAY_STALL_S, RELAY_SILENT_S, RELAY_IDLE_S, RELAY_COUNTDOWN_S,
-RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S and RELAY_TICK_S (see
+RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_REMOVED_S and RELAY_TICK_S (see
 SETTINGS below and the protocol document). Behind a proxy, give uvicorn
 --forwarded-allow-ips with the proxy's address (127.0.0.1 is its default):
 the failed-join limit counts the client's address from X-Forwarded-For then.
@@ -51,6 +51,7 @@ COUNTDOWN_S = _setting("RELAY_COUNTDOWN_S", 4)  # the start countdown
 LIST_S = _setting("RELAY_LIST_S", 10)           # the list room's refresh
 JOIN_FAILS = int(_setting("RELAY_JOIN_FAILS", 30))        # failed joins per address (IPv6: per /64) ...
 JOIN_WINDOW_S = _setting("RELAY_JOIN_WINDOW_S", 600)      # ... in this window
+REMOVED_S = _setting("RELAY_REMOVED_S", 600)    # a machine the host removed may not join that room again for this long
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
 SEND_TIMEOUT_S = 10.0                           # a send that takes longer: the peer does not read, it is cut off
 WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this long before the close
@@ -61,9 +62,11 @@ RTT_MAX_S = 2.0                                 # a longer round trip sample cou
 DEFAULT_RTT_S = 0.180                           # a member without a round-trip sample: the default delay 3
 OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
+REMOVED_SHOW_S = 2.0                            # a removed machine reads why for this long, then it is dropped
 SETTINGS = {"RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
             "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
-            "RELAY_JOIN_FAILS": JOIN_FAILS, "RELAY_JOIN_WINDOW_S": JOIN_WINDOW_S, "RELAY_TICK_S": TICK_S}
+            "RELAY_JOIN_FAILS": JOIN_FAILS, "RELAY_JOIN_WINDOW_S": JOIN_WINDOW_S, "RELAY_REMOVED_S": REMOVED_S,
+            "RELAY_TICK_S": TICK_S}
 
 # The machine behind a connection (as mz-catalog's net.js platformOf): its lobby
 # name and its abbreviation in the list room
@@ -501,6 +504,10 @@ class LMember(Peer):
         self.flags_number: int | None = None     # the FLAGS-on message's number
         self.setup_sent = False
         self.entry: "Entry | None" = None        # its place in the match's roster
+        # the host's SPACE in the lobby (LastingRoom.host_keys): pressed here, it starts when it is let go
+        # (armed), unless UP or DOWN moved the marker meanwhile; mark is the marked member's order
+        self.space = self.armed = False
+        self.mark: int | None = None
 
     def sent_tag(self, tag: str, number: int):
         if tag == "flags":
@@ -561,6 +568,12 @@ class GameModule:
             R[0] = (centre(f"{room.taken} TAKEN - ROOM {room.code}"), False)
         for i, x in enumerate(room.members[:SLOTS]):
             R[1 + i] = (self.member_row(room, i, x), x is m)
+        mark = room.marked(m) if m is host and room.state == LOBBY else None
+        if mark is not None:                     # the host chooses a machine to remove (host_keys)
+            i = room.members.index(mark)
+            R[1 + i] = (self.member_row(room, i, mark, "REMOVE"), True)
+        elif m is host and room.state == LOBBY and 2 <= len(room.members) < SLOTS:
+            R[4] = (centre("HOLD SPACE - DOWN TO REMOVE"), False)   # (a full room has no row for it)
         players = room.players()
         if room.state == COUNTDOWN:
             if m.eligible and m.sitting_out:
@@ -574,6 +587,8 @@ class GameModule:
             s5 = ("AWAY - PRESS ANY KEY" if m.away else "YOU SIT OUT THIS MATCH" if m.sitting_out
                   else "MATCH RUNNING - YOU PLAY NEXT")
             s6, s7 = "", "BREAK LEAVE"
+        elif mark is not None:
+            s5, s6, s7 = f"REMOVE MACHINE {room.members.index(mark) + 1}", "LEFT OR RIGHT - YES", "LET GO OF SPACE - NO"
         else:
             if room.warned: s5 = "ROOM CLOSES IN 1 MIN"
             elif m.away: s5 = "AWAY - PRESS ANY KEY"
@@ -588,9 +603,10 @@ class GameModule:
         R[5], R[6], R[7] = (centre(s5), False), (centre(s6), False), (centre(s7), False)
         return R
 
-    def member_row(self, room: "LastingRoom", i: int, x: LMember) -> str:
+    def member_row(self, room: "LastingRoom", i: int, x: LMember, right: str | None = None) -> str:
         name = MACHINES.get(x.conn.platform, ("MACHINE", ""))[0]
-        if x.away: right = "AWAY"
+        if right is not None: pass
+        elif x.away: right = "AWAY"
         elif room.state in PLAYING and x.in_match: right = "PLAYING"
         elif room.state in PLAYING and x.entry is not None and x.entry.gone: right = "OUT"
         elif room.state in PLAYING: right = "NEXT"
@@ -681,6 +697,7 @@ class LastingRoom:
         self.hash_high = -1
         self.last_input = now
         self.end_by = 0.0
+        self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
 
     # -- who is here --
     @property
@@ -693,6 +710,14 @@ class LastingRoom:
 
     def all_players(self) -> int:
         return sum(m.local for m in self.members if m.hello)
+
+    def marked(self, m: LMember) -> LMember | None:
+        """the member m (the host) has marked for removal, while it is here"""
+        return next((x for x in self.members if m.mark is not None and x.order == m.mark and x is not m), None)
+
+    def blocked(self, ip: str, now: float) -> bool:
+        """a join from a machine the host removed, within RELAY_REMOVED_S (per address, IPv6 per /64)"""
+        return self.blocks.get(JoinLimit.key(ip), 0) > now
 
     def room_msg(self, m: LMember) -> dict:
         return {"op": "room", "code": self.code, "slot": m.slot, "slots": SLOTS, "bytes": self.nbytes, "settings": ""}
@@ -770,8 +795,35 @@ class LastingRoom:
             self.taken = clean(want)
             trace(f"room {self.code}: alias {want!r} refused")
 
+    def evict(self, x: LMember, now: float):
+        """the host removes a machine, in the lobby: its screen says so for REMOVED_SHOW_S, then it is
+        dropped (the game shows ROOM CLOSED OR CONNECTION LOST); its address may not join again for
+        RELAY_REMOVED_S. Its players leave the roster with it."""
+        if x not in self.members or x is self.host or self.state != LOBBY:
+            return
+        for k in [k for k, t in self.blocks.items() if t <= now]:
+            del self.blocks[k]
+        self.blocks[JoinLimit.key(x.conn.ip)] = now + REMOVED_S
+        trace(f"room {self.code}: the host removed slot {x.slot} ({x.conn.platform})")
+        if x.hello and not x.in_match:           # (best effort: what the window takes; it is closed anyway)
+            x.want = [r if r is not None else ("", False) for r in x.rows]
+            x.want[5:8] = [(centre("THE HOST REMOVED THIS MACHINE"), False), ("", False), ("", False)]
+            x.flush(now)
+        x.quiet = True
+        self.remove(x, now)
+
+        def drop():
+            x.post({"op": "dropped", "slot": x.slot, "reason": "removed"})
+            x.post(None)
+        try:
+            asyncio.get_running_loop().call_later(REMOVED_SHOW_S, drop)
+        except RuntimeError:
+            drop()
+
     # -- messages --
     def on_message(self, m: LMember, msg: dict, now: float):
+        if m not in self.members:
+            return                                   # removed by the host: dropped in a moment
         m.last_seen = now
         op = msg.get("op")
         if op == "msg":
@@ -831,26 +883,56 @@ class LastingRoom:
             self.idle_from, self.warned = now, False
             if m.away:
                 m.away = False
-        if m.in_match or not edge:
+        if m.in_match:
             return
         if self.state == LOBBY and m is self.host:
-            if edge & (K_UP | K_DOWN):
-                self.listed = not self.listed
-            if edge & (K_LEFT | K_RIGHT):
-                self.mode ^= 1
-            if edge & K_SPACE and self.players() >= 2:
-                self.start_countdown(now)
+            self.host_keys(m, keys, prev, edge, now)
         elif self.state == COUNTDOWN and edge & K_BREAK:
             if m is self.host:
                 self.cancel(now, "START CANCELLED")
             elif m.eligible:
                 m.sitting_out = not m.sitting_out
 
+    def host_keys(self, m: LMember, keys: int, prev: int, edge: int, now: float):
+        """The host's keys in the lobby. UP or DOWN: LISTED; LEFT or RIGHT: the mode. SPACE starts when it
+        is let go. While SPACE is held, UP and DOWN move a marker over the other machines' rows instead,
+        and LEFT or RIGHT removes the marked machine; SPACE let go then starts nothing. Only a SPACE pressed
+        in this lobby counts (one held from a match, or across a BREAK, does not)."""
+        if keys & K_BREAK:                       # (BREAK leaves on the machine; with SPACE it is no start)
+            m.space, m.armed, m.mark = False, False, None
+            return
+        if edge & K_SPACE:
+            m.space, m.armed, m.mark = True, True, None
+        if keys & K_SPACE:
+            if not m.space:
+                return
+            orders = [x.order for x in self.members if x is not m]
+            if edge & (K_UP | K_DOWN) and orders:
+                m.armed = False
+                i = orders.index(m.mark) if m.mark in orders else (-1 if edge & K_DOWN else 0)
+                m.mark = orders[(i + (1 if edge & K_DOWN else -1)) % len(orders)]
+            x = self.marked(m)
+            if edge & (K_LEFT | K_RIGHT) and x is not None:
+                m.mark = None
+                self.evict(x, now)
+            return
+        if prev & K_SPACE and m.space:           # SPACE let go
+            start = m.armed
+            m.space, m.armed, m.mark = False, False, None
+            if start and self.players() >= 2:
+                self.start_countdown(now)
+            return
+        if edge & (K_UP | K_DOWN):
+            self.listed = not self.listed
+        if edge & (K_LEFT | K_RIGHT):
+            self.mode ^= 1
+
     # -- the countdown --
     def start_countdown(self, now: float):
         self.state, self.note = COUNTDOWN, None
         self.cd_begin, self.cd_deadline = now, None
         for m in self.members:
+            m.space, m.armed, m.mark = False, False, None
             m.sitting_out = False
             if m.hello and not m.in_match:
                 m.eligible = True
@@ -1420,6 +1502,9 @@ async def session(ws: Conn):
                     await err(ws, E_BUILD, "build mismatch")
                     continue
                 if r.kind == "lasting":
+                    if r.blocked(ws.ip, now):                      # removed by its host lately: as full
+                        await err(ws, E_ROOM, "removed by the host")
+                        continue
                     if len(r.members) >= SLOTS:
                         await err(ws, E_ROOM, "room full")
                         continue
