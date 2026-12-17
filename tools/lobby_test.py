@@ -274,8 +274,8 @@ def names(port):
             w = seats(winner)[0][0]
             want = ('ANNA' if winner is a else f'PLAYER {w + 1}') + ' WINS THE MATCH'
             end_match((a, b, c), winner=w, result=want)
+            wait(lambda: all(m.has(want) for m in (a, b, c)), 10, f'every machine: {want}')
             compare((a, b, c), 'the match')
-            assert a.has(want) and c.has(want), (want, a.rows[5], c.rows[5])
             print(f'  {a.rows[5].strip()}', flush=True)
         a.brk(1); time.sleep(0.3); a.brk(0)                # A leaves; its name is kept for the next room
         wait(a.menu, 10, 'A: back on the title')
@@ -342,21 +342,21 @@ def pages(port):
         codes = [host(h) for h in hs]
         v = Machine('V', port)
         join(v, None, expect='OPEN ROOMS')
-        wait(lambda: 'PAGE 1 OF 2' in v.rows[0] and v.rows[5].strip(), 10, 'V: two pages')
+        page1 = lambda: ([v.rows[i][:4] for i in (1, 3, 5)] == ['PLAY', 'CZSK', codes[0]]
+                         and v.rows[2] == '  JOIN TO HOST' and v.rows[6] == '  PC' and 'PAGE 1 OF 2' in v.rows[0])
+        page2 = lambda: ([v.rows[i][:4] for i in (1, 3, 5)] == codes[1:4] and v.rows[6] == '  ANNA PC'
+                         and 'PAGE 2 OF 2' in v.rows[0])
+        wait(lambda: page1() and v.hl[1] and v.hl[2] and not v.hl[3], 10, 'V: page 1 of 2, PLAY highlighted')
         print('  ' + ' | '.join(r.strip() for r in v.rows), flush=True)
-        assert [v.rows[i][:4] for i in (1, 3, 5)] == ['PLAY', 'CZSK', codes[0]] and v.hl[1] and v.hl[2] and not v.hl[3], v.text()
-        assert v.rows[2] == '  JOIN TO HOST' and v.rows[6] == '  PC', v.text()
         for _ in range(5): v.tap(DOWN)
-        wait(lambda: 'PAGE 2 OF 2' in v.rows[0] and v.rows[5].startswith(codes[3]) and v.hl[5] and v.hl[6] and not v.hl[1],
-             5, 'V: the named host\'s room on page 2 by DOWN')
-        assert [v.rows[i][:4] for i in (1, 3, 5)] == codes[1:4] and v.rows[6] == '  ANNA PC', v.text()
+        wait(lambda: page2() and v.hl[5] and v.hl[6] and not v.hl[1] and not v.hl[3], 5, 'V: the named host\'s room on page 2 by DOWN')
         print('  ' + ' | '.join(r.strip() for r in v.rows), flush=True)
         v.tap(UP); v.tap(UP); v.tap(UP)
-        wait(lambda: 'PAGE 1 OF 2' in v.rows[0] and v.hl[5], 5, 'V: UP back across the page')
+        wait(lambda: page1() and v.hl[5] and v.hl[6] and not v.hl[1] and not v.hl[3], 5, 'V: UP back across the page')
         v.tap(RIGHT)
-        wait(lambda: 'PAGE 2 OF 2' in v.rows[0] and v.hl[1], 5, 'V: RIGHT to page 2')
+        wait(lambda: page2() and v.hl[1] and v.hl[2] and not v.hl[5], 5, 'V: RIGHT to page 2')
         v.tap(DOWN); v.tap(DOWN)
-        wait(lambda: v.hl[5] and v.hl[6], 5, 'V: on the named host\'s room')
+        wait(lambda: page2() and v.hl[5] and v.hl[6] and not v.hl[1], 5, 'V: on the named host\'s room')
         v.tap(SPACE)
         wait(lambda: v.has('MACHINE 1 STARTS') and v.get('code') == codes[3], 10, 'V joined the room on page 2')
         wait(lambda: hs[3].has('2 PC'), 5, 'its host sees V')
