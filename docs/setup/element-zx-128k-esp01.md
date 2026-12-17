@@ -24,6 +24,12 @@ recovers it if it is in a bad state.
 
 Without a module answering, the title screen shows the NETWORK row dimmed, as NONE.
 
+On the eLeMeNt the game switches the CPU to 20 MHz (an overclock you chose
+is kept) and uses the time to show your own player ahead of the network's
+delay (see [the input delay](README.md#the-input-delay)); the game's pace
+stays the same. With an MB03+ on a 128K the CPU stays at 3.5 MHz and the
+game plays as before.
+
 For a relay of your own, rewrite the tape's relay address with
 `tools/set_relay.py` from the sources (see the [setup page](README.md#the-relay)).
 
