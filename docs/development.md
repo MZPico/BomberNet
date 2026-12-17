@@ -9,6 +9,15 @@ request (`.github/workflows/build.yml`), runs the deterministic tests
 tag `v*` drafts a release with every machine's files (`release.yml`).
 Pinned tool versions: `tools/ci/toolchains.env`.
 
+**A release whose `BUILD_ID` changed** (`c/core/game.h`) needs on mzpico.com,
+in mz-catalog, besides the new files: `titles/bombernet/meta.yaml`'s
+`rooms.build` and `RELAY_PERMANENT_BUILD` in `wrangler.jsonc` and
+`wrangler.staging.jsonc` set to the new `BUILD_ID` (in decimal), with the new
+browser build in `site/public/bombernet/`; `npm run validate` fails while they
+differ. A relay of your own (`relay.py`) takes `RELAY_PERMANENT_BUILD` from
+its environment; its default is the current `BUILD_ID`, bumped in the same
+release.
+
 A pull request runs only the jobs of the platforms it touches: a change in
 `c/platform/zx/` builds and tests the Spectrum, and plays the matches it
 takes part in; a docs-only change runs nothing; anything shared (`c/core/`,
