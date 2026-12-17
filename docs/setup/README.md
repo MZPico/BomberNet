@@ -99,9 +99,10 @@ same game frame for frame. In a deathmatch the first to win three rounds
 wins the match.
 
 **Your name.** With NETWORK on HOST or JOIN, the last line of the title
-menu is **NAME**. Move to it and press SPACE: type up to eight letters
-(UP and DOWN step through the letters and the digits 0 to 9, LEFT and
-RIGHT move along the name, DELETE clears a letter), then press SPACE. The
+menu is **NAME**. Move to it and press SPACE, type the letters, and choose
+digits with UP and DOWN (they step through the letters and the digits 0 to
+9; LEFT and RIGHT move along the name, DELETE clears a character), up to
+eight characters in all; then press SPACE. The
 lobby shows your name next to your machine, `1 ANNA     MZ800`, and the
 result line uses it, `ANNA WINS THE MATCH`; the list of open rooms and the
 BomberNet web page show it too. Without a name your machine is shown as
