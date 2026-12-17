@@ -29,9 +29,10 @@ GAME, BUILD = 0x424E, 0x0101
 # (the 2 s co-op skew stays under RELAY_GONE_S)
 SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
             "RELAY_IDLE_S": "8", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
-            "RELAY_JOIN_WINDOW_S": "8", "RELAY_TICK_S": "0.1"}
-GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S = (float(SETTINGS[k]) for k in (
-    "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S"))
+            "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1"}
+GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S, REMOVED_S = (float(SETTINGS[k]) for k in (
+    "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S",
+    "RELAY_REMOVED_S"))
 URL = sys.argv[1] if len(sys.argv) > 1 else None
 TCP = None                      # (host, port) of the relay's JSON-lines port, when we started it
 
@@ -1075,6 +1076,112 @@ async def t_held_keys():
     await close_all([a, b])
 
 
+async def t_remove():
+    print("-- the host removes a machine")
+    a = await Client("A").open()
+    b, c = [await Client(n).open(ip=test_ip()) for n in "BC"]
+    await a.create()
+    await b.join(a.code); await c.join(a.code)
+    for x in (a, b, c):
+        await x.wait(lambda x=x: x.rows[3].strip())
+    check(await a.wait(lambda: "HOLD SPACE - DOWN TO REMOVE" in a.rows[4]) and not b.rows[4].strip(),
+          "the host's lobby has the hint; the others' do not")
+    listed = a.rows[6]
+    await a.press(SPACE)
+    await asyncio.sleep(0.4)
+    check(not a.kinds(4), "SPACE held: no start yet (it starts when let go)")
+    await a.press(SPACE | DOWN)
+    check(await a.wait(lambda: a.rows[2].endswith("REMOVE") and a.hl[2] and "REMOVE MACHINE 2" in a.rows[5]
+                       and "LET GO OF SPACE - NO" in a.rows[7]), "SPACE held, DOWN: the marker on machine 2")
+    await a.press(SPACE); await a.press(SPACE | DOWN)
+    check(await a.wait(lambda: a.rows[3].endswith("REMOVE") and not a.rows[2].endswith("REMOVE")), "DOWN again: machine 3")
+    await a.press(SPACE); await a.press(SPACE | DOWN)
+    check(await a.wait(lambda: a.rows[2].endswith("REMOVE")), "past the last: machine 2 again, never the host's own row")
+    await a.press(SPACE); await a.press(SPACE | UP)
+    check(await a.wait(lambda: a.rows[3].endswith("REMOVE")), "UP: back to machine 3")
+    await a.press(0)
+    await asyncio.sleep(0.5)
+    check(not a.kinds(4) and not any(r.endswith("REMOVE") for r in a.rows[1:4]) and a.rows[6] == listed
+          and "SPACE START" in a.rows[7], "SPACE let go after the marker moved: no start, nobody removed, LISTED as it was")
+    check(len(b.ops("members")) and b.ops("members")[-1]["count"] == 3, "everyone still in")
+    # B is in the lobby; A removes it
+    await a.press(SPACE); await a.press(SPACE | DOWN)
+    await a.wait(lambda: a.rows[2].endswith("REMOVE"))
+    await a.press(SPACE | DOWN | LEFT)
+    check(await b.wait(lambda: "THE HOST REMOVED THIS MACHINE" in b.rows[5]), "the removed machine reads why")
+    check(not b.ops("dropped"), "... before it is dropped")
+    d = await b.wait_op("dropped", timeout=5)
+    check(d and d["slot"] == b.ops("room")[0]["slot"] and await b.wait(lambda: b.closed()), "then dropped with its slot, and closed")
+    check(await a.wait(lambda: a.ops("members")[-1]["count"] == 2 and a.rows[2].startswith("2 ") and not a.rows[3].strip()),
+          "its row is gone from the host's lobby; C moves up")
+    check(await c.wait(lambda: c.ops("members")[-1]["count"] == 2 and c.hl[2]), "and from C's")
+    await a.press(0)
+    await asyncio.sleep(0.5)
+    check(not a.kinds(4), "SPACE let go after a removal: no start")
+    b2 = await Client("B2").open(ip=b.headers["X-Forwarded-For"])
+    r = await b2.join(a.code)
+    check(r and r["op"] == "error" and r["code"] == 7, "the removed machine's address cannot join again: error 7")
+    e = await Client("E").open(ip=test_ip())
+    r = await e.join(a.code)
+    check(r and r["op"] == "room", "another address can")
+    await e.wait(lambda: e.rows[3].strip())
+    # in a match (the host forfeited, C and E play): no removal
+    s = await start_match([a, c, e])
+    check(all(s), "a match of three")
+    await a.up(b"\x84")
+    await a.wait(lambda: len(a.ops("room")) == 2 and "YOU PLAY NEXT" in a.rows[5])
+    await a.press(SPACE); await a.press(SPACE | DOWN); await a.press(SPACE | DOWN | LEFT); await a.press(0)
+    await asyncio.sleep(0.5)
+    check(not any(r.endswith("REMOVE") for r in a.rows[1:4]) and not c.closed() and not e.closed()
+          and c.ops("members")[-1]["count"] == 3, "during a match the host removes nobody")
+    await play([c, e], range(3))
+    await finish([c, e])
+    await asyncio.sleep(0.3)
+    # the host leaves: C, next in join order, is the host and may remove
+    await a.close()
+    check(await c.wait(lambda: "SPACE START" in c.rows[7] and "HOLD SPACE - DOWN TO REMOVE" in c.rows[4]),
+          "the new host gets the hint")
+    await c.press(SPACE); await c.press(SPACE | DOWN)
+    check(await c.wait(lambda: c.rows[2].endswith("REMOVE")), "and the marker")
+    await c.press(SPACE | RIGHT)
+    check(await e.wait_op("dropped", timeout=5) and await c.wait(lambda: c.ops("members")[-1]["count"] == 1),
+          "the new host removes E")
+    check(await c.wait(lambda: "LEFT RIGHT MODE" in c.rows[7] and not c.rows[4].strip()),
+          "E's players are gone with it: no SPACE START, no hint (no one to remove)")
+    await c.press(0)
+    await asyncio.sleep(REMOVED_S)
+    b3 = await Client("B3").open(ip=b.headers["X-Forwarded-For"])
+    r = await b3.join(a.code)
+    check(r and r["op"] == "room", "after RELAY_REMOVED_S the removed address may join again")
+    await close_all([b, b2, b3, c, e])
+
+
+async def t_remove_reload():
+    print("-- a removal across a reload (eviction): the drop and the block survive")
+    a = await Client("A").open()
+    b, c = [await Client(n).open(ip=test_ip()) for n in "BC"]
+    await a.create()
+    await b.join(a.code); await c.join(a.code)
+    for x in (a, b, c):
+        await x.wait(lambda x=x: x.rows[3].strip())
+    if not await evict(a):
+        print("     (no eviction hook: skipped)")
+        await close_all([a, b, c])
+        return
+    await a.press(SPACE); await a.press(SPACE | DOWN)
+    await a.wait(lambda: a.rows[2].endswith("REMOVE"))
+    await a.press(SPACE | DOWN | RIGHT); await a.press(0)
+    await b.wait(lambda: "THE HOST REMOVED THIS MACHINE" in b.rows[5])
+    await evict(a)                               # while B reads why
+    check(await b.wait_op("dropped", timeout=6) and await b.wait(lambda: b.closed()), "after a reload the removed machine is still dropped")
+    await evict(a)
+    b2 = await Client("B2").open(ip=b.headers["X-Forwarded-For"])
+    r = await b2.join(a.code)
+    check(r and r["op"] == "error" and r["code"] == 7, "after a reload its address is still refused")
+    check(await a.wait(lambda: a.ops("members")[-1]["count"] == 2) and not c.closed(), "the others stay")
+    await close_all([a, b, b2, c])
+
+
 async def t_flags_wait():
     print("-- a member that stops acknowledging: the FLAGS wait, SETUP lost at frame 0")
     a, b = await lasting_room(2)
@@ -1423,7 +1530,7 @@ async def t_delay():
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
-             t_frame_limits, t_winner_leaves, t_held_keys, t_flags_wait, t_two_marked, t_unit,
+             t_frame_limits, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_flags_wait, t_two_marked, t_unit,
              t_review2, t_unit2, t_dead_member, t_reload, t_outbox, t_delay]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()

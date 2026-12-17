@@ -41,13 +41,14 @@ lobby keeps the score.
    SPACE joins it. A room you picked that filled up meanwhile says ROOM NOT
    FOUND OR FULL, and the list comes back. In the code entry UP and DOWN
    also step through the letters, LEFT and RIGHT move along the code, and
-   DELETE clears a letter.
+   DELETE clears a letter. In the browser you can also pick a room from the
+   list of open rooms on the BomberNet page at mzpico.com and press Join.
 3. **The lobby** lists the machines in the room (up to four), each with its
    score: matches won in a deathmatch, the best score in co-op. The first
    machine in the room is the host (when it leaves, the next one is): it
    changes the mode with LEFT and RIGHT and starts the match with SPACE (or
-   fire), once there are two players or more, two on one machine included.
-   Nobody else has to do anything.
+   fire, when you let it go), once there are two players or more, two on
+   one machine included. Nobody else has to do anything.
 4. **The start** counts down from four. Press BREAK (ESC on most machines)
    during the countdown to **sit this match out**; press it again to play
    after all. The host's BREAK cancels the start.
@@ -59,6 +60,13 @@ BREAK in the lobby leaves the room for the title (in the countdown it does
 so too once nothing has come from the relay for five seconds). BREAK in a match gives
 that match up: your machine goes back to the lobby at once and stays in the
 room for the next match.
+
+**Removing a machine.** The host can send a machine out of the room: hold
+SPACE (or fire) and press DOWN or UP until that machine's row says REMOVE,
+then press LEFT or RIGHT while still holding SPACE. Let go of SPACE instead
+to keep everybody. The removed machine shows ROOM CLOSED OR CONNECTION LOST
+and cannot join that room again for ten minutes. Only in the lobby, not
+during a match.
 
 **A machine that drops out of a match** (it gave up with BREAK, or lost
 its link) does not end the match for the others. Their screens may stand
@@ -134,10 +142,10 @@ Then point each machine at that PC (say 192.168.1.10):
 |---|---|
 | NETWORK row dimmed, reading NONE | no network device was found when the game started; see the platform's guide |
 | NO CONNECTION | the relay did not answer: no network, no DHCP, a wrong relay address, or a Wi-Fi device not joined to its network |
-| ROOM NOT FOUND OR FULL | no room has that code (rooms close when everybody leaves), or four machines are in it already. After many wrong codes from one network (30 in 10 minutes), every join from it is refused like this for up to 10 minutes, even with the right code; hosting a room and the list of open rooms still work, but a chosen code then reads TAKEN |
+| ROOM NOT FOUND OR FULL | no room has that code (rooms close when everybody leaves), or four machines are in it already, or its host removed your machine in the last ten minutes. After many wrong codes from one network (30 in 10 minutes), every join from it is refused like this for up to 10 minutes, even with the right code; hosting a room and the list of open rooms still work, but a chosen code then reads TAKEN |
 | BUILD MISMATCH, UPDATE TO THE LATEST VERSION | the room was opened by a BomberNet whose game logic or protocol differs: every machine in a room must run the same build; get the latest version on each |
 | RELAY TOO OLD | the relay does not know lasting rooms: a relay of your own from before BomberNet 0.4.0; update it |
-| ROOM CLOSED OR CONNECTION LOST | the room closed (nobody started a match or pressed a key for ten minutes; the lobby warns a minute before), or the link to the relay was lost |
+| ROOM CLOSED OR CONNECTION LOST | the room closed (nobody started a match or pressed a key for ten minutes; the lobby warns a minute before), the host removed your machine (the lobby said THE HOST REMOVED THIS MACHINE just before), or the link to the relay was lost |
 | NETWORK ERROR nn | the device refused a command; nn is its code |
 | WAITING FOR PLAYERS | the room needs two players to start |
 | MATCH RUNNING - YOU PLAY NEXT | you joined while a match runs, or gave it up: you play in the next one |

@@ -218,9 +218,11 @@ host sees `SPACE START` and the LISTED row.
 
 **Keys and rates.** The host's keys:
 
-- SPACE or fire starts;
+- SPACE or fire starts, when it is let go;
 - LEFT and RIGHT change the mode;
 - UP and DOWN switch LISTED;
+- SPACE held with UP or DOWN, then LEFT or RIGHT: removes a machine (see
+  "The host removes a machine");
 - during the countdown, BREAK cancels.
 
 Another member's BREAK during the countdown sits that member out. BREAK at
@@ -341,6 +343,63 @@ player bytes (bytes 0-2 of its slot, never the marker) during a match:
 
 "No key in the lobby for some minutes" would be the wrong signal: it would
 also catch a present player who is just waiting.
+
+### The host removes a machine
+
+A room is the host's: someone who joined to spoil it, or a machine left
+behind in it, can be removed. The relay draws the whole lobby and reads every
+member's KEYS, so this is the relay's alone, with the key bits every game
+build already sends (UP, DOWN, LEFT, RIGHT, SPACE; BREAK reaches the relay
+only in the countdown). Every one of them already meant something to the
+host, so the gesture is a chord on SPACE, and **SPACE now starts when it is
+let go** rather than when pressed:
+
+- the host holds SPACE (fire) and presses DOWN or UP: a marker steps over
+  the other machines' rows, wrapping round, never onto the host's own;
+- with SPACE still held, LEFT or RIGHT removes the marked machine;
+- SPACE let go after the marker moved starts nothing, and LISTED and the
+  mode stay as they were (UP, DOWN, LEFT and RIGHT act as before only
+  without SPACE).
+
+A SPACE held from a match, or across a BREAK, still starts nothing (it is no
+press in this lobby). Only in the lobby: while a match runs (the host sat it
+out or forfeited) the chord does nothing. The host leaving makes the next
+member host, who may remove in turn.
+
+The host's screen: row 4 reads `HOLD SPACE - DOWN TO REMOVE` while 2 or 3
+machines are in (the free row below the members; a full room has none, and
+docs/setup/README.md says it too). The marked row is highlighted with
+`REMOVE` at its right, and rows 5 to 7 read `REMOVE MACHINE 2`, `LEFT OR
+RIGHT - YES`, `LET GO OF SPACE - NO`.
+
+The removed machine is out of the room at once: its row and its local
+players leave everyone's lobby, the registry row follows. Its own rows 5 to
+7 read `THE HOST REMOVED THIS MACHINE` (what its window takes: it is closed
+anyway); 2 s later it gets `dropped` with its slot and `"reason":"removed"`,
+and the connection closes. The game has no other text for it and needs no
+new one: it shows `ROOM CLOSED` / `OR CONNECTION LOST` for 3 s, then the
+title.
+
+**Not straight back.** For `RELAY_REMOVED_S` (600 s) the room refuses a
+join from the removed machine's address with error 7 (`removed by the
+host`; the game shows `ROOM NOT FOUND OR FULL`, and from the list room it
+goes back to the list). The block is per room and per address, IPv6 per
+/64, as the failed-join limit counts:
+
+- per room, because the host's say reaches no further than its room: the
+  machine may host or join any other;
+- per address, because it is the only thing the relay knows a machine by
+  (no accounts, Decision 5). A new address (a phone's mobile data) gets
+  round it; a block on anything finer would be as easy to shed, and one
+  coarser would shut out strangers;
+- in the room's own record, so it costs nothing in D1: `relay.py` keeps it
+  in memory; `net.js` keeps the join limit's hash of the address (never the
+  address) in the room's stored record, which is written anyway when the
+  members change, so it survives an eviction and goes with the room.
+
+Two machines behind one address (a household, a carrier's NAT) share the
+fate: the one still in the room stays, but neither can join it again in
+those 10 minutes.
 
 ### The gone marker (#45)
 
@@ -885,6 +944,7 @@ them for the tests. The defaults:
 | `RELAY_LIST_S` | 10 | the list room's refresh |
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
+| `RELAY_REMOVED_S` | 600 | a machine the host removed may not join that room again for this long |
 
 `relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
 checked. Behind a proxy, uvicorn's `--forwarded-allow-ips` (default
@@ -1475,6 +1535,13 @@ The owner's answers to the earlier open questions:
     that "a correct code still joins" let a guesser test codes at any
     rate.) A chosen code obeys the same limit, as it could test codes
     too: every claim counts as an attempt.
+15. **The host removes a machine** (#47, December 2026). In the lobby the
+    host holds SPACE, moves a marker with UP or DOWN and removes the marked
+    machine with LEFT or RIGHT; SPACE therefore starts when it is let go.
+    The removed machine reads `THE HOST REMOVED THIS MACHINE`, is dropped
+    (`ROOM CLOSED OR CONNECTION LOST`), and its address (IPv6 per /64) may
+    not join that room again for 10 minutes (`RELAY_REMOVED_S`). Relay
+    only: no new game build. See "The host removes a machine".
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The
