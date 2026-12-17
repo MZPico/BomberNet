@@ -361,6 +361,7 @@ class ZX(zx.Spectrum):
         else: super().__init__(headless=True, keyboard=kb)
         self.bank6 = bank6
         self.hit = False
+        self.bps = set()                           # our breakpoints (set_breakpoint): the stops step() reports
         self.ports = {}                            # low port byte -> value: joystick interfaces
         self.spectranet = spectranet
         self.relay = relay
@@ -458,6 +459,24 @@ class ZX(zx.Spectrum):
 
     def on_breakpoint(self):
         self.hit = True                            # the quantum ends here, pc is at the address
+
+    def set_breakpoint(self, addr):
+        self.bps.add(addr)
+        super().set_breakpoint(addr)
+
+    def _spurious(self):
+        """a stop at no breakpoint of ours, run on: the package also stops after a RET
+        that is the byte before a breakpoint (pc at the RET's return address). Since
+        #84 input_hold calls plat_break in the title and the lobby, many times in each
+        frame's wait, and plat_break's RET is the byte before plat_frame_sync, a
+        breakpoint of lockstep_zx: a machine's quanta there were a few instructions,
+        its emulated time crawled in the lobby while the others' ran on, and the
+        match began with the Next frames behind the 48K (A's run-ahead never needed
+        a guess: "lead 0 100 %")"""
+        if self.hit and self.pc not in self.bps:
+            self.hit = False
+            return True
+        return False
 
     def now(self):
         """T-states since start (69888 per TV frame, 70908 on the 128K). A quantum
@@ -570,6 +589,8 @@ class ZX(zx.Spectrum):
         self._counted_ahead = False
         fc = self.frame_count
         self._Spectrum__run_quantum(fast_forward=True)
+        while self._spurious() and self.ticks_since_int < self.FL and self.frame_count == fc:
+            self._Spectrum__run_quantum(fast_forward=True)     # (the rest of the quantum)
         self._counted_ahead = self.frame_count != fc and self.ticks_since_int >= self.FL
         if self.esp and self.ticks_since_int >= self.FL and self.turbo() > 1: self._turbo_enter()
         if self.hit and self.spectranet and self.pc == self.IXCALL:
@@ -592,6 +613,7 @@ class ZX(zx.Spectrum):
             self.hit = False
             self._tb_pending = False
             self._Spectrum__run_quantum(fast_forward=True)
+            if self._spurious() and self.ticks_since_int < self.FL: continue   # (the rest of the quantum)
             if self.ticks_since_int < self.FL: break            # a breakpoint (or a stop) inside the quantum
             tv = self._turbo_boundary()
             if self.hit or tv: break
