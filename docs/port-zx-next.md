@@ -143,8 +143,14 @@ before.
   Next gets nextreg 07h = 3 (28 MHz); an eLeMeNt its ZXi register e_zxi_030
   (783Bh/793Bh) = 3, 20 MHz, its fastest without overclocking (a player's
   own overclock, 04h-07h, is kept); an MB03+ on a 128K stays at 3.5 MHz.
-  Read back, a speed of 14 MHz or more writes 1 at 5DBFh (after the
-  machine's name for the relay), else 0. The speed is never set back: the
+  Bank 6 writes 1 at 5DBFh (after the machine's name for the relay) only
+  for a speed that took: on the Next by nextreg 07h's bits 5:4, the speed
+  running (bits 1:0 are the one asked for: a Next may refuse turbo, with
+  its expansion bus on, for one), read a TV frame after the write, 14 MHz
+  or more; on the eLeMeNt by e_zxi_030 read back as 3 after the write, or
+  3 or more before it (no other bits are defined: a value with bits 7:3
+  set, as a firmware without the register reads, is not written and
+  counts as no turbo). Else 0. The speed is never set back: the
   game never returns to BASIC, and a reset sets it back (nextreg 07h after
   a soft reset, the eLeMeNt's set-up).
 - **The lead allowed only then**: the game's `tcp_present`
@@ -195,7 +201,9 @@ last one shortened to the CPU's share of the 20 ms; `now()` stays in
 3.5 MHz T-states of real time, which the tools and the UART's timing
 count in. The package's 3.5 MHz contention stays in every part (about 1 %
 slower: the safe side). `TURBO_MHZ` overrides a turbo speed, `NEXT_28_MHZ`
-the Next's 28 MHz (22.5 by default).
+the Next's 28 MHz (22.5 by default); `NEXT_NO_TURBO=1` a Next that
+refuses turbo, `ELEMENT_NO_SPEED=1` an eLeMeNt without the speed
+register.
 
 `tools/lockstep_zx.py`: `A_MB03`/`B_MB03`; at every machine's frame sync in
 the match the TV frames since the last (late: 3 or more, as the game
@@ -205,13 +213,20 @@ run-ahead build's lead; `RUNAHEAD=0` (A lockstep at turbo), `LEAD_MIN`,
 down to its player's new cell on A's screen in a network match (the method
 of `tools/zx_keylag.py`). The match's machines now advance side by side in
 emulated time: a machine stopped by breakpoints (A's measurements, a
-Spectranet's calls) is no longer left behind the others.
+Spectranet's calls) is no longer left behind the others. A match's end
+is read where run_game takes its reason (after its call of run_match): at
+turbo `net_abort` is set and cleared within one quantum. CLEAR_AT sets the
+stage's end on a run-ahead machine at an agreed frame's logic (its live
+state at a flush may be a guess, which the next restore undoes).
 
 CI (test.yml): a Next and an eLeMeNt at turbo against 48K machines, four
 players on the dm4 keys (the lead above 0 in at least 2 % of the frames, at
 most 2 % slow frames); a plain 128K (an MB03+) whose lead stays 0; a Next
-against an MB03+. The Next and eLeMeNt matches already in CI now run at
-turbo with the run-ahead.
+against an MB03+; a Next that refuses turbo and an eLeMeNt without the
+speed register, whose leads stay 0; a co-op match with a Next at turbo
+whose stage ends after frame 60 (the stage's end, its bonus count and idle
+frames under the run-ahead). The Next and eLeMeNt matches already in CI
+now run at turbo with the run-ahead.
 
 ### Measured
 
@@ -269,9 +284,14 @@ share the slack: in a Next against a Next one of them held the lead.
 **Cross-play** with the browser (`tools/crossplay.py`, Chromium): Next
 host and browser joiner, browser host and eLeMeNt joiner (four times), the
 eLeMeNt against the browser's lockstep (`RUNAHEAD=0`): the hashes equal,
-the playfields identical, 300 frames each. Once in five browser-hosted
-runs the eLeMeNt was back in its lobby at its frame 243 without an abort
-seen; not reproduced in the four runs after it.
+the playfields identical, 300 frames each. Once, in the first of the
+browser-hosted runs, the eLeMeNt was back in its lobby at its frame 243
+without an abort seen; not reproduced in 13 more runs (three of them with
+every core of the test machine busy), through a relay tracing its stall
+rule (a machine marked gone after 5 s behind: never). `tools/crossplay.py`
+now prints a Spectrum's match end and its reason, which it could miss at
+turbo, and paces it by real TV frames (it ran one of the package's frames,
+a sixth of a TV frame at turbo, per turn). Unexplained.
 
 ### For real hardware
 
