@@ -238,17 +238,32 @@ pairings and checked against the production page in step 7.
 
 ## Measured after step 6
 
-Memory map (a 464 has 64 KB; the screen takes C000h-FFFFh):
+Memory map (a 464 has 64 KB; the screen takes C000h-FFFFh), as built since
+December 2026 (zsdcc, the variables after the file):
 
 | Range | What |
 |---|---|
-| 0400h-9F43h | the file: code, tables, data (39,748 bytes; AMSDOS loads up to A67Bh, 1.8 KB spare) |
-| A700h-B7B1h | the variables (BSS, 4,274 bytes): not in the file, in the firmware's RAM, cleared by `plat_init` once interrupts are off and before the firmware could run again |
-| about BE00h-BFFFh | the stack, where the firmware left it (about 330 bytes deep in a match) |
+| 0400h-869Ah | the file: code, tables, data (33,435 bytes; AMSDOS loads up to A67Bh, 8,160 bytes spare) |
+| 869Bh-99A0h | the variables (BSS, 4,870 bytes): right after the file but not in it (`CRT_TRIM_BSS`), so they move with the code; cleared by `plat_init` once interrupts are off |
+| 99A1h-A67Ah | free, AMSDOS's user memory |
+| A67Bh-BFFFh | the firmware's and AMSDOS's RAM: used by the start-up code until `plat_init`, then free; only the stack lives here |
+| BF44h-BFFFh | the stack, from C000h down (188 bytes deep in a 300-frame network match, `tools/lockstep_cpc.py`) |
 | BCCBh, BD16h | `tools/cpcemu.py` only: the two firmware stubs for the start-up code |
 
-z88dk's classic CPC start-up does not map `CRT_ORG_BSS`; the build sets the
-internal `__crt_org_bss` and `CRT_INITIALIZE_BSS=0` directly.
+`tools/check_sizes.py` checks both ends: the file under A67Bh, the variables
+under BC00h (1 KB for the stack). File and variables share the 8 KB: with
+the file at 869Bh the variables have 8,799 bytes to BC00h.
+
+The variables lived in the firmware's RAM from A700h until then
+(`__crt_org_bss`), which left 505 bytes there while 8 KB of the loading area
+stood empty. Nothing needs them high: the interrupt handler and its counter
+are placed by the linker, the M4 is driven by ports and its ROM paged in at
+C000h, and the stack is the firmware's. Nothing reads a variable before
+`plat_init` clears them (the start-up code's few bytes are not used after
+it); whatever AMSDOS or the ROMs' initialisation (KL ROM WALK) leave
+after the file is cleared with them, and the firmware does not run again.
+The firmware's RAM above A67Bh is left free: a large buffer could go there
+later, through a section of its own placed at a fixed address.
 
 Frame work, 4 players, 200 frames (plain 4 MHz Z80; a real CPC about 20 %
 more):
@@ -280,7 +295,7 @@ reach the window once it has been clicked.
 
 | Check | Result |
 |---|---|
-| Load | `bomber.dsk` autostarts through AMSDOS: the 0400h load address and the variables at A700h work on the real firmware |
+| Load | `bomber.dsk` autostarts through AMSDOS: the 0400h load address and the variables at A700h (since December 2026 after the file, not yet checked in CPCemu) work on the real firmware |
 | M4 | the NETWORK row is active: the driver finds the M4 by its ROM name |
 | Production room | the CPCemu machine hosts (room created through DNS, connect and the WebSocket handshake on CPCemu's M4), the scripted CPC of `tools/cpcemu.py` joins: delay 120 ms |
 | Match | 400 frames, no abort: the relay compares both machines' state hashes every 16 frames |

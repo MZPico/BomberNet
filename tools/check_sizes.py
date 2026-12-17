@@ -24,11 +24,14 @@ import os, re, sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
 
-def z88dk_end(mapf):
+def z88dk_sym(mapf, name):
     for l in open(mapf):
-        m = re.match(r'__BSS_END_tail\s+= \$([0-9A-F]+)', l)
+        m = re.match(re.escape(name) + r'\s+= \$([0-9A-F]+)', l)
         if m: return int(m.group(1), 16)
     return None
+
+
+def z88dk_end(mapf): return z88dk_sym(mapf, '__BSS_END_tail')
 
 
 def check_z80(name, d, limit, what):
@@ -37,6 +40,23 @@ def check_z80(name, d, limit, what):
     end = z88dk_end(mapf)
     if end is None: return (name, False, 'no __BSS_END_tail in the map')
     return (name, end <= limit, f'program ends at {end:04X}h, {what} {limit:04X}h ({limit - end:+d} bytes)')
+
+
+CPC_FILE = 0xA67B   # AMSDOS's top of memory with a disc drive: the file (code and data) loads below it
+CPC_BSS = 0xBC00    # the variables follow the file (not loaded); the stack starts at C000h, under 256
+                    # bytes deep in a match (tools/lockstep_cpc.py, December 2026): 1 KB kept for it
+
+
+def check_cpc(d):
+    """two ends: the file's (__DATA_END_tail) under AMSDOS's top of memory, the variables' after it
+    under the stack"""
+    mapf = os.path.join(d, 'bomber.map')
+    if not os.path.exists(mapf): return None
+    data, bss = z88dk_sym(mapf, '__DATA_END_tail'), z88dk_end(mapf)
+    if data is None or bss is None: return ('CPC', False, 'no __DATA_END_tail or __BSS_END_tail in the map')
+    return ('CPC', data <= CPC_FILE and bss <= CPC_BSS,
+            f'the file ends at {data:04X}h, AMSDOS loads under {CPC_FILE:04X}h ({CPC_FILE - data:+d} bytes); '
+            f'the variables end at {bss:04X}h, the stack wants them under {CPC_BSS:04X}h ({CPC_BSS - bss:+d})')
 
 
 C64_STACK = 0xD000 - 256   # llvm-mos's soft stack grows down from __stack (D000h): 146 bytes deep in a
@@ -71,7 +91,7 @@ def check_pc(d):
 
 Z80 = 'the stack (down from FFFFh) wants it under'
 MZ = lambda d: check_z80('MZ-800', d, 0xC000, 'the stack (from D000h) wants it under')
-CPC = lambda d: check_z80('CPC', d, 0xBC00, 'the firmware stubs (BCCBh) and the stack (BE00h) want it under')
+CPC = check_cpc
 ZX128 = lambda d: check_z80('ZX 128K', d, 0xFEA0, Z80)
 ZX48 = lambda d: check_z80('ZX 48K', d, 0xFEA0, Z80)
 DEFAULT = [(os.path.join(ROOT, 'build', d), fn) for d, fn in

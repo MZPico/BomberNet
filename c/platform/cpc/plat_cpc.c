@@ -264,8 +264,9 @@ tk_pal:
   __endasm;
 }
 
-/* the variables (BSS) live in the firmware's RAM from A700h: cleared once
- * the firmware cannot run any more (interrupts off, then our own handler) */
+/* the variables (BSS) follow the code and data, but are not in the file
+ * (CRT_TRIM_BSS): what AMSDOS left there is cleared here, once the firmware
+ * cannot run any more (interrupts off, then our own handler) */
 extern uint8_t _BSS_head[], _BSS_END_tail[];   /* the linker's __BSS_head, __BSS_END_tail */
 
 static void di_now(void) __naked {
