@@ -1270,20 +1270,21 @@ class LastingRoom:
         self.host_used, self.acc_at, self.pass_due = 0.0, now, None
 
     def host_count(self, now: float):
-        """the host time runs only while 2 or more machines are in the lobby: fold in what ran, and go on
-        counting or not from now (called at each event's refresh: the room changes only at events)"""
-        want = self.permanent and self.state == LOBBY and len(self.members) >= 2
+        """the host time runs only while 2 or more machines are in, in the lobby or a countdown (a cancelled
+        start must not stop it), not in a match: fold in what ran, and go on counting or not from now (called
+        at each event's refresh: the room changes only at events)"""
+        want = self.permanent and self.state in (LOBBY, COUNTDOWN) and len(self.members) >= 2
         if self.counting:
             self.host_used += now - self.acc_at
         self.acc_at, self.counting = now, want
 
     def pass_host(self, now: float):
         """A permanent room's host passes the role on to the next in join order (and goes last itself, still a
-        member) when its time, PERMANENT_HOST_S, is used up: counted only while 2 or more machines are in the
-        lobby (not while it is alone, nor in a countdown or a match), from the room's making, its own becoming
+        member) when its time, PERMANENT_HOST_S, is used up: counted only while 2 or more machines are in, in
+        the lobby or a countdown (not while it is alone, nor in a match), from the room's making, its own becoming
         host or the last match's end; each machine it removes costs REMOVE_PENALTY_S of it. Not while it holds
         SPACE (the chord), for PASS_HOLD_S at most from when the pass came due."""
-        if not self.permanent or self.state != LOBBY:
+        if not self.permanent or self.state != LOBBY:   # (never in a countdown: at its cancel, or its match resets)
             return
         host = self.host
         if len(self.members) < 2 or host is None or self.host_used < PERMANENT_HOST_S:
