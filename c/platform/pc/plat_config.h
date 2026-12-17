@@ -1,6 +1,7 @@
 /* IBM PC, DOS (docs/port-pc.md): an 8086, 16-bit int, little-endian. */
 #ifndef PLAT_CONFIG_H
 #define PLAT_CONFIG_H
+#define PLAT_OWN_HOLD 1         /* input_hold in plat_pc.c: the keys only, not the sticks */
 #define PLAT_ROWS 25            /* 25 rows of 8 lines: the 200-line screen */
 #define PLAT_JOY_TYPES 2
 #define PLAT_HASH_PORTABLE 1    /* the state hash field by field (core/game.c): Watcom pads structures */
