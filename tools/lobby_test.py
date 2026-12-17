@@ -542,7 +542,7 @@ def permanent(port):
 def permhost(port):
     """PLAY's host that starts nothing for RELAY_PERMANENT_HOST_S (here 6 s) with 2 machines passes the role on:
     the next machine starts, the old host plays as a member"""
-    r = Relay(port + 50, RELAY_COUNTDOWN_S=2, RELAY_PERMANENT_HOST_S=6, RELAY_PERMANENT_GRACE_S=2)
+    r = Relay(port + 50, RELAY_COUNTDOWN_S=2, RELAY_PERMANENT_HOST_S=6)
     try:
         a, b = Machine('A', port + 50), Machine('B', port + 50)
         join(a, 'PLAY', expect='ROOM PLAY')

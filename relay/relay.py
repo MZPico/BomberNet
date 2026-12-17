@@ -56,7 +56,7 @@ REMOVED_S = _setting("RELAY_REMOVED_S", 60)     # a machine the host removed may
 PERMANENT_HOST_S = _setting("RELAY_PERMANENT_HOST_S", 120)   # a permanent room's host that starts nothing this long passes it on
 PERMANENT_BUILD = int(os.environ.get("RELAY_PERMANENT_BUILD") or "0x0800", 0)   # the only build a permanent room takes:
                                                 # BomberNet's current BUILD_ID (bump it at each release, see docs)
-PASS_GRACE_S = _setting("RELAY_PERMANENT_GRACE_S", 20)   # ... not before this long after a machine joined (unless it removed one)
+REMOVE_PENALTY_S = _setting("RELAY_PERMANENT_REMOVE_PENALTY_S", 30)   # ... and each machine it removes costs it this much
 PASS_HOLD_S = _setting("RELAY_PERMANENT_HOLD_S", 10)     # ... nor while its SPACE is held, for this long at most
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
 SEND_TIMEOUT_S = 10.0                           # a send that takes longer: the peer does not read, it is cut off
@@ -70,7 +70,7 @@ OUTBOX_MAX = 8                                  # queued relay messages per memb
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 REMOVED_SHOW_S = 2.0                            # a removed machine reads why for this long, then it is dropped
 SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "RELAY_PERMANENT_BUILD": PERMANENT_BUILD,
-            "RELAY_PERMANENT_HOST_S": PERMANENT_HOST_S, "RELAY_PERMANENT_GRACE_S": PASS_GRACE_S,
+            "RELAY_PERMANENT_HOST_S": PERMANENT_HOST_S, "RELAY_PERMANENT_REMOVE_PENALTY_S": REMOVE_PENALTY_S,
             "RELAY_PERMANENT_HOLD_S": PASS_HOLD_S, "RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
             "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
             "RELAY_JOIN_FAILS": JOIN_FAILS, "RELAY_JOIN_WINDOW_S": JOIN_WINDOW_S, "RELAY_REMOVED_S": REMOVED_S,
@@ -724,10 +724,10 @@ class LastingRoom:
         self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
         self.permanent = permanent(game, code)       # always listed; its first member's HELLO sets the mode
         self.fresh = self.permanent
-        self.host_from = now                         # a permanent room: since when its host has had the role
-        self.removed_since = False                   # ... and whether that host has removed a machine since then
-        self.first_join: float | None = None         # ... and the first join since then (a newcomer's grace, once)
-        self.pass_due: float | None = None           # ... when the pass came due while the host held SPACE
+        # a permanent room's host time (pass_host): what it has used, counted only while 2 or more machines
+        # are in the lobby (counting), from acc_at on; and when the pass came due while the host held SPACE
+        self.host_used, self.acc_at, self.counting = 0.0, now, False
+        self.pass_due: float | None = None
 
     # -- who is here --
     @property
@@ -761,8 +761,6 @@ class LastingRoom:
         slot = min(s for s in range(SLOTS) if s not in held)
         m = LMember(conn, slot, self.next_order, now)
         self.next_order += 1
-        if self.first_join is None and self.members:   # (a newcomer to a host: its grace, once a host time)
-            self.first_join = now
         self.members.append(m)
         if reply:
             m.post(self.room_msg(m))
@@ -786,7 +784,7 @@ class LastingRoom:
         if self.state == COUNTDOWN and was_host:
             self.cancel(now, "HOST LEFT")
         if was_host:                             # a host change: the new host's time starts
-            self.host_from, self.removed_since, self.pass_due, self.first_join = now, False, None, None
+            self.host_reset(now)
         self.post_members()
         self.idle_from, self.warned = now, False
         self.refresh(now)
@@ -839,7 +837,7 @@ class LastingRoom:
         for k in [k for k, t in self.blocks.items() if t <= now]:
             del self.blocks[k]
         self.blocks[JoinLimit.key(x.conn.ip)] = now + REMOVED_S
-        self.removed_since = True                # (a permanent room's host that removes gives no newcomer grace)
+        self.host_used += REMOVE_PENALTY_S       # (a permanent room's host: each removal costs it time)
         trace(f"room {self.code}: the host removed slot {x.slot} ({x.conn.platform})")
         if x.hello and not x.in_match:           # (best effort: what the window takes; it is closed anyway)
             # only rows 5 to 7 go: rows never sent stay so (else they would fill the window first)
@@ -1212,7 +1210,7 @@ class LastingRoom:
         for m in self.members:
             m.sitting_out = False
         self.roster = []
-        self.host_from, self.removed_since, self.pass_due, self.first_join = now, False, None, None   # (a permanent room's host: from the match's end)
+        self.host_reset(now)                     # (a permanent room's host: its time afresh from the match's end)
         self.state, self.note = LOBBY, note
         self.idle_from, self.warned = now, False
         self.post_members()
@@ -1265,23 +1263,30 @@ class LastingRoom:
                 self.close(now)
                 return
             self.warned = now - self.idle_from >= IDLE_S - WARN_S
-            self.pass_host(now)
         self.refresh(now)
+
+    def host_reset(self, now: float):
+        """a permanent room's host time starts afresh: at the room's making, a host change, a match's end"""
+        self.host_used, self.acc_at, self.pass_due = 0.0, now, None
+
+    def host_count(self, now: float):
+        """the host time runs only while 2 or more machines are in the lobby: fold in what ran, and go on
+        counting or not from now (called at each event's refresh: the room changes only at events)"""
+        want = self.permanent and self.state == LOBBY and len(self.members) >= 2
+        if self.counting:
+            self.host_used += now - self.acc_at
+        self.acc_at, self.counting = now, want
 
     def pass_host(self, now: float):
         """A permanent room's host passes the role on to the next in join order (and goes last itself, still a
-        member) when it has started no match for PERMANENT_HOST_S, counted from the room's making, its own
-        becoming host or the last match's end only (joins, leaves and removals restart nothing), with 2 or
-        more machines in the lobby; but not within PASS_GRACE_S of the first join since its time started (one
-        grace: more joins do not extend it), unless it has removed a machine
-        since its time started, and not while it holds SPACE (the chord), for PASS_HOLD_S at most from when
-        the pass came due."""
+        member) when its time, PERMANENT_HOST_S, is used up: counted only while 2 or more machines are in the
+        lobby (not while it is alone, nor in a countdown or a match), from the room's making, its own becoming
+        host or the last match's end; each machine it removes costs REMOVE_PENALTY_S of it. Not while it holds
+        SPACE (the chord), for PASS_HOLD_S at most from when the pass came due."""
         if not self.permanent or self.state != LOBBY:
             return
         host = self.host
-        if len(self.members) < 2 or host is None or now - self.host_from < PERMANENT_HOST_S:
-            return
-        if not self.removed_since and self.first_join is not None and now - self.first_join < PASS_GRACE_S:
+        if len(self.members) < 2 or host is None or self.host_used < PERMANENT_HOST_S:
             return
         if self.pass_due is None:
             self.pass_due = now
@@ -1291,17 +1296,22 @@ class LastingRoom:
         self.members.append(host)
         host.order, self.next_order = self.next_order, self.next_order + 1
         host.space, host.armed, host.mark = False, False, None
-        self.host_from, self.removed_since, self.pass_due, self.first_join = now, False, None, None
+        self.host_reset(now)
         self.note = "MACHINE 1 IS HOST NOW"      # (the new host's row is 1; the production relay: its name)
-        trace(f"room {self.code}: no start for {PERMANENT_HOST_S:.0f} s, slot {self.host.slot} is host now")
+        trace(f"room {self.code}: its host's time is used up, slot {self.host.slot} is host now")
 
     def refresh(self, now: float):
         """the state's next moves, then each member's rows, then what the windows allow"""
         if self.state == CLOSED:
             return
+        if self.permanent:                       # the host time: what ran since the last event, then a pass
+            self.host_count(now)                 # (also right after a join: a host that removes each joiner at
+            self.pass_host(now)                  # once still meets them here)
         self.step(now)
         if self.state == CLOSED:
             return
+        if self.permanent:
+            self.host_count(now)
         for m in self.members:
             if m.hello and not m.in_match:
                 m.want = self.module.rows(self, m, now)
