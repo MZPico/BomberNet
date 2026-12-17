@@ -20,7 +20,7 @@ reserved for the relay.
 
 Settings (environment variables, for the tests mostly): RELAY_GONE_S,
 RELAY_END_S, RELAY_STALL_S, RELAY_SILENT_S, RELAY_IDLE_S, RELAY_COUNTDOWN_S,
-RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_REMOVED_S and RELAY_TICK_S (see
+RELAY_LIST_S, RELAY_JOIN_FAILS, RELAY_JOIN_WINDOW_S, RELAY_REMOVED_S, RELAY_PERMANENT and RELAY_TICK_S (see
 SETTINGS below and the protocol document). Behind a proxy, give uvicorn
 --forwarded-allow-ips with the proxy's address (127.0.0.1 is its default):
 the failed-join limit counts the client's address from X-Forwarded-For then.
@@ -63,7 +63,7 @@ DEFAULT_RTT_S = 0.180                           # a member without a round-trip 
 OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 REMOVED_SHOW_S = 2.0                            # a removed machine reads why for this long, then it is dropped
-SETTINGS = {"RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
+SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
             "RELAY_IDLE_S": IDLE_S, "RELAY_COUNTDOWN_S": COUNTDOWN_S, "RELAY_LIST_S": LIST_S,
             "RELAY_JOIN_FAILS": JOIN_FAILS, "RELAY_JOIN_WINDOW_S": JOIN_WINDOW_S, "RELAY_REMOVED_S": REMOVED_S,
             "RELAY_TICK_S": TICK_S}
@@ -252,7 +252,7 @@ rooms: "dict[tuple[int, str], Room | LastingRoom]" = {}
 def new_code(game: int) -> str:
     while True:
         code = "".join(random.choice(ALPHABET) for _ in range(4))
-        if (game, code) not in rooms and alias_room(game, code) is None:
+        if (game, code) not in rooms and alias_room(game, code) is None and not permanent(game, code):
             return code
 
 
@@ -344,6 +344,22 @@ def reserved(code: str) -> bool:
 
 def is_code(code: str) -> bool:
     return len(code) == 4 and all(c in ALPHABET for c in code)
+
+
+# The permanent rooms (docs/rooms-design.md, "Permanent rooms"): codes from RELAY_PERMANENT, BomberNet's only.
+# Never a random code or an alias; listed always, empty or not; a join to an empty one makes it a lasting
+# room with the joiner as its host; when it empties it is gone again, and the list shows it empty.
+PERMANENT_GAMES = {0x424E}
+PERMANENT = [c for c in dict.fromkeys(x.strip().upper() for x in os.environ.get("RELAY_PERMANENT", "PLAY,CZSK").split(","))
+             if is_code(c) and c != "LIST"]
+
+
+def permanent_codes(game: int) -> list:
+    return PERMANENT if game in PERMANENT_GAMES else []
+
+
+def permanent(game: int, code: str) -> bool:
+    return code in permanent_codes(game)
 
 
 # ---- aliases (host-chosen codes) and the failed-join limit, in memory ----
@@ -596,7 +612,7 @@ class GameModule:
             elif players < 2: s5 = "WAITING FOR PLAYERS"
             else: s5 = f"DELAY {room.lobby_delay() * 60}MS"
             if m is host:
-                s6 = f"LISTED {'YES' if room.listed else 'NO'} - UP DOWN"
+                s6 = "OPEN TO ALL - ALWAYS LISTED" if room.permanent else f"LISTED {'YES' if room.listed else 'NO'} - UP DOWN"
                 s7 = "SPACE START  BREAK LEAVE" if players >= 2 else "LEFT RIGHT MODE  BREAK LEAVE"
             else:
                 s6, s7 = "", "MACHINE 1 STARTS  BREAK LEAVE"
@@ -698,6 +714,8 @@ class LastingRoom:
         self.last_input = now
         self.end_by = 0.0
         self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
+        self.permanent = permanent(game, code)       # always listed; its first member's HELLO sets the mode
+        self.fresh = self.permanent
 
     # -- who is here --
     @property
@@ -787,7 +805,8 @@ class LastingRoom:
             return
         if is_code(want):
             join_limit.fail(ip, now)
-        if is_code(want) and (self.game, want) not in rooms and alias_room(self.game, want) is None:
+        if (is_code(want) and (self.game, want) not in rooms and alias_room(self.game, want) is None
+                and not permanent(self.game, want)):
             aliases[(self.game, want)] = self
             self.alias = want
             trace(f"room {self.code}: alias {want}")
@@ -864,6 +883,8 @@ class LastingRoom:
                 m.hello, m.version = True, min(b[1], LOBBY_VERSION)
                 m.local = min(max(b[2], 1), 3)
                 m.scores = [0] * m.local
+                if self.fresh and len(b) >= 4 and m is self.host:   # a permanent room's first member: as a creator
+                    self.mode, self.fresh = b[3] & 1, False
         elif k == UP_KEYS and len(b) >= 3:
             self.on_keys(m, b[1], b[2], now)
         elif k == UP_END:
@@ -924,7 +945,7 @@ class LastingRoom:
             if start and self.players() >= 2:
                 self.start_countdown(now)
             return
-        if edge & (K_UP | K_DOWN):
+        if edge & (K_UP | K_DOWN) and not self.permanent:     # (a permanent room is listed always)
             self.listed = not self.listed
         if edge & (K_LEFT | K_RIGHT):
             self.mode ^= 1
@@ -1307,10 +1328,17 @@ class ListRoom:
     def read(self, v: Viewer, now: float):
         """what the list shows: listed lasting rooms of the game and build, not full"""
         keep = v.snap[v.sel][0] if v.snap and v.sel < len(v.snap) else None
+        perm = []                                # the permanent rooms first: empty (any build may make it), or its own build's
+        for c in permanent_codes(self.game):
+            r = rooms.get((self.game, c))
+            if r is None or r.kind != "lasting" or r.state == CLOSED:
+                perm.append((c, clean(f"{c}  EMPTY - JOIN TO HOST").rstrip()))
+            elif r.build == v.build:
+                perm.append((c, r.list_row()))
         rs = sorted((r for r in rooms.values() if r.kind == "lasting" and r.state != CLOSED and r.game == self.game
-                     and r.build == v.build and r.listed and len(r.members) < SLOTS and r.all_players() < 4),
-                    key=lambda r: r.number)
-        v.snap = [(r.code, r.list_row()) for r in rs]
+                     and not r.permanent and r.build == v.build and r.listed and len(r.members) < SLOTS
+                     and r.all_players() < 4), key=lambda r: r.number)
+        v.snap = perm + [(r.code, r.list_row()) for r in rs]
         v.snap_at = now
         codes = [c for c, _ in v.snap]
         if keep in codes:
@@ -1497,6 +1525,10 @@ async def session(ws: Conn):
                     await err(ws, E_ROOM, "too many unknown codes")  # code, real or not (not counted)
                     continue
                 r = find_room(game, code)
+                if not r and permanent(game, code):               # an empty permanent room: the joiner makes it
+                    r = LastingRoom(game, build, code, 4, now)
+                    rooms[(game, code)] = r
+                    trace(f"room {code}: permanent, made by a join")
                 if not r:
                     join_limit.fail(ws.ip, now)
                     print(f"join refused: game={game:#x} build={build:#x} code={code!r} known={[k for k in rooms]}", flush=True)

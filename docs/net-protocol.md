@@ -470,6 +470,20 @@ every claim of a code within the alphabet, granted or not, counts as one
 attempt in the same count, and from a blocked address every chosen code
 is refused (TAKEN) before any lookup (not counted, as a refused join).
 
+### Permanent rooms
+
+`RELAY_PERMANENT` (default `PLAY,CZSK`) names rooms that are always listed,
+for BomberNet (game id 0x424E) only. No random code and no chosen code is
+one of them (a host's HELLO choosing one gets TAKEN). A `join` to an empty
+one makes it a lasting room of the joiner's build with the joiner as host
+(slot 0; its HELLO's mode is the room's); then it is a lasting room like any
+other, except that the host's UP and DOWN do not change LISTED. When its
+last member leaves, or it closes idle, it is gone; the next join makes it
+again. The list room shows them first: an empty one as
+`PLAY  EMPTY - JOIN TO HOST` to every build, one in use as its usual row to
+its own build's viewers, full or not. In GET `/net/rooms` an empty one has
+`"state": "empty"`, `"build": null`, no machines.
+
 ### Relay settings
 
 Environment variables for `relay.py` (Worker `vars` for `net.js`):
@@ -486,6 +500,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 | `RELAY_REMOVED_S` | 60 | a machine the host removed may not join that room again for this long |
+| `RELAY_PERMANENT` | `PLAY,CZSK` | the permanent rooms' codes, comma-separated (BomberNet's only; empty: none) |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
 
 Behind a proxy, `relay.py` counts failed joins against the client's address

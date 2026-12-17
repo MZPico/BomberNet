@@ -27,6 +27,7 @@ deathmatch: the losers drop bombs where they stand, the winner pushes into its c
                                          lobby's scores checked after each
   CODE=ANNA ...                          A types a chosen code on its keys, B types it too
   JOIN=LIST ...                          B joins through the list of open rooms (SPACE, the code blank)
+  PERMANENT=PLAY ...                     A JOINs the empty permanent room PLAY (typed) and is its host; B joins it
   SITOUT=1 ...                           B holds BREAK from the countdown past its end: B sits the
                                          match out and stays in the room, then plays the next one
                                          (LOCAL_A=2 by default then, so that A alone can play)
@@ -62,6 +63,7 @@ E = os.environ.get
 relay = None if E('RELAY') == 'real' else ('127.0.0.1', int(E('RELAY_PORT', 8765)))
 PLAYERS, LOCAL_B = int(E('PLAYERS', 2)), int(E('LOCAL_B', 1))
 MATCHES, CODE, JOIN, SITOUT, CANCEL, AWAY = int(E('MATCHES', 0)), E('CODE', ''), E('JOIN', ''), E('SITOUT'), E('CANCEL'), E('AWAY')
+PERMANENT = E('PERMANENT', '')
 LOCAL_A = int(E('LOCAL_A', 2 if SITOUT or AWAY else 1))
 BREAK_AT, CUT_AT, KEYS, CUT_START = int(E('BREAK_AT', 0)), int(E('CUT_AT', 0)), E('KEYS'), E('CUT_START')
 NMACH = int(E('MACHINES', 2))
@@ -377,7 +379,14 @@ def entry_cancel(m, net, letters):
 
 entry_cancel(a, 1, '')
 entry_cancel(b, 2, 'K')
-code = host(a, LOCAL_A, CODE)
+if PERMANENT:                                               # a joiner that finds the permanent room empty hosts it
+    a.wr('_menu_mode', [MODE])
+    join(a, LOCAL_A, PERMANENT, typed=True, expect='ROOM ' + PERMANENT)
+    until(lambda: (a.has('LEFT RIGHT MODE') or a.has('SPACE START')) and a.has('ALWAYS LISTED'), 600,
+          f'A, a joiner, hosts {PERMANENT}')
+    CODE = code = PERMANENT
+else:
+    code = host(a, LOCAL_A, CODE)
 print('room code', code, (f'(chosen {CODE}: ' + a.rows()[0].strip() + ')') if CODE else '', f'{time.monotonic() - t0:.0f} s', flush=True)
 if CODE: check(a.has(f'ROOM {CODE}'), f'A\'s lobby names the chosen code {CODE}')
 if JOIN == 'LIST':

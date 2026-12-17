@@ -760,6 +760,38 @@ not count.
   does today), and the MZPico opens a new socket for each NETJOIN. So the
   address is the unit that counts.
 
+### Permanent rooms (PLAY, CZSK)
+
+Two rooms that are always there, with codes everybody can know: **PLAY**,
+the place to meet, and **CZSK**, for the Czech and Slovak players. They are
+the relay's setting `RELAY_PERMANENT` (default `PLAY,CZSK`; empty: none),
+for BomberNet's game id only, never made by a player:
+
+- **Reserved.** No random code is ever one of them, and a host's chosen
+  code naming one gets TAKEN (it counts as a claim, as any).
+- **Made by the first join.** A join to an empty one makes it a lasting
+  room with that code and the joiner's build, the joiner its host, exactly
+  as if it had created the room: its HELLO's mode is the room's mode. The
+  game needs nothing new: its lobby does not know host from joiner, the
+  relay draws both (verified with the netsim's `permanent` scenario and two
+  emulated Spectrums, `PERMANENT=PLAY tools/lockstep_zx.py`).
+- **Otherwise a lasting room.** The host passes on, removes machines, names
+  show, matches run as anywhere. Only LISTED is fixed: the host's UP and
+  DOWN do nothing there, and row 6 reads `OPEN TO ALL - ALWAYS LISTED`.
+- **Emptied, it is gone** as any room (the last member leaving, the idle
+  close): the next join makes it afresh, with the default settings (mode
+  from that joiner, LISTED yes, no scores, no removal blocks).
+- **Always listed, first.** The list room shows them first, empty or not:
+  an empty one as `PLAY  EMPTY - JOIN TO HOST` (to viewers of any build: any
+  build may make it), one with someone in it as its usual row (to viewers
+  of its build only), even when full. GET `/net/rooms` gives an empty one
+  with `"state": "empty"` and `"build": null`, and mzpico.com's page shows it
+  with Join.
+- **Nothing while empty.** An empty permanent room has no object, no
+  storage and no registry row: its list entry is made from the setting.
+  Once someone is in, it keeps its registry row as any lasting room (the
+  list reads it by its code whatever its build, in the same query).
+
 ### Versioning
 
 - **The lobby protocol.** HELLO's version byte names it. The relay answers
@@ -950,6 +982,7 @@ them for the tests. The defaults:
 | `RELAY_JOIN_FAILS` | 30 | failed unknown-code joins per address (IPv6: per /64) ... |
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 | `RELAY_REMOVED_S` | 60 | a machine the host removed may not join that room again for this long |
+| `RELAY_PERMANENT` | `PLAY,CZSK` | the permanent rooms' codes (BomberNet's only; empty: none) |
 
 `relay.py` has one more, `RELAY_TICK_S` (1), how often its timers are
 checked. Behind a proxy, uvicorn's `--forwarded-allow-ips` (default
@@ -1548,6 +1581,12 @@ The owner's answers to the earlier open questions:
     not join that room again for a minute (`RELAY_REMOVED_S`, 60 s:
     the owner chose a minute over the proposed 10). Relay
     only: no new game build. See "The host removes a machine".
+
+16. **Permanent rooms PLAY and CZSK** (December 2026). Rooms with fixed
+    codes, in the relays' settings (`RELAY_PERMANENT`), always listed and
+    shown even when empty. The first join to an empty one makes it, its
+    joiner the host; when it empties it is gone again until the next join.
+    The host cannot hide it. See "Permanent rooms".
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The
