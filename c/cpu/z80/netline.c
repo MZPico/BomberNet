@@ -9,6 +9,7 @@
 #include "game.h"
 #include "cpu.h"
 #ifndef NET_BINARY_INPUT                  /* with the binary input lines there are no text ones */
+#error "cpu/z80/netline.c bounds the input window from s_base, not from s_next (netdev_soft.c's IN_WIN): a peer's keys for frame + 32 could take the place of a frame not dealt yet. Bring it up to date, or use NET_BINARY_INPUT"
 
 
 uint8_t fast_input(const char *l) __z88dk_fastcall __naked {

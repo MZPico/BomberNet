@@ -36,6 +36,8 @@ uint8_t net_device;
 #endif
 /* frame in the window: not dealt yet, nor complete already (s_base >= s_next) */
 #define IN_WIN(frame) ((frame) >= s_base && (uint16_t)((frame) - s_next) < WIN)
+/* one past it (not one already complete): counted, up to 255 */
+#define WIN_OVER(frame) do { if ((frame) >= s_base && net_win_over != 0xff) net_win_over++; } while (0)
 #ifdef NET_BINARY_INPUT          /* plat_config.h: the input lines as binary messages (the relay's bin=1) */
 #define BIN_ARG "&bin=1"
 #else
@@ -66,7 +68,7 @@ uint8_t s_nbytes;              /* public for the assembly: bytes per slot, base 
 static uint16_t s_seed, s_start;
 uint16_t s_base;               /* the first frame not complete (every slot's input in) */
 uint16_t s_next;               /* the first frame not dealt yet (net_poll gave it out) */
-uint8_t net_win_over;          /* inputs refused past the window: never at a delay of 8 or less (a test reads it) */
+uint8_t net_win_over;          /* inputs refused past the window, up to 255: never at a delay of 8 or less (a test reads it) */
 static char s_code[8];
 static uint8_t s_settings[16], s_settings_len;
 uint8_t have[WIN];
@@ -153,7 +155,7 @@ static void frames_clear(void) {
 static void store_input(uint16_t frame, uint8_t slot, const char *hex) {
   uint8_t i;
   if (slot >= NET_SLOTS) return;
-  if (!IN_WIN(frame)) { if (frame >= s_base) net_win_over++; return; }
+  if (!IN_WIN(frame)) { WIN_OVER(frame); return; }
   i = (uint8_t)frame & (WIN - 1);
   hex_decode(hex, data[i][slot], NET_BYTES);
   have[i] |= (uint8_t)(1 << slot);
@@ -202,7 +204,7 @@ static uint8_t fast_input(const char *l) {
   slot = (uint8_t)fv;
   while (*fp && *fp != ':') fp++;           /* "data" */
   while (*fp == ':' || *fp == ' ' || *fp == '"') fp++;
-  if (!IN_WIN(frame)) { if (frame >= s_base) net_win_over++; return 1; }
+  if (!IN_WIN(frame)) { WIN_OVER(frame); return 1; }
   i = (uint8_t)frame & (WIN - 1);
   d = data[i][slot];
   for (hi = 0; hi < NET_BYTES && fp[0] && fp[1] && fp[0] != '"'; hi++, fp += 2)
@@ -296,7 +298,7 @@ static void bin_input(const uint8_t *b, uint8_t n) {
   uint8_t i;
   if (n < 3 || b[0] >= NET_SLOTS) return;
   frame = b[1] | (uint16_t)b[2] << 8;
-  if (!IN_WIN(frame)) { if (frame >= s_base) net_win_over++; return; }
+  if (!IN_WIN(frame)) { WIN_OVER(frame); return; }
   i = (uint8_t)frame & (WIN - 1);
   n -= 3;
   memcpy(data[i][b[0]], b + 3, n < NET_BYTES ? n : NET_BYTES);
@@ -445,7 +447,7 @@ uint8_t net_poll(uint16_t frame, uint16_t *avail, uint8_t keys[NET_SLOTS * NET_B
   if (s_state != NETST_RUNNING && s_state != NETST_SPECTATOR) return E_NOROOM;
   av = avail_frame();
   *avail = av;
-  if (av != 0xffff && frame <= av && (uint16_t)(frame + WIN) > s_base) {
+  if (av != 0xffff && frame <= av && frame >= s_next) {   /* (one already dealt: its slot may hold frame + WIN) */
     i = (uint8_t)frame & (WIN - 1);
     /* the frame's slots as they lie, NET_BYTES apart: the seat table
      * addresses the vector as slot * NET_BYTES + local index */
