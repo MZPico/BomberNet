@@ -18,9 +18,11 @@ keeps a snapshot of the state at A and shows frame D = A + L, L the lead:
 
 - its own keys for frames A+1 .. A+d are known, because the lockstep already
   sends them d frames ahead: a key read at step n is sent for frame n + d;
-- the others' keys for those frames are predicted: the same direction as
-  their last known frame, fire never (a bomb is never guessed; a real one
-  appears when its frame becomes known, with its fuse that much shorter).
+- the others' keys for those frames are predicted: no key at all, neither
+  a direction nor fire (a bomb is never guessed; a real one appears when
+  its frame becomes known, with its fuse that much shorter). Until 0.4.0
+  the guess was their last known direction; a player who had stopped was
+  then shown walking on and stepped back (below).
 
 Every step: read the local keys and send them for frame A + d, as now. Poll
 the device: for every authoritative frame that arrived, restore the
@@ -41,12 +43,16 @@ frame falls more than d behind waits, as the lockstep does.
 ## What the player sees
 
 - Their own character: as standalone.
-- The others: as late as today (their keys travel the same way), and a
-  guess corrected when wrong: a turn shows up to d frames late, at most one
-  cell of a jump (players step every second frame); a bomb pops in with up
-  to d x 60 ms of its fuse gone (fuses are seconds); nothing else is
-  guessed, enemies and explosions follow from known state. A remote player
-  who stops is predicted still walking for d frames and steps back.
+- The others: as late as today (their keys travel the same way). A remote
+  player is guessed standing, so it is shown where the agreed game last
+  had it: a walk shows as late as on a lockstep machine, and a start or a
+  turn catches up when its keys arrive (at most a cell of a jump, players
+  step every second frame). It never steps back: the old guess (the last
+  direction) walked a player on past a stop, or on before a turn, and the
+  correction took that cell back, a jerk the testers of 0.4.0-rc1 saw
+  against an MZ-800 at 3 to 8 frames of delay. A bomb pops in with up to
+  d x 60 ms of its fuse gone (fuses are seconds); nothing else is guessed,
+  enemies and explosions follow from known state.
 - Fairness: the run-ahead player reacts d frames sooner than a lockstep
   opponent, who sees the same game later. Both see the same game.
 
@@ -112,8 +118,8 @@ Spectrum.
   that arrived up to the one to show (quiet but the last, the delay's
   figures noted as the lockstep notes them), a wait as the lockstep's
   when the lead is used up, then the guessed frames from a fresh snapshot:
-  our own keys as sent (kept by frame in `own_keys`), the others' last
-  known direction, no fire. A guessed frame that ends the round is
+  our own keys as sent (kept by frame in `own_keys`), no key for the
+  others. A guessed frame that ends the round is
   dropped: the agreed state back, the previous picture kept. The lead:
   `plat_frame_idle` (the ms the last sync waited; 0 when late) raises it
   by one above `RUNAHEAD_IDLE_MIN` (12 ms) and lowers it after a late

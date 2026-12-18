@@ -57,6 +57,7 @@ static unsigned clear_at;
 static uint8_t mkeys_on, brk_idle;
 #ifdef PLAT_RUNAHEAD
 uint8_t plat_frame_idle = 20;
+static unsigned ra_shown, ra_wrong, ra_off;
 #endif
 
 uint8_t plat_keys_a(void) { return keys_a; }
@@ -149,6 +150,7 @@ static void report(void) {
            players[0].active, players[1].active, players[2].active, players[3].active, net_win_over);
 #ifdef PLAT_RUNAHEAD
   if (net_active && !title_mode) snprintf(s + strlen(s), sizeof(s) - strlen(s), " lead %u", net_runahead_lead());
+  snprintf(s + strlen(s), sizeof(s) - strlen(s), " ra_shown %u ra_wrong %u ra_off %u", ra_shown, ra_wrong, ra_off);
 #endif
   if (strcmp(s, last)) { strcpy(last, s); puts(s); }
   for (r = 0; r < 8; r++)
@@ -221,6 +223,43 @@ void flush_screen(void) {
 void host_agreed_frame(void) {
   if (clear_at && net_active && frame_no == clear_at) { stage_cleared = 1; clear_at = 0; }
 }
+
+#ifdef PLAT_RUNAHEAD
+/* The guesses' count (the S line's ra_*): the agreed frames that were shown
+ * as a guess before (ra_shown); those where another machine's player stood
+ * elsewhere in the guess than in the agreed frame (ra_wrong: a player shown
+ * late counts too, and catches up); and those where it stood where the
+ * agreed game did not have it in the 8 frames up to that one (ra_off: past
+ * a stop or round a turn, a cell the picture then takes back). Counted
+ * over the machine's whole run. */
+static struct { uint16_t frame; uint8_t x[MAX_PLAYERS], y[MAX_PLAYERS]; } ra_ring[16], ra_hist[16];
+void host_ra_frame(uint16_t frame, uint8_t guessed) {
+  uint8_t i, j, n = (uint8_t)(frame & 15), w = 0, o = 0, on;
+  if (!guessed && frame == 0)                     /* a match's first frame: no guess yet, no history */
+    for (i = 0; i < 16; i++) ra_ring[i].frame = ra_hist[i].frame = 0xffff;
+  if (guessed) {
+    ra_ring[n].frame = frame;
+    for (i = 0; i < MAX_PLAYERS; i++) { ra_ring[n].x[i] = players[i].x; ra_ring[n].y[i] = players[i].y; }
+    return;
+  }
+  ra_hist[n].frame = frame;
+  for (i = 0; i < MAX_PLAYERS; i++) { ra_hist[n].x[i] = players[i].x; ra_hist[n].y[i] = players[i].y; }
+  if (ra_ring[n].frame != frame) return;
+  ra_ring[n].frame = 0xffff;
+  ra_shown++;
+  for (i = 0; i < MAX_PLAYERS && i < net_total; i++) {
+    if (net_table[i] == 0xff || net_table[i] >> 2 == net_slot || players[i].state >= P_DYING) continue;
+    if (ra_ring[n].x[i] == players[i].x && ra_ring[n].y[i] == players[i].y) continue;
+    w = 1;
+    for (on = 0, j = 0; j < 9 && !on; j++) {
+      uint8_t h = (uint8_t)((frame - j) & 15);
+      on = ra_hist[h].frame == (uint16_t)(frame - j) && ra_hist[h].x[i] == ra_ring[n].x[i] && ra_hist[h].y[i] == ra_ring[n].y[i];
+    }
+    if (!on) o = 1;
+  }
+  ra_wrong += w; ra_off += o;
+}
+#endif
 
 /* the G line: after every agreed vector dealt (a game frame's, an idle frame's, a box's), the players
  * gone and the game frame then (frame_no stands still in a box: the same on every machine) */
