@@ -28,7 +28,7 @@ GAME, BUILD = 0x424E, 0x0101
 # the relay's settings for this test: short, but in the design's proportions
 # (the 2 s co-op skew stays under RELAY_GONE_S)
 SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
-            "RELAY_IDLE_S": "12", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
+            "RELAY_IDLE_S": "16", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
             "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1",
             "RELAY_PERMANENT_BUILD": str(BUILD), "RELAY_PERMANENT_HOST_S": "8", "RELAY_PERMANENT_REMOVE_PENALTY_S": "3",
             "RELAY_PERMANENT_HOLD_S": "3"}
@@ -1646,14 +1646,16 @@ async def t_silent_lobby():
           "the dead machine joined: 2 machines, row 2 drawn")
     listed = lambda n: any(r.startswith(a.code) and ("%dP" % n) in r.split() for r in v.rows)
     check(await v.wait(lambda: listed(2), 5), f"the list shows the room with 2 players ({v.rows})")
-    # from here on A sends only IDLE, which the production relay answers without waking. Its alarm (never
-    # moved back) is the idle check from the room's making, RELAY_IDLE_S / 2 later: about 2.5 s after the
-    # dead machine's deadline (RELAY_IDLE_S is 12 for this). A relay that waits for a wake removes it there
+    # from here on A sends only IDLE, which the production relay answers without waking. Its silence alarm
+    # finds the dead machine within 1.5 RELAY_SILENT_S (the alarm's spacing); its other alarm (never moved
+    # back) is the idle check from the room's making, RELAY_IDLE_S / 2 later: about 2 s after that bound
+    # (RELAY_IDLE_S is 16 for this). A relay that waits for a wake removes it there
+    bound = SILENT_S * 1.5 + 1
     gone = lambda: a.ops("members")[-1]["count"] == 1 and not a.rows[2].strip()
     warned = lambda: any("CLOSES" in x for x in a.rows)
-    r = await a.wait(lambda: gone() or warned(), t0 + SILENT_S + 1.5 - time.monotonic())   # (from t0)
+    r = await a.wait(lambda: gone() or warned(), t0 + bound - time.monotonic())   # (from t0)
     t = time.monotonic() - t0
-    check(r and gone() and not warned() and t <= SILENT_S + 1.5,
+    check(r and gone() and not warned() and t <= bound,
           f"the host's lines drop the dead machine after {t:.1f} s (RELAY_SILENT_S {SILENT_S:g}), with no other "
           f"wake: {a.rows}")
     check(await v.wait(lambda: listed(1), 5), f"and the list shows 1 player ({v.rows})")
