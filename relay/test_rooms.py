@@ -1651,9 +1651,9 @@ async def t_silent_lobby():
     # dead machine's deadline (RELAY_IDLE_S is 12 for this). A relay that waits for a wake removes it there
     gone = lambda: a.ops("members")[-1]["count"] == 1 and not a.rows[2].strip()
     warned = lambda: any("CLOSES" in x for x in a.rows)
-    r = await a.wait(lambda: gone() or warned(), SILENT_S + 1.5)
+    r = await a.wait(lambda: gone() or warned(), t0 + SILENT_S + 1.5 - time.monotonic())   # (from t0)
     t = time.monotonic() - t0
-    check(r and gone() and not warned(),
+    check(r and gone() and not warned() and t <= SILENT_S + 1.5,
           f"the host's lines drop the dead machine after {t:.1f} s (RELAY_SILENT_S {SILENT_S:g}), with no other "
           f"wake: {a.rows}")
     check(await v.wait(lambda: listed(1), 5), f"and the list shows 1 player ({v.rows})")

@@ -1033,9 +1033,10 @@ wait per member (both relays).
 - **Silence.** A member with no message and no IDLE for 30 s is removed.
   This is checked whenever the relay wakes (any event, the idle alarm, a
   start), and while 2 or more machines are in the lobby, by an alarm at
-  the earliest time a member can have been silent for 30 s. A member back from a match (its `room`, or a forfeit) counts
-  from that moment: its last message may be a match input from long
-  before, and its answer to the `room` takes a round trip.
+  the earliest time a member can have been silent for 30 s. A member back
+  from a match (its `room`, or a forfeit) counts from that moment: its
+  last message may be a match input from long before, and its answer to
+  the `room` takes a round trip.
 - **The host's UP or DOWN** switches LISTED. The registry is told.
 - **The host's SPACE** with 2 or more players (AWAY members' players not
   counted) goes to COUNTDOWN.
@@ -1202,11 +1203,13 @@ and its IDLE was answered without waking the object, so without that alarm
 its row stayed in the others' lobby until somebody pressed a key (seen on
 staging with 0.4.0-rc1). The machines that are alive send IDLE every 4 s,
 so the alarm comes about every 26 to 30 s: about 130 alarms per lobby-hour
-with 2 or more machines, each a request and a row written (`setAlarm`). A
-lobby nobody touches closes after 10 minutes, so that is at most about 22
-before its close. A machine alone has no such alarm (nobody sees its row;
-a join, or the idle close, finds it), and a match has its own silence
-check.
+with 2 or more machines, each a request and a row written (`setAlarm`). It
+never comes sooner than `RELAY_SILENT_S` / 2 after the last alarm, so
+machines that stagger their IDLEs on purpose can raise that to about 240
+at most, and a dead machine is still found within 45 s. A lobby nobody
+touches closes after 10 minutes, so that is at most about 22 before its
+close. A machine alone has no such alarm (nobody sees its row; a join, or
+the idle close, finds it), and a match has its own silence check.
 
 **Requests and duration in a match** are as in classic rooms, and requests
 are the binding limit. Incoming WebSocket messages count 20:1 against
