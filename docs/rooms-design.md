@@ -558,9 +558,9 @@ agreed frames only:
 - in `net_lockstep_poll`'s deal;
 - in the agreed branch of `net_runahead_step`, before `ra_deal`.
 
-It must not test in the guessed frames. There a gone slot's byte 3 reads
-0xEF (`last_vec & ~KEY_SPACE`), and the flag set in an agreed frame already
-covers those frames.
+It must not test in the guessed frames. There every other slot's bytes
+are 0 (the guess presses no key for them), and the flag set in an agreed
+frame already covers those frames.
 
 The first time the game sees the marker for a slot, it does this for each
 player seated on that slot:

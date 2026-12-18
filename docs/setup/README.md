@@ -129,8 +129,10 @@ through the internet usually two or three.
 
 The browser, the PC (from a 286 up), the Amiga and the Atari ST show your own
 player without that delay: they run a few frames ahead with your keys, which
-are already known, and guess the others' moves, correcting a wrong guess when
-the real keys arrive (a cell of a jump at most; a bomb is never guessed). So
+are already known. The other players are shown where their keys last put
+them, as late as without it: a player who starts moving or turns catches up
+when the real keys arrive (a cell of a jump at most), and nobody is ever
+shown walking past where they stopped. So
 do the ZX Spectrum Next and the eLeMeNt ZX, which the game switches to their
 turbo speeds (28 and 20 MHz; not yet tried on real ones). The
 other platforms have no time for that and show everything after the delay.

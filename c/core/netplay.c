@@ -60,6 +60,7 @@ uint8_t net_total = 2;
 #define ADAPT_HOLD   4
 #ifdef HOST
 void host_dealt(void) __attribute__((weak));   /* an agreed vector dealt (the tests) */
+void host_ra_frame(uint16_t frame, uint8_t guessed) __attribute__((weak));   /* a run-ahead frame simulated (netsim.c's guess count) */
 #endif
 #ifdef PLAT_RUNAHEAD
 static void ra_start(void);
@@ -185,9 +186,9 @@ void net_match_start(void) {
  * kill credit, with no lives left (players_stage_reset then removes it,
  * also from a deathmatch), and gets no keys from then on. input =
  * INPUT_NONE marks it: in the record, so hashed and in the run-ahead
- * snapshot. Never from a guessed frame: there a gone slot's last byte reads
- * 0xEF (the guess drops fire), and the mark set in an agreed frame before
- * covers the guesses after it. */
+ * snapshot. Never from a guessed frame: there the other slots' bytes are
+ * all 0 (the guess presses nothing), and the mark set in an agreed frame
+ * before covers the guesses after it. */
 static void deal(const uint8_t *keys, uint8_t agreed) {
   static player_t *p;                             /* statics: smaller code on the Z80 */
   static uint8_t i, t;
@@ -268,7 +269,9 @@ void net_lockstep_poll(void) {
  * as the lockstep sends them; back to the snapshot of the agreed state
  * when the live one is a guess; the agreed frames that have arrived, up
  * to the one to show (quiet but the last); then the rest guessed: our own
- * keys as sent, the others' last known direction, no fire. A guess is
+ * keys as sent, no key at all for the others (their players stand until
+ * their keys arrive and then catch up: never shown past a stop or before
+ * a turn and stepped back, as the last direction guessed did). A guess is
  * never acted on: a guessed frame that ends the round is dropped and the
  * agreed state kept. The lead is allowed by the frame's measured idle
  * (plat_frame_idle): one more guessed frame when RUNAHEAD_IDLE_MIN ms were
@@ -280,7 +283,7 @@ uint8_t net_runahead_cap = NET_DELAY_MAX;
 #define RUNAHEAD_HOLD 32
 #define OWN_WIN 16                            /* our input lines kept by frame & 15 (the device gives a frame back only complete) */
 static uint16_t sent_to;
-static uint8_t own_keys[OWN_WIN][NET_BYTES], last_vec[NET_SLOTS * NET_BYTES];
+static uint8_t own_keys[OWN_WIN][NET_BYTES];
 static uint8_t lead_max, ra_hold;
 static uint8_t draw_keep[SCREEN_CELLS];       /* the picture before a guessed frame, kept when that frame is dropped */
 
@@ -289,7 +292,6 @@ static void ra_start(void) {
   shown = 0xffff;
   lead_max = ra_hold = 0;
   memset(own_keys, 0, sizeof(own_keys));
-  memset(last_vec, 0, sizeof(last_vec));
   sim_quiet = sim_guessed = 0;
 }
 
@@ -313,7 +315,7 @@ uint8_t net_runahead_lead(void) { return (uint8_t)(shown + 1 - net_frame); }
 uint8_t net_runahead_step(void) {
   static uint8_t keys[NET_SLOTS * NET_BYTES], local[NET_BYTES];
   uint16_t avail, target, f;
-  uint8_t i, s, tries, noted, cap;
+  uint8_t i, tries, noted, cap;
   if (net_abort) {                                /* the match is over: the agreed state on the screen */
     if (sim_guessed) { snap_restore(); sim_guessed = 0; }
     for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0;
@@ -344,7 +346,9 @@ uint8_t net_runahead_step(void) {
       sim_quiet = (net_frame != target);
       sim_frame_begin();
       frame_logic(0);
-      memcpy(last_vec, keys, sizeof(last_vec));
+#ifdef HOST
+      if (host_ra_frame) host_ra_frame(net_frame, 0);
+#endif
       i = keys[ADAPT_BYTE];                       /* the host's delay */
       if (net_slot && i && i <= NET_DELAY_MAX) net_delay = i;
       if (((uint8_t)net_frame & (ADAPT_WINDOW - 1)) == ADAPT_WINDOW - 1) adapt_window(keys);
@@ -366,11 +370,9 @@ uint8_t net_runahead_step(void) {
   net_waiting = 0;
   if (net_frame <= target) {                      /* the guessed frames */
     snap_save(); sim_guessed = 1;
+    memset(keys, 0, sizeof(keys));                /* the others: no key */
     for (f = net_frame; f <= target; f++) {
-      for (s = 0; s < NET_SLOTS; s++)
-        for (i = 0; i < NET_BYTES; i++)
-          keys[s * NET_BYTES + i] = s == net_slot ? own_keys[f & (OWN_WIN - 1)][i]
-                                                  : (uint8_t)(last_vec[s * NET_BYTES + i] & (uint8_t)~KEY_SPACE);
+      memcpy(keys + net_slot * NET_BYTES, own_keys[f & (OWN_WIN - 1)], NET_BYTES);
       memcpy(draw_keep, draw_buf, SCREEN_CELLS);
       deal(keys, 0);                              /* (a guess: no gone marker from it) */
       sim_quiet = (f != target);
@@ -382,6 +384,9 @@ uint8_t net_runahead_step(void) {
         target = (uint16_t)(net_frame - 1);
         break;
       }
+#ifdef HOST
+      if (f == target && host_ra_frame) host_ra_frame(f, 1);
+#endif
     }
     sim_quiet = 0;
   }

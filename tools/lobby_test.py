@@ -10,7 +10,8 @@ Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, awa
 forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8
-(a match at the delay's most, one machine stopped a moment: the input window). Every match's
+(a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
+guess of a late machine's player). Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
@@ -916,6 +917,69 @@ def gone_ra(port):
     compare((a, b), 'A and B')
 
 
+class Lag:
+    """a TCP proxy to the relay adding ms each way: a machine behind it is late on the others"""
+    def __init__(self, port, target, ms):
+        self.srv = socket.create_server(('127.0.0.1', port))
+        threading.Thread(target=self._accept, args=(target, ms / 1000), daemon=True).start()
+
+    def _accept(self, target, lag):
+        while True:
+            try: c, _ = self.srv.accept()
+            except OSError: return
+            r = socket.create_connection(('127.0.0.1', target))
+            for a, b in ((c, r), (r, c)):
+                q = []
+                cv = threading.Condition()
+                def rd(a=a, q=q, cv=cv):
+                    while True:
+                        try: d = a.recv(65536)
+                        except OSError: d = b''
+                        with cv: q.append((time.monotonic() + lag, d)); cv.notify()
+                        if not d: return
+                def wr(b=b, q=q, cv=cv):
+                    while True:
+                        with cv:
+                            while not q: cv.wait()
+                            t, d = q.pop(0)
+                        time.sleep(max(0, t - time.monotonic()))
+                        try:
+                            if not d: b.shutdown(socket.SHUT_WR); return
+                            b.sendall(d)
+                        except OSError: return
+                threading.Thread(target=rd, daemon=True).start(); threading.Thread(target=wr, daemon=True).start()
+
+    def close(self): self.srv.close()
+
+
+def guess_ra(port):
+    """a run-ahead machine (A) against a lockstep one (B) 90 ms further from the relay, whose player walks, turns
+    and stops at random: A guesses B's player standing, so the picture never shows it in a cell the agreed game
+    did not have it in (past a stop, round a turn: the cell taken back when the keys arrive); a player shown late
+    catches up instead. The counts are netsim's ra_* (shown as a guess, wrong, off the agreed path)"""
+    import random
+    build_ra()
+    lag = Lag(port + 10, port, 90)
+    try:
+        a, b = Machine('A', port, binary=NETSIM_RA, ms=60), Machine('B', port + 10, ms=60)
+        code = host(a); join(b, code)
+        start(a, (a, b))
+        rnd = random.Random(1)
+        t = time.monotonic()
+        while time.monotonic() - t < 30:
+            b.cmd(f'mkeys {rnd.choice([0, 0, UP, DOWN, LEFT, RIGHT]):x}')
+            a.cmd(f'mkeys {rnd.choice([0, UP, DOWN, LEFT, RIGHT]):x}')
+            time.sleep(rnd.uniform(0.06, 0.5))
+        st = a.st
+        print(f'  A: delay {st.get("delay")}, lead up to {a.lead}; frames shown as a guess {st.get("ra_shown")}, '
+              f'B\'s player wrong in {st.get("ra_wrong")}, off the agreed path in {st.get("ra_off")}', flush=True)
+        assert a.lead > 0 and int(st.get('ra_shown', 0)) > 100, 'A did not run ahead'
+        assert st.get('ra_off') == '0', "B's player guessed off the agreed path"
+        compare((a, b), 'A and B')
+    finally:
+        lag.close()
+
+
 def coop_switch(port, ra=False):
     """co-op at the real 60 ms frame, the stage cleared in frame 97, while the delay's switch from the lobby's
     2 to 1 at the window ending in frame 95 is in flight (the host switches first, the joiner D frames later:
@@ -1029,6 +1093,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
+             'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
              'aftermatch': aftermatch, 'delay8': delay8}
 
