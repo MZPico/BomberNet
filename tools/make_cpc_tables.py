@@ -114,11 +114,14 @@ player_schemes = bytes(PLAYER)
 # bytes each (line 0 bytes 0 and 1, line 1 ...); a logical code is then an
 # index, and drawing a cell is a copy. The live renderer (glyph + lookup)
 # remains for the players' death frames, recoloured per player.
-def render(g, s):
+def render(g, s): return render_glyph(glyphs[g], s)
+
+
+def render_glyph(gl, s):
     out = bytearray()
     for y in range(8):
         row = lut[s * 32 + (y & 1) * 16:s * 32 + (y & 1) * 16 + 16]
-        out += bytes([row[glyphs[g][y] >> 4], row[glyphs[g][y] & 15]])
+        out += bytes([row[gl[y] >> 4], row[gl[y] & 15]])
     return bytes(out)
 
 cells, cell_index = [], {}
@@ -129,7 +132,16 @@ def ci(g, s):
     return cell_index[key]
 
 game_idx = bytes(ci(game[2 * c], game[2 * c + 1]) for c in range(256))
-title_idx = bytes(ci(title[2 * c], title[2 * c + 1]) for c in range(256))
+def inverse_cell(display, paper):
+    """a paper colour (the title's inverse text: black on it): the glyph inverted in the paper's scheme"""
+    key = render_glyph(bytes(b ^ 0xff for b in glyph(display)), MZ_INK[paper])
+    if key not in cell_index:
+        cell_index[key] = len(cells); cells.append(key)
+    return cell_index[key]
+
+tt = table('title_table')
+title_idx = bytes(inverse_cell(tt[2 * c], tt[2 * c + 1] & 7) if tt[2 * c + 1] & 7 else ci(title[2 * c], title[2 * c + 1])
+                  for c in range(256))
 assert len(cells) <= 256, len(cells)
 
 

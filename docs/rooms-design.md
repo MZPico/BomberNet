@@ -212,9 +212,11 @@ then, and lines left in the queue would be drawn late.
 
 **Lines.** The lobby box holds 8 rows of 30 columns (today's title box,
 `MENU_W` 34, minus the frame and a margin). The characters are those that
-`title_text` and `title_text_hl` draw on every port: `A`-`Z`, `0`-`9`,
+`title_text` and `title_text_inv` draw on every port: `A`-`Z`, `0`-`9`,
 space and `-`. Anything else becomes a space. Lowercase, `.`, `/`, `:` and
-the arrows are not available. Highlighted rows use the yellow title glyphs.
+the arrows are not available. A highlighted row is a bar in inverse video
+(dark text on a light bar, the box's full width; the title's inverse codes,
+core/video.c). The yellow of the menu's values was too weak a mark for it.
 The relay pads and centres, and each member gets its own text: only the
 host sees `SPACE START` and the LISTED row.
 

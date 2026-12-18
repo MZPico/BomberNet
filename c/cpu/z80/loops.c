@@ -614,6 +614,50 @@ th_put:
   __endasm;
 }
 
+/* inverse video: A-L -> 80h.., M-Z -> 8Eh.., 0-9 -> 9Eh.., '-' -> A8h, else A9h */
+void title_text_inv(uint8_t *p, const char *s) ASM_ARGS __naked {
+  __asm
+    pop  bc
+    pop  hl
+    pop  de
+    push de
+    push hl
+    push bc
+ti_l:
+    ld   a,(hl)
+    or   a
+    ret  z
+    inc  hl
+    ld   c,0xa8
+    cp   '-'
+    jr   z,ti_c
+    ld   c,0xa9
+    cp   '0'
+    jr   c,ti_c
+    cp   '9' + 1
+    jr   c,ti_d
+    cp   'A'
+    jr   c,ti_c
+    cp   'Z' + 1
+    jr   nc,ti_c
+    cp   'M'
+    jr   c,ti_a
+    add  a,2
+ti_a:
+    add  a,0x80 - 'A'
+    jr   ti_put
+ti_d:
+    add  a,0x9e - '0'
+    jr   ti_put
+ti_c:
+    ld   a,c
+ti_put:
+    ld   (de),a
+    inc  de
+    jr   ti_l
+  __endasm;
+}
+
 /* greyed out: A-Z -> E0h.., else space */
 void title_text_dim(uint8_t *p, const char *s) ASM_ARGS __naked {
   __asm
