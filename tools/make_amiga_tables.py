@@ -44,8 +44,8 @@ def table(name):
 glyphs, index = [bytes(8)], {bytes(8): 0}
 
 
-def glyph_number(display):
-    g = bytes(int(f'{b:08b}'[::-1], 2) for b in cg[display * 8: display * 8 + 8])   # MZ: bit 0 leftmost
+def glyph_number(display, inverse=False):
+    g = bytes(int(f'{b:08b}'[::-1], 2) ^ (0xff if inverse else 0) for b in cg[display * 8: display * 8 + 8])   # MZ: bit 0 leftmost
     if g not in index:
         index[g] = len(glyphs); glyphs.append(g)
     return index[g]
@@ -54,8 +54,9 @@ def glyph_number(display):
 numbers, colours = {}, {}
 for name in ('game', 'title'):
     t = table(name + '_table')
-    numbers[name] = [glyph_number(t[2 * c]) for c in range(256)]
-    colours[name] = [(t[2 * c + 1] >> 4) & 7 for c in range(256)]
+    # a paper colour (the title's inverse text: black on it) is the glyph inverted in that colour
+    numbers[name] = [glyph_number(t[2 * c], t[2 * c + 1] & 7 != 0) for c in range(256)]
+    colours[name] = [t[2 * c + 1] & 7 or (t[2 * c + 1] >> 4) & 7 for c in range(256)]
     if name == 'game':
         for c in range(256):
             if player_of(c) is not None: colours[name][c] = PLAYER_COLOURS[player_of(c)]

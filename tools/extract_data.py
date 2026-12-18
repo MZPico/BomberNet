@@ -105,8 +105,20 @@ tt[2 * 0x29 + 1] = 0x60
 for i in range(26):
     tt[2 * (0xE0 + i)] = i + 1
     tt[2 * (0xE0 + i) + 1] = 0x10
+# inverse video (black on white: the lobby's highlighted rows, core/video.c title_text_inv) on
+# game codes the title never draws (it draws the player 8C/8D/9C/9D, the enemies C0-DF and the
+# player digits AE/AF/BC/BD): A-L 80-8B, M-Z 8E-9B, digits 9E-A7, dash A8, space A9
+INV = 0x07
+for i in range(26):
+    code = 0x80 + i if i < 12 else 0x8E + i - 12
+    tt[2 * code:2 * code + 2] = bytes([i + 1, INV])
+for d in range(10):
+    tt[2 * (0x9E + d):2 * (0x9E + d) + 2] = bytes([0x20 + d, INV])
+tt[2 * 0xA8:2 * 0xA8 + 2] = bytes([0x2A, INV])
+tt[2 * 0xA9:2 * 0xA9 + 2] = bytes([0x00, INV])
 tparts.append(carray('title_table', bytes(tt), 16,
-                    'title mode, all 256 codes: original 314Fh for 00h-59h, Z, game table above, yellow text at 60h-7Fh/25h-29h, dim text at E0h-F9h'))
+                    'title mode, all 256 codes: original 314Fh for 00h-59h, Z, game table above, yellow text at 60h-7Fh/25h-29h, '
+                    'dim text at E0h-F9h, inverse text at 80h-A9h'))
 
 sys.path.insert(0, here)
 from make_logo import compose

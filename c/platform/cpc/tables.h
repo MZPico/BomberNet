@@ -4,7 +4,7 @@
 #include <stdint.h>
 extern const uint8_t cpc_glyphs[632];
 extern const uint8_t cpc_game_tab[512];
-extern const uint8_t cpc_cells[2864];
+extern const uint8_t cpc_cells[3472];
 extern const uint8_t cpc_game_idx[256];
 extern const uint8_t cpc_title_idx[256];
 extern const uint8_t cpc_lut[288];

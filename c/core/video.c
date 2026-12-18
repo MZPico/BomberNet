@@ -198,6 +198,21 @@ void title_text_hl(uint8_t *p, const char *s) ASM_ARGS {
 }
 #endif
 
+/* inverse video in title mode (a light bar, dark text: the lobby's highlighted
+ * rows), on codes the title never draws: A-L 80h-8Bh, M-Z 8Eh-9Bh, digits
+ * 9Eh-A7h, dash A8h, anything else the space A9h (T_INV_SPACE) */
+#ifndef PLAT_ASM_TEXT
+void title_text_inv(uint8_t *p, const char *s) ASM_ARGS {
+  while (*s) {
+    uint8_t c = (uint8_t)*s++;
+    if (c >= 'A' && c <= 'Z') c = (uint8_t)(c + (c < 'M' ? 0x80 - 'A' : 0x82 - 'A'));
+    else if (c >= '0' && c <= '9') c = (uint8_t)(c + 0x9e - '0');
+    else c = c == '-' ? 0xa8 : T_INV_SPACE;
+    *p++ = c;
+  }
+}
+#endif
+
 void clear_map(void) {
   memset(map_layer, C_SPACE, SCREEN_CELLS);
   dirty_all();

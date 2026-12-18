@@ -147,7 +147,7 @@ the CPC firmware (the game does not use it).
 | Item | Result |
 |---|---|
 | Program (`build/cpc/bomber.cpc`, no network yet) | 34.6 KB from 1200h; also `bomber.dsk` |
-| Tables (`tools/make_cpc_tables.py`) | 79 MZ glyphs, 9 colour schemes, 179 cells rendered in advance: 4.8 KB |
+| Tables (`tools/make_cpc_tables.py`) | 79 MZ glyphs, 9 colour schemes, 217 cells rendered in advance (38 of them the lobby's inverse text): 5.4 KB |
 | Frame work, 4 players (plain Z80 at 4 MHz) | median 38.9 ms, 90th percentile 53.9 ms; a real CPC about 20 % more: 47 and 65 ms |
 | Frame work, 1 player | median 35.3 ms |
 | Sound | each MZ tone becomes an AY channel A tone of the same pitch and length |

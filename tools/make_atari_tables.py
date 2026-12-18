@@ -130,7 +130,7 @@ for code in range(256):
     g = bytes(int(f'{b:08b}'[::-1], 2) for b in cg[tt[2 * code] * 8: tt[2 * code] * 8 + 8])
     if g not in title_index:
         title_index[g] = len(title_font); title_font.append(g)
-    title_code[code] = title_index[g]
+    title_code[code] = title_index[g] | (0x80 if tt[2 * code + 1] & 7 else 0)   # a paper colour: mode 2's inverse video
 assert len(title_font) <= 128, len(title_font)
 
 # ---- the logo font (mode 4): the logo's cells in their colours, anything else halved in PF2 (white)

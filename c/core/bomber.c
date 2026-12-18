@@ -512,7 +512,7 @@ static void title_frame(void) {
                                          countdown, a link gone silent (10 s: above the countdown's quiet,
                                          FLAGS' wait and the count, for a member sitting out) */
 char lobby_lines[LB_ROWS][LB_COLS + 1];   /* the box's rows (public: the tests read them) */
-uint8_t lobby_hl;                         /* the highlighted rows, a bit each */
+uint8_t lobby_hl;                         /* the highlighted rows (inverse bars), a bit each */
 static uint8_t lb_count;              /* relay messages received since the join (mod 256) */
 static uint8_t lb_acked, lb_keys;     /* what the last KEYS said */
 static uint8_t lb_quiet, lb_wait;     /* lobby frames since a message went up; since HELLO without a word */
@@ -568,7 +568,8 @@ static uint8_t lobby_frame(void) {
   menu_locked = 0;
   for (r = 0; r < LB_ROWS; r++) {
     uint8_t *p = draw_at(MENU_X + 2, MENU_Y + 1 + r);
-    if (lobby_hl & (1 << r)) title_text_hl(p, lobby_lines[r]); else title_text(p, lobby_lines[r]);
+    if (lobby_hl & (1 << r)) { memset(p - 1, T_INV_SPACE, LB_COLS + 2); title_text_inv(p, lobby_lines[r]); }   /* a bar */
+    else title_text(p, lobby_lines[r]);
   }
   return edge;
 }
@@ -612,11 +613,12 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
     line[len * 2 - 1] = 0;
     lb_clear();
     lb_line(1, len != 4 ? "TYPE YOUR NAME" : host ? "CHOOSE A ROOM CODE" : "TYPE THE ROOM CODE");
-    lb_line(3, line); lobby_hl = 1 << 3;
+    lb_line(3, line);
     lb_line(6, len != 4 ? "SPACE OK" : n == 0 ? (host ? "SPACE RANDOM CODE" : "SPACE LIST OF ROOMS")
                : n == 4 ? (host ? "SPACE HOST" : "SPACE JOIN") : "");
     if (len == 4) lb_line(7, "BREAK CANCEL");
     edge = lobby_frame();
+    title_text_hl(draw_at(MENU_X + 2, MENU_Y + 4), lobby_lines[3]);   /* the typed line in yellow, as the menu's values */
     *draw_at(MENU_X + 17 - len + pos * 2, MENU_Y + 5) = T_ARR_UP;      /* under the line, centred */
     key = ((lobby_keys & KEY_SPACE) && lobby_chr != 0x1b) ? 0 : lobby_chr;   /* fire: not a typed key (a Sinclair
                                                                             stick's fire is 0, DEL); BREAK stays BREAK */

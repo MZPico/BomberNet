@@ -590,7 +590,7 @@ static void cell(uint8_t x, uint8_t y, uint8_t g, uint8_t col) {
  * recolouring keep cga_cell. */
 static uint16_t cga_words[256][8];        /* by code: the cell's 8 rows as they go to the screen (4 KB) */
 static uint16_t cga_off[SCREEN_CELLS];    /* by cell: its offset on the screen (a CGA: its even line's in B800; an EGA: in A000) */
-static uint8_t hollow_glyphs[632];        /* the glyphs with their blocks' centres cut out (players 3 and 4) */
+static uint8_t hollow_glyphs[632];        /* the game's glyphs (the first 79) with their blocks' centres cut out (players 3 and 4) */
 
 static void cga_tables(uint8_t title) {
   uint16_t c, m0, m1;
@@ -959,7 +959,7 @@ void plat_init(void) {
             cga_pair[a][c][par] = w;
           }
     }
-    for (b = 0; b < 79 && b < 256; b++) {         /* the mosaic glyphs: every pixel in the four blocks, each full or empty */
+    for (b = 0; b < sizeof(amiga_glyphs) / 8 && b < 256; b++) {         /* the mosaic glyphs: every pixel in the four blocks, each full or empty */
       const uint8_t *gl = amiga_glyphs + (b << 3);
       uint8_t y, ok = 1, any = 0, qy, qx;
       for (y = 0; y < 8; y++) if (gl[y] & (uint8_t)~((y & 3) ? 0x77 : 0x00)) ok = 0;
