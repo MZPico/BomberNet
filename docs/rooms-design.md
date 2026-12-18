@@ -1032,7 +1032,8 @@ wait per member (both relays).
   next member in join order becomes host. The lines are updated.
 - **Silence.** A member with no message and no IDLE for 30 s is removed.
   This is checked whenever the relay wakes (any event, the idle alarm, a
-  start). A member back from a match (its `room`, or a forfeit) counts
+  start), and while 2 or more machines are in the lobby, by an alarm at
+  the earliest time a member can have been silent for 30 s. A member back from a match (its `room`, or a forfeit) counts
   from that moment: its last message may be a match input from long
   before, and its answer to the `room` takes a round trip.
 - **The host's UP or DOWN** switches LISTED. The registry is told.
@@ -1137,7 +1138,8 @@ the free plan:
 waking the object. When the object wakes for something else,
 `getWebSocketAutoResponseTimestamp` gives each member's last-seen time.
 
-- **Duration:** a quiet lobby costs none.
+- **Duration:** a quiet lobby costs almost none: with 2 or more machines
+  in, one short wake per `RELAY_SILENT_S` (the silence alarm, below).
 - **Requests:** the pricing does not say whether an auto-answered message
   counts as a request (checked at step 3: the pricing page says only that
   auto-responses incur no duration, and counts "WebSocket messages" as
@@ -1150,7 +1152,8 @@ waking the object. When the object wakes for something else,
 **One alarm.** The object's single alarm is always set to the earliest of
 its deadlines:
 
-- the silence check;
+- the silence check, in a match;
+- a lobby member's silence, while 2 or more machines are in the lobby;
 - the countdown's seconds;
 - ENDING's 10 s;
 - the 60 s without input;
@@ -1191,8 +1194,19 @@ attachment on every change (in a match, once per input of that member)
 and storage only at decisions. Not measured on the account's analytics.
 
 A silent lobby member is checked whenever the object wakes (any event,
-the idle warning, a start), not with an alarm of its own: that would wake
-every quiet lobby every 30 s.
+the idle warning, a start), and while 2 or more machines are in the lobby
+also by the alarm, at the oldest member's last sign of life (a message, or
+the IDLE the runtime answered, `getWebSocketAutoResponseTimestamp`) plus
+`RELAY_SILENT_S`. A machine switched off or a lost Wi-Fi sends no Close,
+and its IDLE was answered without waking the object, so without that alarm
+its row stayed in the others' lobby until somebody pressed a key (seen on
+staging with 0.4.0-rc1). The machines that are alive send IDLE every 4 s,
+so the alarm comes about every 26 to 30 s: about 130 alarms per lobby-hour
+with 2 or more machines, each a request and a row written (`setAlarm`). A
+lobby nobody touches closes after 10 minutes, so that is at most about 22
+before its close. A machine alone has no such alarm (nobody sees its row;
+a join, or the idle close, finds it), and a match has its own silence
+check.
 
 **Requests and duration in a match** are as in classic rooms, and requests
 are the binding limit. Incoming WebSocket messages count 20:1 against

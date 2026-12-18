@@ -28,7 +28,7 @@ GAME, BUILD = 0x424E, 0x0101
 # the relay's settings for this test: short, but in the design's proportions
 # (the 2 s co-op skew stays under RELAY_GONE_S)
 SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELAY_SILENT_S": "3",
-            "RELAY_IDLE_S": "8", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
+            "RELAY_IDLE_S": "12", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
             "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1",
             "RELAY_PERMANENT_BUILD": str(BUILD), "RELAY_PERMANENT_HOST_S": "8", "RELAY_PERMANENT_REMOVE_PENALTY_S": "3",
             "RELAY_PERMANENT_HOLD_S": "3"}
@@ -1569,7 +1569,7 @@ async def t_unit2():
 class DeadPeer:
     """A machine whose link died: it joins, says HELLO, and from then on reads nothing and answers
     nothing, not even the relay's Close (a raw socket, so no library answers for it)."""
-    async def join(self, code):
+    async def join(self, code, build=BUILD):
         import ssl, base64, urllib.parse
         u = urllib.parse.urlparse(URL + "?game=%d&code=%s" % (GAME, code))
         tls = u.scheme == "wss"
@@ -1580,7 +1580,7 @@ class DeadPeer:
         self.w.write((f"GET {u.path}?{u.query} HTTP/1.1\r\nHost: {u.netloc}\r\nUpgrade: websocket\r\n"
                       f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         await self.r.readuntil(b"\r\n\r\n")
-        for obj in ({"op": "join", "game": GAME, "build": BUILD, "code": code},
+        for obj in ({"op": "join", "game": GAME, "build": build, "code": code},
                     {"op": "msg", "to": 127, "data": hello().hex()}):
             data, mask = json.dumps(obj, separators=(",", ":")).encode(), os.urandom(4)
             self.w.write(bytes([0x81, 0x80 | len(data)]) + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(data)))
@@ -1629,6 +1629,36 @@ async def t_dead_member():
         await e.close()
     d.close()
     await close_all([a, b, c])
+
+
+async def t_silent_lobby():
+    print("-- a silent lobby member leaves the others' lines on its own, with no event to wake the relay")
+    build = random.randint(0x2000, 0x7000)       # a build of its own: the list shows this room only
+    a, v = await Client("A").open(), await Client("V").open()
+    await a.create(build=build)
+    await v.join("LIST", build=build)
+    # a machine switched off: no Close, no IDLE, no KEYS. Two machines only: few registry writes, so none
+    # waits for its turn (that would be an alarm of the production relay's, a wake)
+    d = DeadPeer()
+    await d.join(a.code, build=build)
+    t0 = time.monotonic()                        # its HELLO: its silence counts from here
+    check(await a.wait(lambda: a.ops("members") and a.ops("members")[-1]["count"] == 2 and a.rows[2].strip()),
+          "the dead machine joined: 2 machines, row 2 drawn")
+    listed = lambda n: any(r.startswith(a.code) and ("%dP" % n) in r.split() for r in v.rows)
+    check(await v.wait(lambda: listed(2), 5), f"the list shows the room with 2 players ({v.rows})")
+    # from here on A sends only IDLE, which the production relay answers without waking. Its alarm (never
+    # moved back) is the idle check from the room's making, RELAY_IDLE_S / 2 later: about 2.5 s after the
+    # dead machine's deadline (RELAY_IDLE_S is 12 for this). A relay that waits for a wake removes it there
+    gone = lambda: a.ops("members")[-1]["count"] == 1 and not a.rows[2].strip()
+    warned = lambda: any("CLOSES" in x for x in a.rows)
+    r = await a.wait(lambda: gone() or warned(), SILENT_S + 1.5)
+    t = time.monotonic() - t0
+    check(r and gone() and not warned(),
+          f"the host's lines drop the dead machine after {t:.1f} s (RELAY_SILENT_S {SILENT_S:g}), with no other "
+          f"wake: {a.rows}")
+    check(await v.wait(lambda: listed(1), 5), f"and the list shows 1 player ({v.rows})")
+    d.close()
+    await close_all([a, v])
 
 
 async def t_reload():
@@ -1905,7 +1935,7 @@ async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
-             t_review2, t_unit2, t_dead_member, t_reload, t_outbox, t_delay, t_names, t_names_file]
+             t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
     if unknown:
