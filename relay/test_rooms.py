@@ -1056,6 +1056,42 @@ async def t_frame_limits():
     await close_all([a, b, p])
 
 
+async def t_paced():
+    print("-- an MZPico's input lines paced (its card keeps 10 lines and drops more)")
+    a, b = await Client("A").open(), await Client("B").open()
+    c = await Client("C").open(query="&pf=mz-800")          # (a JSON-lines connection, as the card's)
+    await a.create()
+    for x in (b, c):
+        await x.join(a.code)
+    for x in (a, b, c):
+        await x.wait(lambda x=x: x.rows[0].startswith("ROOM") and x.rows[3].strip())
+    await start_match([a, b, c])
+    d = c.kinds(2)[-1][7]                        # SETUP's delay: C deals frame N once its highest is N + d
+    k = 9 // 2 - 1                               # the relay's PACE_AHEAD for 3 machines: 2 x (k + 1) lines under 10
+    for f in range(20):                          # A and B far ahead (the host's last byte: the delay)
+        await a.input(f, "000000%02x" % d)
+        await b.input(f, "00000000")
+    await a.wait(lambda: (1, 19, "00000000") in a.inputs)
+    await asyncio.sleep(0.3)
+    got = lambda: sorted(x[1] for x in c.inputs)
+    check(got() == sorted(list(range(k)) * 2),
+          f"before it sends: the others' frames 0..{k - 1} only ({got()})")
+    check(len([x for x in a.inputs if x[0] == 1]) == 20, "the others get every line at once")
+    for f in range(d + 1):                       # its start's frames and frame 0's send: it deals frame 0
+        await c.input(f, "00000000")
+    await c.wait(lambda: max(got()) >= k)
+    await asyncio.sleep(0.3)
+    check(max(got()) == k and len(got()) == 2 * (k + 1), f"dealing frame 0: up to frame {k} ({max(got())})")
+    for f in range(d + 1, d + 11):
+        await c.input(f, "00000000")
+    await c.wait(lambda: max(got()) >= 10 + k)
+    await asyncio.sleep(0.3)
+    check(max(got()) == 10 + k, f"dealing frame 10: up to frame {10 + k} ({max(got())})")
+    check([x[1] for x in c.inputs if x[0] == 0] == list(range(11 + k)) and
+          [x[1] for x in c.inputs if x[0] == 1] == list(range(11 + k)), "each slot's frames in order, none twice")
+    await close_all([a, b, c])
+
+
 async def t_winner_leaves():
     print("-- a deathmatch winner leaving after its END")
     a, b = await lasting_room(2)
@@ -1936,7 +1972,7 @@ async def t_names_file():
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
-             t_frame_limits, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
+             t_frame_limits, t_paced, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
              t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
