@@ -66,6 +66,20 @@ AHEAD_MAX = 16                                  # an input at most this far past
                                                 # machine sends its frames in order: a jump is a fault). Not the
                                                 # receivers' window (WIN in netdev_soft.c): a peer's inputs reach
                                                 # up to twice the delay + 1 past the frame a machine deals next
+# The MZPico card (its firmware's src/net_relay.hpp) buffers 10 relay lines and drops any more. It empties
+# that buffer only when the MZ-800 gives it a command, and the MZ gives none while it draws a stage. The
+# other machines may send inputs up to twice the delay + 1 frames past the frame the MZ deals. With two of
+# them that filled the buffer at a match's start: the card lost a frame for good, everybody froze, and the MZ
+# said CONNECTION LOST. So the relay paces the input lines to such a machine (Entry.release): it gets the others'
+# lines for frame F only once it deals frame F - PACE_AHEAD or later, where PACE_AHEAD is chosen so that
+# (machines - 1) x (PACE_AHEAD + 1) lines, all it may be sent between two commands, stay under 10. It deals the
+# frame N for which its own highest frame is N + its delay (the host's delay byte, as it follows it). The cost:
+# a round trip over PACE_AHEAD frames (117 ms in a room of four) makes the MZ wait
+PACED = ("mz-800", "mz-800-emulator")           # the platforms paced so (on a JSON-lines connection)
+PACE_LINES = 9                                  # input lines it may have on its way or unread at most
+PACE_SILENT_S = 3.0                             # a paced member silent this long with lines held: those up to its
+                                                # own highest go (it needs none past it), whatever the estimate
+                                                # (an estimate gone wrong; longer than the MZ's quiet stage draw)
 POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
 RTT_MAX_S = 2.0                                 # a longer round trip sample counts as this
 DEFAULT_RTT_S = 0.180                           # a member without a round-trip sample: the default delay 3
@@ -611,6 +625,9 @@ class Entry:
         self.next_marker = 0
         self.forfeited = False
         self.seated = False
+        self.paced = not member.conn.binary and member.conn.platform in PACED
+        self.held: list = []         # paced: (frame, line) not sent yet, in order
+        self.dealing = -1            # paced: the frame it deals, as estimated from its highest (-1: before frame 0)
         self.nonzero = False         # a player byte other than 0 seen in this match (AWAY)
 
 
@@ -635,6 +652,10 @@ class GameModule:
 
     def players_nonzero(self, data: bytes) -> bool:
         return any(data)
+
+    def delay_of(self, data: bytes) -> int | None:
+        """the delay the host's input says (the machines follow it), None: it says none"""
+        return None
 
     def setup(self, room: "LastingRoom") -> bytes:
         return bytes([DN_SETUP, room.mode & 0xFF, room.total]) + bytes(room.table) + bytes([room.delay])
@@ -716,6 +737,9 @@ class BomberNet(GameModule):
     def players_nonzero(self, data: bytes) -> bool:
         return any(data[:3])         # the player bytes; byte 3 is the figures or the delay
 
+    def delay_of(self, data: bytes) -> int | None:
+        return data[3] if len(data) > 3 and 1 <= data[3] <= 8 else None   # (c/core/netplay.c: the host's ADAPT_BYTE)
+
     def score(self, room: "LastingRoom", end: bytes) -> str:
         """END: 83, frame lo, hi, hash lo, hi, mode, stage, 4 x (wins, score lo, score hi)"""
         if len(end) < 19:
@@ -779,6 +803,8 @@ class LastingRoom:
         self.seed = 0
         self.roster: list[Entry] = []
         self.table, self.total, self.delay = [0xFF] * 4, 0, 3
+        self.delays: dict[int, int] = {}         # the match's host delay byte per frame (paced members, Entry.release)
+        self.host_delay, self.pace_ahead = 3, 8
         self.hashes: dict[int, dict[int, int]] = {}   # frame -> slot -> hash, the last HISTORY frames
         self.hash_high = -1
         self.last_input = now
@@ -1113,6 +1139,8 @@ class LastingRoom:
             seed = random.randint(1, 0xFFFF)
         self.seed = seed
         mask = sum(1 << e.slot for e in self.roster)
+        self.delays, self.host_delay = {}, self.delay
+        self.pace_ahead = max(1, PACE_LINES // max(1, len(self.roster) - 1) - 1)   # 2 machines: 8, 3: 3, 4: 2
         self.hashes.clear()
         self.hash_high = -1
         self.last_input = now
@@ -1137,7 +1165,36 @@ class LastingRoom:
         for e in self.roster:
             if e is exclude or e.gone or not e.member.in_match:
                 continue
-            e.member.post(blob if e.member.conn.binary else text)
+            if e.paced and (e.held or frame > e.dealing + self.pace_ahead):
+                e.held.append((frame, text))
+                self.release(e)
+            else:
+                e.member.post(blob if e.member.conn.binary else text)
+
+    def delay_at(self, frame: int) -> int | None:
+        """the delay a machine follows after dealing frame (the room's before frame 0); None: not known yet"""
+        if frame < 0:
+            return self.delay
+        if frame in self.delays:
+            return self.delays[frame]
+        host = next((e for e in self.roster if e.slot == 0), None)
+        if host is None or host.gone or frame <= host.highest:
+            return self.host_delay                # (the host gone: everybody keeps the delay it had)
+        return None
+
+    def release(self, e: Entry, force: bool = False):
+        """a paced member's held lines up to the frame it deals + PACE_AHEAD (force: up to its own highest)"""
+        while True:
+            d = self.delay_at(e.dealing)
+            if d is None or e.dealing + 1 + d > e.highest:
+                break
+            e.dealing += 1
+        upto = max(e.highest if force else -1, e.dealing + self.pace_ahead)
+        if any(f <= upto for f, _ in e.held):
+            out = [x for x in e.held if x[0] <= upto]
+            e.held = [x for x in e.held if x[0] > upto]
+            for _, text in out:
+                e.member.post(text)
 
     def on_input(self, m: LMember, msg: dict, now: float):
         e = self.entry_of(m)
@@ -1157,10 +1214,21 @@ class LastingRoom:
         data = raw.hex()
         e.highest = max(e.highest, frame)
         e.last_seen = self.last_input = now
+        if e.slot == 0 and frame not in self.delays:  # the host's delay byte (the game's module reads it)
+            d = self.module.delay_of(raw)
+            if d is not None:
+                self.host_delay = d
+            self.delays[frame] = self.host_delay
+            low = min((x.dealing for x in self.roster if x.paced), default=frame) - 2
+            for f in [f for f in self.delays if f < low]:
+                del self.delays[f]
         if not e.nonzero and self.module.players_nonzero(raw):
             e.nonzero = True
         self.send_input(e.slot, frame, data, exclude=e)
         self.advance_markers()
+        for x in self.roster:
+            if x.paced and not x.gone:
+                self.release(x)
 
     def on_hash(self, m: LMember, msg: dict, now: float):
         e = self.entry_of(m)
@@ -1332,6 +1400,9 @@ class LastingRoom:
         for k in [k for k, t in self.blocks.items() if t <= now]:
             del self.blocks[k]                   # a removal's block is kept no longer than it runs
         if self.state in (RUNNING, ENDING):
+            for e in self.roster:
+                if e.paced and e.held and not e.gone and now - e.last_seen >= PACE_SILENT_S:
+                    self.release(e, force=True)
             self.gone_check(now)
         if self.state == LOBBY:
             if now - self.idle_from >= IDLE_S:
