@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
-forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
+forfeit, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
@@ -314,7 +314,9 @@ def listed(port):
     assert 'DM' in b.rows[5] and b.rows[5].endswith('1P  WAIT') and b.rows[6] == '  PC', b.text()
     for _ in range(3): b.tap(DOWN)
     wait(lambda: 'PAGE 2 OF 2' in b.rows[0] and b.hl[1] and b.hl[2] and 'CO' in b.rows[1], 5, 'B: the highlight on the second room (page 2)')
-    c.tap(UP)                                               # C hides its room: LISTED NO
+    c.tap(DOWN)                                             # C hides its room: DOWN to LISTED (alone: past
+    wait(lambda: c.hl[6] and not c.hl[0], 5, 'C: the cursor on LISTED')   # MODE no machine), LEFT: LISTED NO
+    c.tap(LEFT)
     wait(lambda: c.has('LISTED NO'), 5, 'C: LISTED NO')
     b.tap(SPACE)                                            # B picks C's room (the list it saw)
     wait(lambda: b.has('MACHINE 1 STARTS') and b.has('CO-OP'), 10, 'B in C\'s room')
@@ -523,6 +525,46 @@ def caps(port):
     assert a.title() and not a.has('BREAK CANCELS') and a.has('SPACE START'), 'the countdown started again: ' + a.text()
 
 
+def drift(port):
+    """a joystick drifting as fire is pressed (the host's lobby is a menu: SPACE starts on press): fire with
+    DOWN in one read starts, and DOWN a frame before fire moves the cursor, then fire still starts"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+    a.cmd('keys 12'); time.sleep(0.3); a.keys(0)            # fire and DOWN at once
+    wait(lambda: a.has('BREAK CANCELS'), 5, 'A: fire with DOWN starts the countdown')
+    a.brk(True); time.sleep(0.3); a.brk(False)
+    wait(lambda: a.has('START CANCELLED') and a.hl[0], 5, 'A: cancelled, the cursor still on MODE')
+    a.cmd('keys 2'); a.cmd('keys 12'); time.sleep(0.3); a.keys(0)   # (netsim: one key change a frame) DOWN, then fire
+    wait(lambda: a.has('BREAK CANCELS') or not a.title(), 5, 'A: DOWN a frame before fire still starts')
+    wait(lambda: not a.title() and not b.title(), 10, 'the match started')
+    end_match((a, b)); compare((a, b), 'the drifted start')
+    wait(lambda: a.has('SPACE START') and a.hl[0] and not a.hl[2], 10, 'A: after the match the cursor is on MODE')
+
+
+def spacecaps(port):
+    """the Spectrum's BREAK with SPACE a frame before CAPS SHIFT: SPACE starts on press, so this starts the
+    countdown. The BREAK then leaves the room (FLAGS not there yet), cancels (FLAGS there), or, pressed in the
+    very frame FLAGS comes, is ignored until let go (a FLAGS change wants BREAK released first): the countdown
+    runs, and a second BREAK cancels it. Either way no match unless nobody presses again"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+    a.cmd('keys 10'); a.cmd('brk 1')                        # SPACE, then CAPS SHIFT the next frame
+    time.sleep(0.6)
+    a.brk(False); time.sleep(0.3); a.keys(0)
+    wait(lambda: a.menu() or a.has('START CANCELLED') or a.has('BREAK CANCELS'), 10, 'A: left, cancelled or counting down')
+    how = ('A left the room (the countdown\'s FLAGS not there yet)' if a.menu() else
+           'the BREAK cancelled the countdown' if a.has('START CANCELLED') else
+           'the BREAK came with FLAGS and was ignored: the countdown runs')
+    print('  SPACE a frame before CAPS SHIFT: ' + how, flush=True)
+    if a.has('BREAK CANCELS'):
+        time.sleep(0.2); a.brk(True); time.sleep(0.3); a.brk(False)
+        wait(lambda: a.has('START CANCELLED'), 5, 'A: a second BREAK cancels')
+    time.sleep(2.5)
+    assert b.title() and not b.has('MATCH STARTS') and (a.menu() or a.has('SPACE START')), 'a match or a countdown: ' + b.text()
+
+
 def spaceafter(port):
     """SPACE pressed the frame after BREAK is let go (the host's cancel) is a press: the countdown again"""
     a, b = Machine('A', port), Machine('B', port)
@@ -658,18 +700,27 @@ def permanent(port):
     stays, the start, removing a machine), the host passes on, and the room empties and is made afresh"""
     a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
     join(a, 'PLAY', expect='ROOM PLAY')
-    wait(lambda: a.has('LEFT RIGHT MODE') and a.has('ALWAYS LISTED') and a.hl[1], 10, 'A, a joiner, is the host')
+    wait(lambda: a.has('LEFT RIGHT MODE') and a.has('ALWAYS LISTED') and a.hl[0] and not a.hl[1], 10,
+         'A, a joiner, is the host: its cursor on MODE')
     assert a.has('CO-OP'), a.text()                          # (its title's mode: co-op)
     a.tap(LEFT)
     wait(lambda: a.has('DEATHMATCH'), 5, 'A changes the mode')
-    a.tap(UP); time.sleep(0.5)
-    assert a.has('ALWAYS LISTED'), 'UP hid the permanent room: ' + a.text()
+    a.tap(UP); a.tap(DOWN); time.sleep(0.5)
+    assert a.has('ALWAYS LISTED') and a.hl[0] and not a.hl[6], 'UP or DOWN hid the permanent room, or stopped on LISTED: ' + a.text()
     join(b, 'PLAY'); join(c, 'PLAY')
     wait(lambda: a.has('SPACE START') and a.has('3 PC'), 5, 'A sees B and C')
-    a.keys(SPACE); time.sleep(0.2); a.keys(SPACE | DOWN); time.sleep(0.2); a.keys(SPACE); time.sleep(0.2)
-    a.keys(SPACE | DOWN); time.sleep(0.2)
-    wait(lambda: a.rows[3].endswith('REMOVE') and a.has('REMOVE MACHINE 3'), 5, 'A marks C')
-    a.keys(SPACE | DOWN | LEFT); time.sleep(0.2); a.keys(0)
+    a.tap(DOWN); a.tap(DOWN)
+    wait(lambda: a.hl[3] and a.has('LEFT OR RIGHT TO REMOVE'), 5, 'A: the cursor on C')
+    a.tap(RIGHT)
+    wait(lambda: a.rows[3].endswith('REMOVE') and a.has('REMOVE MACHINE 3'), 5, 'A arms C\'s removal')
+    time.sleep(0.5)                                          # (FLAGS: BREAK goes to the relay now)
+    a.brk(True); time.sleep(0.3); a.brk(False)
+    wait(lambda: a.has('SPACE START') and not a.rows[3].endswith('REMOVE'), 5, 'A\'s BREAK disarms it')
+    time.sleep(0.5)
+    assert a.title() and not a.menu() and a.has('3 PC') and not c.menu(), 'the BREAK left, or removed C: ' + a.text()
+    a.tap(LEFT)
+    wait(lambda: a.rows[3].endswith('REMOVE'), 5, 'A arms it again')
+    a.tap(LEFT)
     wait(lambda: c.has('ROOM CLOSED') or c.menu(), 10, 'C is removed: ROOM CLOSED OR CONNECTION LOST')
     wait(lambda: not a.has('3 PC') and a.has('2 PC'), 5, 'C is gone from A\'s lobby')
     start(a, (a, b))
@@ -681,7 +732,7 @@ def permanent(port):
     wait(b.menu, 10, 'B left: PLAY is empty')
     d = Machine('D', port)
     join(d, 'PLAY', expect='ROOM PLAY')
-    wait(lambda: d.has('LEFT RIGHT MODE') and d.has('CO-OP') and d.hl[1], 10, 'D makes PLAY afresh, as its host, co-op again')
+    wait(lambda: d.has('LEFT RIGHT MODE') and d.has('CO-OP') and d.hl[0], 10, 'D makes PLAY afresh, as its host, co-op again')
 
 
 def permhost(port):
@@ -693,7 +744,7 @@ def permhost(port):
         join(a, 'PLAY', expect='ROOM PLAY')
         wait(lambda: a.has('ALWAYS LISTED'), 10, 'A hosts PLAY')
         join(b, 'PLAY')
-        wait(lambda: b.has('SPACE START') and b.has('IS HOST NOW') and b.hl[1], 12, 'B is the host after 6 s')
+        wait(lambda: b.has('SPACE START') and b.has('IS HOST NOW') and b.hl[0] and not b.hl[1], 12, 'B is the host after 6 s')
         wait(lambda: a.has('MACHINE 1 STARTS') and a.has('IS HOST NOW') and a.hl[2], 5, 'A is a member, told')
         start(b, (a, b))
         assert b.get('slot') == '0' and a.get('slot') == '1', (a.st, b.st)
@@ -1089,7 +1140,7 @@ def delay8(port):
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,

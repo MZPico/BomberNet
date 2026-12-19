@@ -57,7 +57,7 @@ PERMANENT_HOST_S = _setting("RELAY_PERMANENT_HOST_S", 120)   # a permanent room'
 PERMANENT_BUILD = int(os.environ.get("RELAY_PERMANENT_BUILD") or "0x0800", 0)   # the only build a permanent room takes:
                                                 # BomberNet's current BUILD_ID (bump it at each release, see docs)
 REMOVE_PENALTY_S = _setting("RELAY_PERMANENT_REMOVE_PENALTY_S", 30)   # ... and each machine it removes costs it this much
-PASS_HOLD_S = _setting("RELAY_PERMANENT_HOLD_S", 10)     # ... nor while its SPACE is held, for this long at most
+PASS_HOLD_S = _setting("RELAY_PERMANENT_HOLD_S", 10)     # ... nor while a removal is armed, for this long at most
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
 FIXED_DELAY = int(_setting("RELAY_DELAY", 0))   # a test's: every lasting-room match at this input delay (1..8), not the measured one
 SEND_TIMEOUT_S = 10.0                           # a send that takes longer: the peer does not read, it is cut off
@@ -72,6 +72,8 @@ DEFAULT_RTT_S = 0.180                           # a member without a round-trip 
 OUTBOX_MAX = 8                                  # queued relay messages per member at most
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 REMOVED_SHOW_S = 2.0                            # a removed machine reads why for this long, then it is dropped
+ARM_S = 0.25                                    # a removal armed is confirmed no sooner than this, and only once
+                                                # the host has acknowledged the arm's drawing (LMember.drawing)
 SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "RELAY_PERMANENT_BUILD": PERMANENT_BUILD,
             "RELAY_PERMANENT_HOST_S": PERMANENT_HOST_S, "RELAY_PERMANENT_REMOVE_PENALTY_S": REMOVE_PENALTY_S,
             "RELAY_PERMANENT_HOLD_S": PASS_HOLD_S, "RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
@@ -323,6 +325,7 @@ UP_IDLE, UP_HELLO, UP_KEYS, UP_END, UP_FORFEIT = 0x80, 0x81, 0x82, 0x83, 0x84
 # down (relay to machine), byte 0
 DN_NOP, DN_LINE, DN_SETUP, DN_GO, DN_FLAGS = 0x00, 0x01, 0x02, 0x03, 0x04
 FLAG_BREAK = 0x01           # FLAGS bit 0: BREAK goes to the relay as a KEYS bit
+CUR_MODE, CUR_LISTED = -1, -2   # the host's lobby cursor (LMember.cursor) on row 0 or row 6; else a member's order
 # KEYS bits (the game's KEY_* and BREAK)
 K_UP, K_DOWN, K_RIGHT, K_LEFT, K_SPACE, K_BREAK = 0x01, 0x02, 0x04, 0x08, 0x10, 0x80
 
@@ -583,16 +586,38 @@ class LMember(Peer):
         self.flags_number: int | None = None     # the FLAGS-on message's number
         self.setup_sent = False
         self.entry: "Entry | None" = None        # its place in the match's roster
-        # the host's SPACE in the lobby (LastingRoom.host_keys): pressed here, it starts when it is let go
-        # (armed), unless UP or DOWN moved the marker meanwhile; mark is the marked member's order
-        self.space = self.armed = False
-        self.mark: int | None = None
+        # the host's lobby is a menu (LastingRoom.host_keys): its cursor is on MODE, LISTED or a member (its
+        # order); armed: that member's removal waits for a second LEFT or RIGHT
+        self.cursor = CUR_MODE
+        self.armed = False
+        # a change of the host's menu that a LEFT or RIGHT must not act on before the host saw it (an arm, or
+        # the cursor moved by a machine leaving): 1 marked, 2 its rows computed, 0 all of them sent; then
+        # drawn_number is the last message that drew it, and the host's KEYS acknowledging it means it saw it
+        self.drawing = 0
+        self.drawn_at = 0.0
+        self.drawn_number: int | None = None
+        self.lr_hold = False                     # LEFT and RIGHT wait for the drawing (the cursor moved)
 
     def sent_tag(self, tag: str, number: int):
         if tag == "flags":
             self.flags_number = number
         elif tag == "setup":
             self.setup_sent = True
+
+    def flush(self, now: float):
+        super().flush(now)
+        if (self.drawing == 2 and not self.outbox and self.hello and not self.in_match
+                and all(w == r for w, r in zip(self.want, self.rows))):
+            self.drawing, self.drawn_number = 0, self.sent - 1   # (the change's last line, or its FLAGS, is in)
+
+    def draw_mark(self, now: float):
+        """a menu change the host must see before a LEFT or RIGHT acts on it"""
+        self.drawing, self.drawn_at, self.drawn_number = 1, now, None
+
+    def drawn(self, now: float) -> bool:
+        """the last draw_mark's change is on the host's screen: all of its messages acknowledged, ARM_S after it"""
+        return (self.drawing == 0 and self.drawn_number is not None and self.acked > self.drawn_number
+                and now - self.drawn_at >= ARM_S)
 
     def flags_acked(self) -> bool:
         return self.flags_number is not None and self.acked > self.flags_number
@@ -645,14 +670,15 @@ class GameModule:
         R[0] = (left_right(f"ROOM {room.alias or room.code}", self.mode_name(room.mode)), False)
         if m is host and room.taken:
             R[0] = (centre(f"{room.taken} TAKEN - ROOM {room.code}"), False)
+        menu = m is host and room.state == LOBBY     # the host's lobby is a menu: its cursor is highlighted
+        cur = room.cursor_of(m) if m is host else None   # (host_keys), not its own row; in the countdown and a
+        aim = room.aimed(m) if m is host else None       # match too, where the keys do nothing (no jump)
+        mark = aim if menu and aim is not None and m.armed else None
+        R[0] = (R[0][0], cur == CUR_MODE)
         for i, x in enumerate(room.members[:SLOTS]):
-            R[1 + i] = (self.member_row(room, i, x), x is m)
-        mark = room.marked(m) if m is host and room.state == LOBBY else None
-        if mark is not None:                     # the host chooses a machine to remove (host_keys)
-            i = room.members.index(mark)
-            R[1 + i] = (self.member_row(room, i, mark, "REMOVE"), True)
-        elif m is host and room.state == LOBBY and 2 <= len(room.members) < SLOTS:
-            R[4] = (centre("HOLD SPACE - DOWN TO REMOVE"), False)   # (a full room has no row for it)
+            R[1 + i] = (self.member_row(room, i, x, "REMOVE" if x is mark else None), x is aim if m is host else x is m)
+        if menu and mark is None and 2 <= len(room.members) < SLOTS:   # (a full room has no row for it)
+            R[4] = (centre("LEFT OR RIGHT TO REMOVE" if aim is not None else "DOWN TO A MACHINE TO REMOVE"), False)
         players = room.players()
         if room.state == COUNTDOWN:
             if m.eligible and m.sitting_out:
@@ -667,7 +693,7 @@ class GameModule:
                   else "MATCH RUNNING - YOU PLAY NEXT")
             s6, s7 = "", "BREAK LEAVE"
         elif mark is not None:
-            s5, s6, s7 = f"REMOVE MACHINE {room.members.index(mark) + 1}", "LEFT OR RIGHT - YES", "LET GO OF SPACE - NO"
+            s5, s6, s7 = f"REMOVE MACHINE {room.members.index(mark) + 1}", "LEFT OR RIGHT AGAIN - YES", "UP DOWN OR SPACE - NO"
         else:
             if room.warned: s5 = "ROOM CLOSES IN 1 MIN"
             elif m.away: s5 = "AWAY - PRESS ANY KEY"
@@ -675,11 +701,11 @@ class GameModule:
             elif players < 2: s5 = "WAITING FOR PLAYERS"
             else: s5 = f"DELAY {room.lobby_delay() * 60}MS"
             if m is host:
-                s6 = "OPEN TO ALL - ALWAYS LISTED" if room.permanent else f"LISTED {'YES' if room.listed else 'NO'} - UP DOWN"
+                s6 = "OPEN TO ALL - ALWAYS LISTED" if room.permanent else f"LISTED {'YES' if room.listed else 'NO'}"
                 s7 = "SPACE START  BREAK LEAVE" if players >= 2 else "LEFT RIGHT MODE  BREAK LEAVE"
             else:
                 s6, s7 = "", "MACHINE 1 STARTS  BREAK LEAVE"
-        R[5], R[6], R[7] = (centre(s5), False), (centre(s6), False), (centre(s7), False)
+        R[5], R[6], R[7] = (centre(s5), False), (centre(s6), menu and cur == CUR_LISTED and mark is None), (centre(s7), False)
         return R
 
     def member_row(self, room: "LastingRoom", i: int, x: LMember, right: str | None = None) -> str:
@@ -803,9 +829,37 @@ class LastingRoom:
     def all_players(self) -> int:
         return sum(m.local for m in self.members if m.hello)
 
-    def marked(self, m: LMember) -> LMember | None:
-        """the member m (the host) has marked for removal, while it is here"""
-        return next((x for x in self.members if m.mark is not None and x.order == m.mark and x is not m), None)
+    def host_targets(self, m: LMember) -> list:
+        """the rows the host m's cursor goes over, top to bottom: MODE, the other machines (by their order),
+        LISTED (not in a permanent room: it is listed always)"""
+        return [CUR_MODE] + [x.order for x in self.members if x is not m] + ([] if self.permanent else [CUR_LISTED])
+
+    def cursor_of(self, m: LMember) -> int:
+        """the host m's cursor; MODE when its row is gone (the machine left)"""
+        return m.cursor if m.cursor in self.host_targets(m) else CUR_MODE
+
+    def aimed(self, m: LMember) -> LMember | None:
+        """the other machine the host m's cursor is on, if any"""
+        c = self.cursor_of(m)
+        return next((x for x in self.members if c >= 0 and x.order == c and x is not m), None)
+
+    def arm_removal(self, m: LMember, now: float):
+        """the host m arms a removal; meanwhile its BREAK comes here (FLAGS) and only disarms it"""
+        m.armed = True
+        m.queue(bytes([DN_FLAGS, FLAG_BREAK]))
+        m.draw_mark(now)
+
+    def arm_seen(self, m: LMember, now: float) -> bool:
+        """the host m's armed removal may be confirmed: ARM_S after the arm, and every message that drew it
+        (its FLAGS, then the lines of REMOVE and REMOVE MACHINE n) acknowledged, so that it was on the host's
+        screen: a double tap, a bouncing stick, a second press meant for MODE or one while the host's window
+        was full only arms"""
+        return m.drawn(now)
+
+    def disarm_removal(self, m: LMember):
+        if m.armed:
+            m.armed = False
+            m.queue(bytes([DN_FLAGS, 0]))
 
     def blocked(self, ip: str, now: float) -> bool:
         """a join from a machine the host removed, within RELAY_REMOVED_S (per address, IPv6 per /64)"""
@@ -835,6 +889,10 @@ class LastingRoom:
         if m not in self.members:
             return
         was_host = m is self.host
+        host = self.host
+        keep = None                              # the host's cursor on m: it stays at that place (the next one),
+        if host is not None and host is not m and host.cursor == m.order:   # not MODE: a confirm on its way
+            keep = [x for x in self.members if x is not host].index(m)      # would toggle the mode
         self.members.remove(m)
         trace(f"room {self.code}: slot {m.slot} left, {len(self.members)} present")
         e = m.entry
@@ -845,6 +903,13 @@ class LastingRoom:
             return
         if self.state == COUNTDOWN and was_host:
             self.cancel(now, "HOST LEFT")
+        host = self.host
+        if keep is not None:                     # (removed by the host, or left by itself: disarmed)
+            self.disarm_removal(host)
+            others = [x.order for x in self.members if x is not host]
+            host.cursor = others[min(keep, len(others) - 1)] if others else CUR_MODE
+            host.draw_mark(now)                  # a LEFT or RIGHT on its way must not act on the new row
+            host.lr_hold = True                  # (MODE: the mode) before the host saw it
         if was_host:                             # a host change: the new host's time starts
             self.host_reset(now)
         self.post_members()
@@ -995,45 +1060,53 @@ class LastingRoom:
                 m.sitting_out = not m.sitting_out
 
     def host_keys(self, m: LMember, keys: int, prev: int, edge: int, now: float):
-        """The host's keys in the lobby. UP or DOWN: LISTED; LEFT or RIGHT: the mode. SPACE starts when it
-        is let go. While SPACE is held, UP and DOWN move a marker over the other machines' rows instead,
-        and LEFT or RIGHT removes the marked machine; SPACE let go then starts nothing. Only a SPACE pressed
-        in this lobby counts (one held from a match, or across a BREAK, does not)."""
-        if keys & K_BREAK:                       # (BREAK leaves on the machine; with SPACE it is no start)
-            m.space, m.armed, m.mark = False, False, None
+        """The host's keys in the lobby, a menu as the title's (docs/rooms-design.md, "Keys and rates").
+        SPACE starts the countdown when pressed (2 or more players). UP and DOWN move a cursor over MODE, the
+        other machines' rows and LISTED (host_targets); LEFT or RIGHT change the cursor's row: the mode,
+        LISTED, or on a machine arm its removal, which a second LEFT or RIGHT carries out. While a removal is
+        armed, SPACE, UP, DOWN and BREAK (FLAGS sends it here meanwhile) only disarm it, UP and DOWN moving
+        on as well. Only a key pressed in this lobby counts (one held from a match, or across a BREAK, does not)."""
+        if keys & K_BREAK:                       # (BREAK leaves on the machine, unless a removal is armed)
+            if edge & K_BREAK:
+                self.disarm_removal(m)
             return
+        targets = self.host_targets(m)
+        cur = self.cursor_of(m)
         if edge & K_SPACE:
-            m.space, m.armed, m.mark = True, True, None
-        if keys & K_SPACE:
-            if not m.space:
-                return
-            orders = [x.order for x in self.members if x is not m]
-            if edge & (K_UP | K_DOWN) and orders:
-                m.armed = False
-                i = orders.index(m.mark) if m.mark in orders else (-1 if edge & K_DOWN else 0)
-                m.mark = orders[(i + (1 if edge & K_DOWN else -1)) % len(orders)]
-            x = self.marked(m)
-            if edge & (K_LEFT | K_RIGHT) and x is not None:
-                m.mark = None
-                self.evict(x, now)
-            return
-        if prev & K_SPACE and m.space:           # SPACE let go
-            start = m.armed
-            m.space, m.armed, m.mark = False, False, None
-            if start and self.players() >= 2:
+            if m.armed:
+                self.disarm_removal(m)
+            elif self.players() >= 2:
                 self.start_countdown(now)
             return
-        if edge & (K_UP | K_DOWN) and not self.permanent:     # (a permanent room is listed always)
-            self.listed = not self.listed
-        if edge & (K_LEFT | K_RIGHT):
+        if edge & (K_UP | K_DOWN):
+            self.disarm_removal(m)
+            i = targets.index(cur) + (1 if edge & K_DOWN else -1)
+            m.cursor = targets[min(max(i, 0), len(targets) - 1)]
+            return
+        if not edge & (K_LEFT | K_RIGHT):
+            return
+        if m.lr_hold:                            # the cursor moved by a machine leaving, not seen yet: nothing
+            if not m.drawn(now):
+                return
+            m.lr_hold = False
+        x = self.aimed(m)
+        if cur == CUR_MODE:
             self.mode ^= 1
+        elif cur == CUR_LISTED:
+            self.listed = not self.listed
+        elif x is not None and not m.armed:
+            self.arm_removal(m, now)
+        elif x is not None and self.arm_seen(m, now):   # (too soon: nothing, it stays armed)
+            self.disarm_removal(m)
+            self.evict(x, now)                   # (the cursor stays at that place, the next machine, unarmed:
+                                                 # a third press arms it, it does not remove it; remove)
 
     # -- the countdown --
     def start_countdown(self, now: float):
         self.state, self.note = COUNTDOWN, None
         self.cd_begin, self.cd_deadline = now, None
         for m in self.members:
-            m.space, m.armed, m.mark = False, False, None
+            m.armed = False                      # (the host's SPACE starts only unarmed: nothing to undo)
             m.sitting_out = False
             if m.hello and not m.in_match:
                 m.eligible = True
@@ -1274,6 +1347,7 @@ class LastingRoom:
             m.entry = None
         for m in self.members:
             m.sitting_out = False
+            m.cursor, m.armed = CUR_MODE, False  # the host's cursor back on MODE after each match
         if self.permanent:
             # a permanent room's host time starts afresh at a match's end, but not for a match the host gave up
             # (it keeps the time used, as if the match had been a pause, and pays as for a removal), nor for one
@@ -1358,8 +1432,8 @@ class LastingRoom:
         """A permanent room's host passes the role on to the next in join order (and goes last itself, still a
         member) when its time, PERMANENT_HOST_S, is used up: counted only while 2 or more machines are in, in
         the lobby or a countdown (not while it is alone, nor in a match), from the room's making, its own becoming
-        host or the last match's end; each machine it removes costs REMOVE_PENALTY_S of it. Not while it holds
-        SPACE (the chord), for PASS_HOLD_S at most from when the pass came due."""
+        host or the last match's end; each machine it removes costs REMOVE_PENALTY_S of it. Not while a removal
+        is armed, for PASS_HOLD_S at most from when the pass came due."""
         if not self.permanent or self.state != LOBBY:   # (never in a countdown: at its cancel, or its match resets)
             return
         host = self.host
@@ -1367,12 +1441,13 @@ class LastingRoom:
             return
         if self.pass_due is None:
             self.pass_due = now
-        if host.space and now - self.pass_due < PASS_HOLD_S:
+        if host.armed and now - self.pass_due < PASS_HOLD_S:
             return
         self.members.remove(host)
         self.members.append(host)
         host.order, self.next_order = self.next_order, self.next_order + 1
-        host.space, host.armed, host.mark = False, False, None
+        self.disarm_removal(host)
+        host.cursor = CUR_MODE
         self.host_reset(now)
         self.note = f"{self.host.name} IS HOST NOW" if self.host.name else "MACHINE 1 IS HOST NOW"   # (its row is 1)
         trace(f"room {self.code}: its host's time is used up, slot {self.host.slot} is host now")
@@ -1393,6 +1468,8 @@ class LastingRoom:
         for m in self.members:
             if m.hello and not m.in_match:
                 m.want = self.module.rows(self, m, now)
+                if m.drawing == 1:
+                    m.drawing = 2                # (the change is in want: flush may complete it)
             m.flush(now)
 
     def list_rows(self) -> tuple:

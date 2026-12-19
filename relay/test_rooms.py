@@ -310,6 +310,28 @@ async def close_all(cs):
         await c.close()
 
 
+def is_host(c):
+    """c's lobby is the host's: its start row, or a removal armed, or the countdown's cancel (the host's own row
+    is no mark: in the lobby its highlight is the cursor's)"""
+    return (any(t in c.rows[7] for t in ("SPACE START", "LEFT RIGHT MODE", "UP DOWN OR SPACE - NO"))
+            or "BREAK CANCELS" in c.rows[6])
+
+
+async def remove_row(h, row, timeout=5.0):
+    """the host h removes the machine on lobby row `row` (2 to 4) with its menu: the cursor up to MODE, DOWN
+    to the row, LEFT or RIGHT to arm, LEFT or RIGHT again; whether it was armed"""
+    for _ in range(4):
+        await h.tap(UP)
+    for _ in range(row - 1):
+        await h.tap(DOWN)
+    await h.wait(lambda: h.hl[row], timeout)
+    await h.tap(RIGHT)
+    armed = await h.wait(lambda: h.rows[row].endswith("REMOVE") and "REMOVE MACHINE" in h.rows[5], timeout)
+    await asyncio.sleep(0.3)                     # (a confirm sooner than 250 ms after the arm only arms)
+    await h.tap(LEFT)
+    return armed
+
+
 async def start_match(cs, host=None):
     """the host starts; returns each player's start (None for those not playing)"""
     host = host or cs[0]
@@ -798,7 +820,9 @@ async def t_list():
         await hidden.create(build=build)
         awake.append(hidden)
         await hidden.wait(lambda: "LISTED YES" in hidden.rows[6])
-        await hidden.tap(UP)
+        await hidden.tap(DOWN)                       # (alone: MODE, then LISTED)
+        await hidden.wait(lambda: hidden.hl[6])
+        await hidden.tap(LEFT)
         await hidden.wait(lambda: "LISTED NO" in hidden.rows[6])
         classic = await Client("K").open()
         await classic.create(build=build, lasting=False)
@@ -1097,6 +1121,88 @@ async def t_held_keys():
     await close_all([a, b])
 
 
+async def t_host_menu():
+    print("-- the host's lobby, a menu: SPACE starts on press, the cursor, MODE and LISTED")
+    a = await Client("A").open()
+    await a.create()
+    check(await a.wait(lambda: a.hl[0] and not a.hl[1] and "LISTED YES" == a.rows[6].strip() and not a.rows[4].strip()),
+          f"alone: the cursor on MODE (row 0), the host's own row plain, LISTED YES, no hint: {a.rows}")
+    await a.tap(SPACE)
+    await asyncio.sleep(0.4)
+    check(not a.kinds(4) and "LEFT RIGHT MODE" in a.rows[7], "alone, SPACE starts nothing")
+    await a.tap(DOWN)
+    check(await a.wait(lambda: a.hl[6] and not a.hl[0]), "DOWN (alone): the cursor on LISTED")
+    await a.tap(DOWN)
+    await asyncio.sleep(0.3)
+    check(a.hl[6], "past the bottom it stays")
+    await a.tap(RIGHT)
+    check(await a.wait(lambda: "LISTED NO" == a.rows[6].strip() and a.hl[6] and "DEATHMATCH" in a.rows[0]),
+          "RIGHT on LISTED: LISTED NO, the mode as it was")
+    await a.tap(LEFT)
+    check(await a.wait(lambda: "LISTED YES" == a.rows[6].strip()), "LEFT: LISTED YES again")
+    await a.tap(UP); await a.tap(UP)
+    check(await a.wait(lambda: a.hl[0] and not a.hl[6]), "UP: MODE again, and past the top it stays")
+    await a.tap(LEFT)
+    check(await a.wait(lambda: "CO-OP" in a.rows[0] and a.hl[0]) and "LISTED YES" == a.rows[6].strip(),
+          "LEFT on MODE: the mode, LISTED as it was")
+    await a.tap(RIGHT)
+    await a.wait(lambda: "DEATHMATCH" in a.rows[0])
+    b = await Client("B").open()
+    await b.join(a.code)
+    check(await a.wait(lambda: "SPACE START" in a.rows[7] and "DOWN TO A MACHINE TO REMOVE" in a.rows[4] and a.hl[0])
+          and await b.wait(lambda: "MACHINE 1 STARTS" in b.rows[7] and b.hl[2] and not b.hl[0] and not b.rows[4].strip()),
+          "two: the host's hint on row 4; the member's own row highlighted, no cursor, no hint")
+    await a.press(SPACE)                         # held: it starts on the press, not when let go
+    check(await b.wait(lambda: b.kinds(4) and "MATCH STARTS IN" in b.rows[5], 3), "SPACE starts the countdown when pressed")
+    check(await a.wait(lambda: "BREAK CANCELS" in a.rows[6] and a.hl[0] and not a.hl[1] and not a.hl[6]),
+          "in the countdown the host's highlight stays on its cursor (MODE), not its own row")
+    await a.press(SPACE | DOWN)                  # (a stick drifting while fire is held: nothing more)
+    await a.press(0)
+    await a.tap(BREAK)
+    check(await a.wait(lambda: "START CANCELLED" in a.rows[5] and a.hl[0] and not a.hl[2]), "cancelled; the cursor stayed on MODE")
+    await a.press(SPACE | DOWN)                  # fire and a drift in the same read: a start, no cursor move
+    check(await b.wait(lambda: len(b.kinds(4)) == 3, 3), "fire with DOWN at once starts the countdown")
+    await a.press(0)
+    await a.tap(BREAK)
+    await a.wait(lambda: "START CANCELLED" in a.rows[5])
+    await a.press(DOWN)                          # the drift a read before the fire: the cursor moves, fire still starts
+    await a.press(DOWN | SPACE)
+    check(await b.wait(lambda: len(b.kinds(4)) == 5, 3), "DOWN, then fire with DOWN held: the countdown, nothing armed")
+    check(await a.wait(lambda: a.kinds(4)[-1] == bytes([4, 1]) and "BREAK CANCELS" in a.rows[6])
+          and not any(r.endswith("REMOVE") for r in a.rows[1:4]), "(no removal armed)")
+    await a.press(0)
+    await a.tap(BREAK)
+    await a.wait(lambda: "START CANCELLED" in a.rows[5])
+    check(await a.wait(lambda: a.hl[2] and "LEFT OR RIGHT TO REMOVE" in a.rows[4]),
+          "the cursor where the drift took it: on machine 2, row 4's hint says LEFT OR RIGHT")
+    s = await start_match([a, b])
+    check(all(s), "a match")
+    await play([a, b], range(3))
+    await finish([a, b])
+    check(await a.wait(lambda: "SPACE START" in a.rows[7] and a.hl[0] and not a.hl[2]), "after the match the cursor is on MODE")
+    # the only other machine leaves with the cursor on it: the cursor goes to MODE, and a LEFT already on its way
+    # (sent before the host saw MODE highlighted) does not toggle the mode
+    await a.tap(DOWN)
+    await a.wait(lambda: a.hl[2])
+    await asyncio.sleep(0.3)
+    a.auto_ack = False
+    n = a.recv
+    await b.close()
+    await a.wait(lambda: a.recv > n)
+    await a.up(bytes([0x82, LEFT, n & 0xFF])); await a.up(bytes([0x82, 0, n & 0xFF]))
+    await asyncio.sleep(0.5)
+    a.auto_ack = True
+    await a.press(0)
+    ok = await a.wait(lambda: a.hl[0] and "LEFT RIGHT MODE" in a.rows[7])
+    await asyncio.sleep(0.3)                     # (a mode change would be drawn by now)
+    check(ok and "DEATHMATCH" in a.rows[0],
+          "B leaves with the cursor on it: the cursor on MODE, and a LEFT sent before that was seen changes nothing")
+    await asyncio.sleep(0.4)
+    await a.tap(LEFT)
+    check(await a.wait(lambda: "CO-OP" in a.rows[0]), "once it was seen, LEFT changes the mode")
+    await close_all([a, b])
+
+
 async def t_remove():
     print("-- the host removes a machine")
     a = await Client("A").open()
@@ -1105,32 +1211,73 @@ async def t_remove():
     await b.join(a.code); await c.join(a.code)
     for x in (a, b, c):
         await x.wait(lambda x=x: x.rows[3].strip())
-    check(await a.wait(lambda: "HOLD SPACE - DOWN TO REMOVE" in a.rows[4]) and not b.rows[4].strip(),
+    check(await a.wait(lambda: "DOWN TO A MACHINE TO REMOVE" in a.rows[4]) and not b.rows[4].strip(),
           "the host's lobby has the hint; the others' do not")
-    listed = a.rows[6]
-    await a.press(SPACE)
-    await asyncio.sleep(0.4)
-    check(not a.kinds(4), "SPACE held: no start yet (it starts when let go)")
-    await a.press(SPACE | DOWN)
+    listed, mode = a.rows[6], a.rows[0]
+    await a.tap(DOWN)
+    check(await a.wait(lambda: a.hl[2] and not a.hl[0] and "LEFT OR RIGHT TO REMOVE" in a.rows[4]), "DOWN: the cursor on machine 2")
+    await a.tap(DOWN)
+    check(await a.wait(lambda: a.hl[3] and not a.hl[2]), "DOWN: machine 3")
+    await a.tap(DOWN)
+    check(await a.wait(lambda: a.hl[6] and not a.hl[3] and "DOWN TO A MACHINE" in a.rows[4]), "DOWN: LISTED, past the machines")
+    await a.tap(UP); await a.tap(UP)
+    await a.wait(lambda: a.hl[2])
+    await a.tap(RIGHT)                           # armed
     check(await a.wait(lambda: a.rows[2].endswith("REMOVE") and a.hl[2] and "REMOVE MACHINE 2" in a.rows[5]
-                       and "LET GO OF SPACE - NO" in a.rows[7]), "SPACE held, DOWN: the marker on machine 2")
-    await a.press(SPACE); await a.press(SPACE | DOWN)
-    check(await a.wait(lambda: a.rows[3].endswith("REMOVE") and not a.rows[2].endswith("REMOVE")), "DOWN again: machine 3")
-    await a.press(SPACE); await a.press(SPACE | DOWN)
-    check(await a.wait(lambda: a.rows[2].endswith("REMOVE")), "past the last: machine 2 again, never the host's own row")
-    await a.press(SPACE); await a.press(SPACE | UP)
-    check(await a.wait(lambda: a.rows[3].endswith("REMOVE")), "UP: back to machine 3")
-    await a.press(0)
-    await a.wait(lambda: not any(r.endswith("REMOVE") for r in a.rows[1:4]) and "SPACE START" in a.rows[7], 3)
-    await asyncio.sleep(0.3)                     # (a start would send FLAGS by now)
-    check(not a.kinds(4) and not any(r.endswith("REMOVE") for r in a.rows[1:4]) and a.rows[6] == listed
-          and "SPACE START" in a.rows[7], "SPACE let go after the marker moved: no start, nobody removed, LISTED as it was")
-    check(len(b.ops("members")) and b.ops("members")[-1]["count"] == 3, "everyone still in")
-    # B is in the lobby; A removes it
-    await a.press(SPACE); await a.press(SPACE | DOWN)
+                       and "LEFT OR RIGHT AGAIN - YES" in a.rows[6] and "UP DOWN OR SPACE - NO" in a.rows[7]
+                       and not a.rows[4].strip()), f"RIGHT on machine 2 arms its removal: {a.rows}")
+    check(await a.wait(lambda: a.kinds(4) and a.kinds(4)[-1] == bytes([4, 1])), "... and BREAK goes to the relay meanwhile (FLAGS)")
+    check(b.ops("members")[-1]["count"] == 3 and not b.closed() and not b.kinds(4), "nobody removed yet, no countdown")
+    await a.tap(DOWN)
+    check(await a.wait(lambda: a.hl[3] and not a.rows[2].endswith("REMOVE") and "SPACE START" in a.rows[7]
+                       and a.kinds(4)[-1] == bytes([4, 0])), "moving the cursor disarms it (FLAGS off)")
+    await a.tap(LEFT)
+    await a.wait(lambda: a.rows[3].endswith("REMOVE"))
+    await a.tap(SPACE)
+    check(await a.wait(lambda: not a.rows[3].endswith("REMOVE") and a.hl[3] and a.kinds(4)[-1] == bytes([4, 0])),
+          "SPACE while armed only disarms it")
+    await asyncio.sleep(0.4)
+    check(not b.kinds(4), "... it starts nothing")
+    await a.tap(RIGHT)
+    await a.wait(lambda: a.rows[3].endswith("REMOVE"))
+    await a.tap(BREAK)                           # (the game sends it, FLAGS on, instead of leaving)
+    check(await a.wait(lambda: not a.rows[3].endswith("REMOVE") and a.kinds(4)[-1] == bytes([4, 0])),
+          "BREAK while armed only disarms it")
+    await asyncio.sleep(0.3)
+    check(a.rows[6] == listed and a.rows[0] == mode and b.ops("members")[-1]["count"] == 3 and not b.kinds(4),
+          "nobody removed, LISTED and the mode as they were, no countdown")
+    # a confirm too soon only arms: a double tap, and a press before the host has acknowledged the arm
+    await a.tap(UP)
+    await a.tap(RIGHT); await a.tap(RIGHT)       # a double tap (a bouncing stick, two presses meant for MODE)
     await a.wait(lambda: a.rows[2].endswith("REMOVE"))
+    await asyncio.sleep(0.5)
+    check(a.rows[2].endswith("REMOVE") and a.ops("members")[-1]["count"] == 3 and not b.ops("dropped")
+          and "REMOVE MACHINE 2" in a.rows[5], "a double tap only arms")
+    await a.tap(SPACE)
+    await a.wait(lambda: not a.rows[2].endswith("REMOVE"))
+    a.auto_ack = False                           # the arm on its way: the host has not acknowledged it
+    n = a.recv
+    await a.up(bytes([0x82, RIGHT, n & 0xFF])); await a.up(bytes([0x82, 0, n & 0xFF]))
+    await a.wait(lambda: a.kinds(4)[-1] == bytes([4, 1]) and a.recv > n)
+    await asyncio.sleep(0.5)                     # (past the 250 ms, still unacknowledged)
+    await a.up(bytes([0x82, LEFT, n & 0xFF])); await a.up(bytes([0x82, 0, n & 0xFF]))
+    await asyncio.sleep(0.5)
+    check(a.ops("members")[-1]["count"] == 3 and not b.ops("dropped") and "THE HOST REMOVED" not in b.rows[5],
+          "a confirm before the host acknowledged the arm only arms")
+    i = max(k for k, x in enumerate(a.relay) if x == bytes([4, 1]))   # the arm's FLAGS: more lines than the window
+    await a.up(bytes([0x82, 0, (i + 1) & 0xFF]))  # takes came after it; only it acknowledged
+    await asyncio.sleep(0.4)
+    await a.up(bytes([0x82, LEFT, (i + 1) & 0xFF])); await a.up(bytes([0x82, 0, (i + 1) & 0xFF]))
+    await asyncio.sleep(0.5)
+    check(a.ops("members")[-1]["count"] == 3 and not b.ops("dropped") and "THE HOST REMOVED" not in b.rows[5],
+          "a confirm with only the arm's FLAGS acknowledged, not its lines, only arms")
+    a.auto_ack = True
+    await a.press(0)                             # (acknowledges what came)
+    check(await a.wait(lambda: a.rows[2].endswith("REMOVE") and "REMOVE MACHINE 2" in a.rows[5]
+                       and "UP DOWN OR SPACE - NO" in a.rows[7]), "(still armed)")
+    await asyncio.sleep(0.2)                     # (its last lines acknowledged)
     nb = len(b.lines)
-    await a.press(SPACE | DOWN | LEFT)
+    await a.tap(LEFT)                            # LEFT or RIGHT again, the arm seen: yes
     check(await b.wait(lambda: "THE HOST REMOVED THIS MACHINE" in b.rows[5]), "the removed machine reads why")
     check(all(r in (5, 6, 7) for r, _ in b.lines[nb:]), "only rows 5 to 7 go to it (nothing fills its window first)")
     check(not b.ops("dropped"), "... before it is dropped")
@@ -1138,10 +1285,12 @@ async def t_remove():
     check(d and d["slot"] == b.ops("room")[0]["slot"] and await b.wait(lambda: b.closed()), "then dropped with its slot, and closed")
     check(await a.wait(lambda: a.ops("members")[-1]["count"] == 2 and a.rows[2].startswith("2 ") and not a.rows[3].strip()),
           "its row is gone from the host's lobby; C moves up")
+    check(await a.wait(lambda: a.hl[2] and not a.rows[2].endswith("REMOVE") and a.kinds(4)[-1] == bytes([4, 0])
+                       and "SPACE START" in a.rows[7]),
+          "the cursor on the next machine (C), not armed: a third press would only arm it")
     check(await c.wait(lambda: c.ops("members")[-1]["count"] == 2 and c.hl[2]), "and from C's")
-    await a.press(0)
-    await asyncio.sleep(0.5)
-    check(not a.kinds(4), "SPACE let go after a removal: no start")
+    await asyncio.sleep(0.3)
+    check(not c.kinds(4), "no start")
     b2 = await Client("B2").open(ip=b.headers["X-Forwarded-For"])
     r = await b2.join(a.code)
     check(r and r["op"] == "error" and r["code"] == 7, "the removed machine's address cannot join again: error 7")
@@ -1149,35 +1298,51 @@ async def t_remove():
     r = await e.join(a.code)
     check(r and r["op"] == "room", "another address can")
     await e.wait(lambda: e.rows[3].strip())
-    # in a match (the host forfeited, C and E play): no removal
-    s = await start_match([a, c, e])
+    # C leaves while the host has its removal armed: disarmed
+    await a.tap(UP); await a.tap(DOWN); await a.tap(DOWN)
+    await a.wait(lambda: a.hl[3])
+    await a.tap(RIGHT)
+    await a.wait(lambda: a.rows[3].endswith("REMOVE") and "REMOVE MACHINE 3" in a.rows[5])
+    f = await Client("F").open(ip=test_ip())
+    await f.join(a.code)
+    check(await a.wait(lambda: a.rows[4].strip() and "REMOVE MACHINE 3" in a.rows[5] and a.rows[3].endswith("REMOVE")),
+          "a join meanwhile changes nothing armed")
+    await e.close()
+    check(await a.wait(lambda: "SPACE START" in a.rows[7] and not any(r.endswith("REMOVE") for r in a.rows[1:4])
+                       and a.kinds(4)[-1] == bytes([4, 0])), "the armed machine leaves by itself: disarmed")
+    check(await a.wait(lambda: a.hl[3] and not a.hl[0] and a.rows[3].startswith("3 ")),
+          "the cursor stays at its place, now F's row, not MODE (a confirm on its way does not toggle the mode)")
+    await a.tap(LEFT)                            # (that confirm, right away: nothing until the host saw the move)
+    await asyncio.sleep(0.5)
+    check(a.ops("members")[-1]["count"] == 3 and not f.closed() and "DEATHMATCH" in a.rows[0]
+          and not a.rows[3].endswith("REMOVE"), "F, now on row 3, is not removed; a LEFT right then does nothing")
+    # in a match (the host forfeited, C and F play): no removal
+    s = await start_match([a, c, f])
     check(all(s), "a match of three")
     await a.up(b"\x84")
     await a.wait(lambda: len(a.ops("room")) == 2 and "YOU PLAY NEXT" in a.rows[5])
-    await a.press(SPACE); await a.press(SPACE | DOWN); await a.press(SPACE | DOWN | LEFT); await a.press(0)
+    for k in (DOWN, RIGHT, RIGHT, DOWN, LEFT, LEFT):
+        await a.tap(k)
     await asyncio.sleep(0.5)
-    check(not any(r.endswith("REMOVE") for r in a.rows[1:4]) and not c.closed() and not e.closed()
+    check(not any(r.endswith("REMOVE") for r in a.rows[1:4]) and not c.closed() and not f.closed()
           and c.ops("members")[-1]["count"] == 3, "during a match the host removes nobody")
-    await play([c, e], range(3))
-    await finish([c, e])
+    await play([c, f], range(3))
+    await finish([c, f])
     await asyncio.sleep(0.3)
     # the host leaves: C, next in join order, is the host and may remove
     await a.close()
-    check(await c.wait(lambda: "SPACE START" in c.rows[7] and "HOLD SPACE - DOWN TO REMOVE" in c.rows[4]),
-          "the new host gets the hint")
-    await c.press(SPACE); await c.press(SPACE | DOWN)
-    check(await c.wait(lambda: c.rows[2].endswith("REMOVE")), "and the marker")
-    await c.press(SPACE | RIGHT)
-    check(await e.wait_op("dropped", timeout=5) and await c.wait(lambda: c.ops("members")[-1]["count"] == 1),
-          "the new host removes E")
-    check(await c.wait(lambda: "LEFT RIGHT MODE" in c.rows[7] and not c.rows[4].strip()),
-          "E's players are gone with it: no SPACE START, no hint (no one to remove)")
-    await c.press(0)
+    check(await c.wait(lambda: "SPACE START" in c.rows[7] and "DOWN TO A MACHINE TO REMOVE" in c.rows[4] and c.hl[0]),
+          "the new host gets the hint, and the cursor on MODE")
+    check(await remove_row(c, 2), "and arms a removal")
+    check(await f.wait_op("dropped", timeout=5) and await c.wait(lambda: c.ops("members")[-1]["count"] == 1),
+          "the new host removes F")
+    check(await c.wait(lambda: "LEFT RIGHT MODE" in c.rows[7] and not c.rows[4].strip() and c.hl[0]),
+          "F's players are gone with it: no SPACE START, no hint (no one to remove), the cursor on MODE")
     await asyncio.sleep(REMOVED_S)
     b3 = await Client("B3").open(ip=b.headers["X-Forwarded-For"])
     r = await b3.join(a.code)
     check(r and r["op"] == "room", "after RELAY_REMOVED_S the removed address may join again")
-    await close_all([b, b2, b3, c, e])
+    await close_all([b, b2, b3, c, e, f])
 
 
 async def t_remove_reload():
@@ -1192,9 +1357,7 @@ async def t_remove_reload():
         print("     (no eviction hook: skipped)")
         await close_all([a, b, c])
         return
-    await a.press(SPACE); await a.press(SPACE | DOWN)
-    await a.wait(lambda: a.rows[2].endswith("REMOVE"))
-    await a.press(SPACE | DOWN | RIGHT); await a.press(0)
+    await remove_row(a, 2)
     await b.wait(lambda: "THE HOST REMOVED THIS MACHINE" in b.rows[5])
     await evict(a)                               # while B reads why
     check(await b.wait_op("dropped", timeout=6) and await b.wait(lambda: b.closed()), "after a reload the removed machine is still dropped")
@@ -1228,18 +1391,18 @@ async def t_permanent():
         r = await a.join("PLAY")
         awake.append(a)
         check(r and r["op"] == "room" and r["code"] == "PLAY" and r["slot"] == 0, "the first join makes it, slot 0")
-        check(await a.wait(lambda: a.rows[0].startswith("ROOM PLAY") and "DEATHMATCH" in a.rows[0] and a.hl[1]
+        check(await a.wait(lambda: a.rows[0].startswith("ROOM PLAY") and "DEATHMATCH" in a.rows[0] and is_host(a)
                            and "LEFT RIGHT MODE" in a.rows[7] and "ALWAYS LISTED" in a.rows[6]),
               f"its joiner is the host, the mode from its HELLO, always listed: {a.rows}")
-        await a.tap(UP)
-        await a.tap(DOWN)
-        await a.tap(UP)
+        for k in (DOWN, LEFT, DOWN, RIGHT, UP, LEFT, RIGHT):
+            await a.tap(k)
         await asyncio.sleep(0.5)
-        check("ALWAYS LISTED" in a.rows[6], "UP and DOWN do not hide it")
+        check("ALWAYS LISTED" in a.rows[6] and not a.hl[6] and a.hl[0] and "DEATHMATCH" in a.rows[0],
+              "its LISTED row is no stop for the cursor: DOWN stays on MODE (alone), LISTED stays")
         check(await v.wait(lambda: v.rows[1].split() == ["PLAY", "DM", "1P", "WAIT"] and v.rows[2] == "  C64", 3),
               f"the list shows it with its player: {v.rows[1:3]}")
         await asyncio.sleep(PERMANENT_HOST_S + 1.5)
-        check(a.hl[1] and "LEFT RIGHT MODE" in a.rows[7], "a host alone keeps the role past the time (alone, it does not run)")
+        check(is_host(a) and "LEFT RIGHT MODE" in a.rows[7], "a host alone keeps the role past the time (alone, it does not run)")
         w = await Client("W").open()
         b = await Client("B").open(ip=test_ip())
         r = await b.join("PLAY", name="BOB")
@@ -1252,8 +1415,8 @@ async def t_permanent():
         await asyncio.sleep(max(0, t_join + 2 - time.monotonic()))
         await evict(a)                               # (production relay: the time so far survives a reload)
         await asyncio.sleep(max(0, t_join + PERMANENT_HOST_S - 2 - time.monotonic()))
-        check(a.hl[1], "a host that waited alone keeps its whole time once a player is in")
-        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7] and "BOB IS HOST NOW" in b.rows[5], 5)
+        check(is_host(a), "a host that waited alone keeps its whole time once a player is in")
+        check(await b.wait(lambda: is_host(b) and "SPACE START" in b.rows[7] and "BOB IS HOST NOW" in b.rows[5], 5)
               and await a.wait(lambda: "MACHINE 1 STARTS" in a.rows[7] and "BOB IS HOST NOW" in a.rows[5]
                                and a.rows[1].startswith("1 BOB ") and a.rows[2].startswith("2 ") and a.hl[2]),
               f"no start in its time: the next is host, the old host a member, and all are told ({b.rows[5]!r}, {a.rows[1:3]})")
@@ -1264,27 +1427,32 @@ async def t_permanent():
         check(s[0] and s[1] and s[0]["mask"] == 0b11, "and starts in time: a match")
         await play([a, b], range(3))
         await finish([a, b], end_msg(mode=0))
-        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7]), "a host who started in time keeps the role")
+        check(await b.wait(lambda: is_host(b) and "SPACE START" in b.rows[7]), "a host who started in time keeps the role")
         await asyncio.sleep(PERMANENT_HOST_S - 2.5)
-        check(b.hl[1], "its time runs from the match's end")
+        check(is_host(b), "its time runs from the match's end")
         n0 = None
         await b.send({"op": "test-alarms"})
         if await b.wait(lambda: b.ops("test-alarms"), 2):
             n0 = b.ops("test-alarms")[-1]["n"]
-        await b.press(SPACE)                         # held: the chord defers the pass, HOLD_S at most
-        check(await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7], 2.5 + HOLD_S + 3),
-              "a host holding SPACE past its time loses the role after the hold limit")
+        await b.tap(DOWN)                            # a removal armed defers the pass, HOLD_S at most
+        await b.tap(RIGHT)
+        check(await b.wait(lambda: "REMOVE MACHINE 2" in b.rows[5] and b.kinds(4)[-1] == bytes([4, 1])),
+              "the host arms a removal (FLAGS: its BREAK comes to the relay)")
+        t_arm = time.monotonic()
+        check(await a.wait(lambda: is_host(a) and "SPACE START" in a.rows[7], 2.5 + HOLD_S + 3)
+              and time.monotonic() - t_arm >= HOLD_S - 0.5,
+              f"a host with a removal armed past its time loses the role after the hold limit ({time.monotonic() - t_arm:.1f} s)")
+        check(await b.wait(lambda: b.kinds(4)[-1] == bytes([4, 0]) and "MACHINE 1 STARTS" in b.rows[7]
+                           and not any(r.endswith("REMOVE") for r in b.rows[1:4]), 3),
+              "its removal is disarmed (FLAGS off), nobody removed")
         if n0 is not None:
             await b.send({"op": "test-alarms"})
             await b.wait(lambda: len(b.ops("test-alarms")) >= 2, 2)
             n1 = b.ops("test-alarms")[-1]["n"]
-            check(n1 - n0 <= 6, f"alarms while SPACE was held: {n1 - n0} (bounded)")
-        await b.press(0)
+            check(n1 - n0 <= 6, f"alarms while a removal was armed: {n1 - n0} (bounded)")
         # A is host again, its time afresh. It removes B (a spoiler): the removal costs PENALTY_S, and alone its
         # time stands still; the next joiner waits for the rest of it
-        await a.press(SPACE); await a.press(SPACE | DOWN)
-        await a.wait(lambda: a.rows[2].endswith("REMOVE"))
-        await a.press(SPACE | DOWN | LEFT); await a.press(0)
+        await remove_row(a, 2)
         check(await a.wait(lambda: a.ops("members")[-1]["count"] == 1, 5), "the host removes the spoiler")
         await asyncio.sleep(PERMANENT_HOST_S)
         e = await Client("E").open(ip=test_ip())
@@ -1293,27 +1461,23 @@ async def t_permanent():
         t_join = time.monotonic()
         rest = PERMANENT_HOST_S - PENALTY_S
         await asyncio.sleep(max(0, t_join + rest - 2 - time.monotonic()))
-        check(a.hl[1] and not e.hl[1], "a host that removed one spoiler keeps the role for the rest of its time")
-        check(await e.wait(lambda: e.hl[1] and "SPACE START" in e.rows[7], 5) and await a.wait(lambda: not a.hl[1], 2),
+        check(is_host(a) and not is_host(e), "a host that removed one spoiler keeps the role for the rest of its time")
+        check(await e.wait(lambda: is_host(e) and "SPACE START" in e.rows[7], 5) and await a.wait(lambda: not is_host(a), 2),
               "and loses it when its time less the penalty has run with 2 machines")
         # E removes everyone who joins, at once: each removal costs it PENALTY_S; once that has used its
         # time, the next joiner is host as soon as it is in (the pass comes with the join)
-        await e.press(SPACE); await e.press(SPACE | DOWN)
-        await e.wait(lambda: e.rows[2].endswith("REMOVE"))
-        await e.press(SPACE | DOWN | LEFT); await e.press(0)
+        await remove_row(e, 2)
         await e.wait(lambda: e.ops("members")[-1]["count"] == 1, 5)
         js = []
         for k in range(10):
             jx = await Client("J%d" % k).open(ip=test_ip())
             await jx.join("PLAY")
             js.append(jx)
-            if await jx.wait(lambda: jx.hl[1] and "SPACE START" in jx.rows[7], 1.5):
+            if await jx.wait(lambda: is_host(jx) and "SPACE START" in jx.rows[7], 1.5):
                 break
-            await e.press(SPACE); await e.press(SPACE | DOWN)
-            await e.wait(lambda: e.rows[2].endswith("REMOVE"), 3)
-            await e.press(SPACE | DOWN | LEFT); await e.press(0)
+            await remove_row(e, 2, 3)
             await e.wait(lambda: e.ops("members")[-1]["count"] == 1, 3)
-        check(js[-1].hl[1] and await e.wait(lambda: not e.hl[1], 2) and len(js) <= math.ceil(PERMANENT_HOST_S / PENALTY_S) + 1,
+        check(is_host(js[-1]) and await e.wait(lambda: not is_host(e), 2) and len(js) <= math.ceil(PERMANENT_HOST_S / PENALTY_S) + 1,
               f"a host removing every joiner at once loses the role to a joiner ({len(js)} joins)")
         a = e                                        # (E stays, a member now)
         b = js[-1]
@@ -1323,22 +1487,22 @@ async def t_permanent():
         # role within its time and one countdown more (FLAGS' wait and the count)
         t0 = time.monotonic()
         cycles = 0
-        while b.hl[1] and time.monotonic() - t0 < PERMANENT_HOST_S + 2 + COUNTDOWN_S + 6:
+        while is_host(b) and time.monotonic() - t0 < PERMANENT_HOST_S + 2 + COUNTDOWN_S + 6:
             await b.tap(SPACE)
             if await b.wait(lambda: "BREAK CANCELS" in b.rows[6], 3):
                 await b.tap(BREAK)
-                await b.wait(lambda: "START CANCELLED" in b.rows[5] or not b.hl[1], 3)
+                await b.wait(lambda: "START CANCELLED" in b.rows[5] or not is_host(b), 3)
                 cycles += 1
             await asyncio.sleep(0.2)
         took = time.monotonic() - t0
-        check(not b.hl[1] and await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7], 3)
+        check(not is_host(b) and await a.wait(lambda: is_host(a) and "SPACE START" in a.rows[7], 3)
               and took <= PERMANENT_HOST_S + 2 + COUNTDOWN_S + 3,
               f"a host that starts and cancels again and again loses the role in its time ({cycles} cancels, {took:.1f} s)")
         check(not b.ops("start"), "(no match started meanwhile)")
         # the new host (A) starts and gives each match up at once (FORFEIT): a match it forfeited restarts
         # nothing and costs it PENALTY_S, so it loses the role within its time and a few rounds
         cycles = 0
-        while a.hl[1] and cycles < math.ceil(PERMANENT_HOST_S / PENALTY_S) + 2:
+        while is_host(a) and cycles < math.ceil(PERMANENT_HOST_S / PENALTY_S) + 2:
             st = await start_match([a, b])
             if not (st[0] and st[1]):
                 break
@@ -1348,10 +1512,10 @@ async def t_permanent():
             await a.wait(lambda: not a.in_match, 3)
             await b.up(end_msg(frame=2, players=((0, 0), (3, 0), (0, 0), (0, 0))))
             await b.wait(lambda: len(b.ops("room")) > n0, 5)
-            await a.wait(lambda: "SPACE START" in a.rows[7] or not a.hl[1], 5)
+            await a.wait(lambda: "SPACE START" in a.rows[7] or not is_host(a), 5)
             cycles += 1
             await asyncio.sleep(0.3)
-        check(await b.wait(lambda: b.hl[1] and "SPACE START" in b.rows[7], 4) and not a.hl[1]
+        check(await b.wait(lambda: is_host(b) and "SPACE START" in b.rows[7], 4) and not is_host(a)
               and cycles <= math.ceil(PERMANENT_HOST_S / PENALTY_S) + 1,
               f"a host that starts and forfeits again and again loses the role ({cycles} matches)")
         # B's time runs out in a countdown that ends by itself (A, its only other player, sits out: NOT ENOUGH
@@ -1360,8 +1524,8 @@ async def t_permanent():
         await b.tap(SPACE)
         if await a.wait(lambda: "PRESS BREAK TO SIT OUT" in a.rows[6], 4):
             await a.tap(BREAK)
-        check(await a.wait(lambda: a.hl[1] and "SPACE START" in a.rows[7], 2 + COUNTDOWN_S + 4) and not b.hl[1]
-              and not b.ops("start")[cycles:], "time out in a countdown that cancels itself: the pass comes with it")
+        check(await a.wait(lambda: is_host(a) and "SPACE START" in a.rows[7], 2 + COUNTDOWN_S + 4)
+              and await b.wait(lambda: not is_host(b), 2) and not b.ops("start")[cycles:], "time out in a countdown that cancels itself: the pass comes with it")
         cd = [await Client(n).open(ip=test_ip()) for n in "CD"]   # (A's address is blocked a while: E removed it)
         for x in cd:
             await x.join("PLAY")
@@ -1371,10 +1535,10 @@ async def t_permanent():
         await close_all(cd)
         await a.wait(lambda: a.ops("members")[-1]["count"] == 2)
         await asyncio.sleep(0.5)
-        host, other = (b, a) if b.hl[1] else (a, b)
+        host, other = (b, a) if is_host(b) else (a, b)
         awake.remove(host)
         await host.close()
-        check(await other.wait(lambda: "LEFT RIGHT MODE" in other.rows[7] and other.hl[1]), "the host leaves: the next one is host")
+        check(await other.wait(lambda: "LEFT RIGHT MODE" in other.rows[7] and is_host(other)), "the host leaves: the next one is host")
         awake.remove(other)
         await other.close()
         check(await v.wait(lambda: v.rows[1:3] == ["PLAY  EMPTY", "  JOIN TO HOST"], 5), "everybody gone: empty and still listed")
@@ -1398,7 +1562,7 @@ async def t_permanent():
             n = await Client("N").open()
             r = await n.join("PLAY")
             check(r and r["op"] == "room" and r["slot"] == 0, f"after a deploy-like loss PLAY is made afresh ({r})")
-            check(await n.wait(lambda: n.rows[0].startswith("ROOM PLAY") and "DEATHMATCH" in n.rows[0] and n.hl[1]
+            check(await n.wait(lambda: n.rows[0].startswith("ROOM PLAY") and "DEATHMATCH" in n.rows[0] and is_host(n)
                                and n.rows[1].endswith(" 0")), "its joiner the host, nothing of the old room")
             await n.close()
         else:
@@ -1936,7 +2100,7 @@ async def t_names_file():
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
-             t_frame_limits, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
+             t_frame_limits, t_winner_leaves, t_held_keys, t_host_menu, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
              t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
