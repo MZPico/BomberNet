@@ -76,7 +76,8 @@ AHEAD_MAX = 16                                  # an input at most this far past
 # 10 (PACE_AHEAD 9, 4, 3 for 2, 3, 4 machines). The frame it deals: a joiner deals N when its own highest
 # frame is N + the delay it follows (the host's delay byte of frame N - 1); the host when its highest is N +
 # its own delay byte there. The cost: a round trip over PACE_AHEAD frames (176 ms in a room of four) makes
-# the MZ wait
+# the MZ wait. A card whose User-Agent carries the token netq/1 (MZPico firmware with the 4 KB inbound ring:
+# "MZPico/v0.6.1 netq/1") keeps up by itself and is not paced; anything else, a bare "MZPico" included, is
 PACED = ("mz-800", "mz-800-emulator")           # the platforms paced so (on a JSON-lines connection)
 PACE_LINES = 9                                  # input lines it may have unread at most
 PACE_SILENT_S = 3.0                             # a paced member silent this long with lines held for frames up to
@@ -108,6 +109,11 @@ PLATFORMS = {"browser", "mz-800", "zx-spectrum-48k", "element-zx-128k", "zx-spec
              "atari-xl", "c64", "amiga", "atari-st", "pc-dos"}
 
 
+def keeps_up(ua: str) -> bool:
+    """an MZPico card that stores what arrives without its Z80: a User-Agent token netq/<n>, n >= 1"""
+    return ua.startswith("MZPico") and any(re.fullmatch(r"netq/(\d+)", t) and int(t[5:]) >= 1 for t in ua.split())
+
+
 class Conn:
     """One device connection: a WebSocket or a TCP JSON-lines stream (the
     native mz800emu transport, port TCP_PORT), same protocol on both."""
@@ -120,12 +126,14 @@ class Conn:
         self.queue: asyncio.Queue | None = None      # lasting rooms: posted messages, sent in order by a task
         self.closed = False
         self.platform, self.ip = "mz-800", ""        # TCP: the native mz800emu or the Unicard, an MZ-800
+        self.keeps_up = False                        # an MZPico card that needs no pacing (keeps_up)
         if ws:
             said, ua = ws.query_params.get("pf"), ws.headers.get("user-agent", "")
             if said in PLATFORMS: self.platform = said
             elif ua.startswith("MZPico"): self.platform = "mz-800"
             elif ua.startswith("Mozilla"): self.platform = "browser" if self.binary else "mz-800-emulator"
             else: self.platform = "other"
+            self.keeps_up = keeps_up(ua)
             # behind a proxy, uvicorn has put the client's address here already: it believes
             # X-Forwarded-For only from --forwarded-allow-ips (default 127.0.0.1), and takes
             # the header's rightmost address that is not such a proxy
@@ -627,7 +635,7 @@ class Entry:
         self.next_marker = 0
         self.forfeited = False
         self.seated = False
-        self.paced = not member.conn.binary and member.conn.platform in PACED
+        self.paced = not member.conn.binary and member.conn.platform in PACED and not member.conn.keeps_up
         self.held: list = []         # paced: (frame, line) not sent yet, in order
         self.dealing = -1            # paced: the frame it deals, as estimated from its highest (-1: before frame 0)
         self.nonzero = False         # a player byte other than 0 seen in this match (AWAY)
