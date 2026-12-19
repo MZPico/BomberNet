@@ -15,10 +15,11 @@ go between the matches. Please break it before the players do.
 
 The title screen shows `0.4.0-RC2` at the bottom right.
 
-**New in rc2:** the highlighted row in the lobby is an inverse bar; your
-player no longer jumps back a step in the browser version; SPACE (or fire,
-or ENTER) acts as soon as it is pressed on the title screen and in the
-lobby; a room with three or four machines and an MZ-800 no longer freezes
+**New in rc2:** the highlighted row in the lobby is an inverse bar; the
+other players no longer step back a cell in the browser, PC, Amiga and
+Atari ST versions; SPACE (or fire) acts as soon as it is pressed on the
+title screen and in the lobby, and ENTER works like SPACE in the lobby and
+when typing; a room with three or four machines and an MZ-800 no longer freezes
 at the start. If you tested rc1, please load the rc2 files.
 
 ## The staging relay
@@ -83,8 +84,8 @@ Please try:
    once?
 9. **Join from the website.** On the BomberNet page, pick an open room and
    press Join: the browser game should open and ask "Join room ...?".
-10. **The title screen and typing.** SPACE, fire or ENTER opens a row as
-    soon as it is pressed. In a code or a name, ENTER confirms, BREAK puts
+10. **The title screen and typing.** SPACE or fire opens a row as soon as
+    it is pressed. In a code or a name, ENTER confirms, BREAK puts
     back what was there before, and a key that cannot be used gives a low
     tone. Names take digits, except on the Spectrum.
 11. **Mixed machines.** Any machines in one room, as many different ones as
