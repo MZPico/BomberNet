@@ -68,14 +68,16 @@ Non-goals:
 
 
         WAITING FOR PLAYERS
-        LISTED YES - UP DOWN
+             LISTED YES
     LEFT RIGHT MODE  BREAK LEAVE
    ```
 
-   Row 0 is the room, rows 1-4 the machines (the member's own row
+   Row 0 is the room, rows 1-4 the machines (a member's own row
    highlighted, its scores on the right), row 5 what is happening, rows 6
-   and 7 the keys. These are `relay.py`'s lines; they can change on the
-   relay without a new build.
+   and 7 the keys. The host's lobby is a menu, as the title is: a cursor
+   bar, here on row 0, which UP and DOWN move and LEFT and RIGHT change
+   (see "Keys and rates"). These are `relay.py`'s lines; they can change on
+   the relay without a new build.
 
    If another room already uses ANNA, row 0 says `ANNA TAKEN - ROOM KQZT`
    and the room keeps its random code.
@@ -208,7 +210,7 @@ then, and lines left in the queue would be drawn late.
 | 0x01 LINE | `01, row (bits 0-2) + 0x80 for highlight, up to 30 characters` | replaces lobby row 0..7. A shorter text leaves the rest of the row blank |
 | 0x02 SETUP | `02, mode, total players 1..4, table[4], delay 1..8` | the next match, sent right before `start`. `table` is the game's existing seat table: one byte per player, `slot * 4 + local index`, 0xFF for none |
 | 0x03 GO | `03, code[4]` | leave this room and join that code the normal way (the list room) |
-| 0x04 FLAGS | `04, flags` | bit 0: BREAK goes to the relay as a KEYS bit instead of leaving the room (during the start countdown). The relay sends it at the start of the countdown and clears it at the end |
+| 0x04 FLAGS | `04, flags` | bit 0: BREAK goes to the relay as a KEYS bit instead of leaving the room (during the start countdown, and on the host's machine while a removal is armed). The relay sends it at the start of the countdown and clears it at the end; for the host, at an arm and at the disarm or the removal |
 
 **Lines.** The lobby box holds 8 rows of 30 columns (today's title box,
 `MENU_W` 34, minus the frame and a margin). The characters are those that
@@ -220,14 +222,24 @@ core/video.c). The yellow of the menu's values was too weak a mark for it.
 The relay pads and centres, and each member gets its own text: only the
 host sees `SPACE START` and the LISTED row.
 
-**Keys and rates.** The host's keys:
+**Keys and rates.** The host's lobby is a menu, as the title menu is
+(Decision 19). Its keys:
 
-- SPACE or fire starts, when it is let go;
-- LEFT and RIGHT change the mode;
-- UP and DOWN switch LISTED;
-- SPACE held with UP or DOWN, then LEFT or RIGHT: removes a machine (see
-  "The host removes a machine");
+- SPACE or fire starts the countdown **when pressed**, with 2 or more
+  players. A SPACE held from a match, or across a BREAK, is no press;
+- UP and DOWN move a cursor bar over the host's rows: MODE (row 0), the
+  other machines' rows (2 to 4) and LISTED (row 6). It stops at the top
+  and the bottom. A permanent room has no LISTED stop. The cursor starts
+  on MODE and goes back to it after each match, and the host's own row is
+  not highlighted (the bar is the cursor);
+- LEFT or RIGHT changes the cursor's row: on MODE the mode, on LISTED
+  LISTED, on a machine it arms that machine's removal, and a second LEFT
+  or RIGHT removes it (see "The host removes a machine");
 - during the countdown, BREAK cancels.
+
+A joystick that drifts as fire is pressed still starts: fire is acted on
+first in a KEYS that has both, and a drift a read earlier only moves the
+cursor.
 
 Another member's BREAK during the countdown sits that member out. BREAK at
 any other time is handled locally: in the lobby it leaves the room. In the
@@ -354,27 +366,38 @@ A room is the host's: someone who joined to spoil it, or a machine left
 behind in it, can be removed. The relay draws the whole lobby and reads every
 member's KEYS, so this is the relay's alone, with the key bits every game
 build already sends (UP, DOWN, LEFT, RIGHT, SPACE; BREAK reaches the relay
-only in the countdown). Every one of them already meant something to the
-host, so the gesture is a chord on SPACE, and **SPACE now starts when it is
-let go** rather than when pressed:
+only while FLAGS asks for it). With the host's lobby a menu (Decision 19):
 
-- the host holds SPACE (fire) and presses DOWN or UP: a marker steps over
-  the other machines' rows, wrapping round, never onto the host's own;
-- with SPACE still held, LEFT or RIGHT removes the marked machine;
-- SPACE let go after the marker moved starts nothing, and LISTED and the
-  mode stay as they were (UP, DOWN, LEFT and RIGHT act as before only
-  without SPACE).
+- the host moves the cursor with DOWN (or UP) onto a machine's row; row 4
+  then reads `LEFT OR RIGHT TO REMOVE`;
+- LEFT or RIGHT arms the removal: the row reads `REMOVE` at its right, and
+  rows 5 to 7 read `REMOVE MACHINE 2`, `LEFT OR RIGHT AGAIN - YES`,
+  `UP DOWN OR SPACE - NO`. The relay sends FLAGS with `FLAG_BREAK`
+  meanwhile, as in the countdown, so that the host's BREAK comes to the
+  relay instead of leaving the room;
+- a second LEFT or RIGHT removes the machine. The cursor stays on the row,
+  now the next machine's, unarmed: a third press would only arm that one;
+- UP, DOWN, SPACE or BREAK disarm it instead (UP and DOWN move on as well,
+  SPACE does not start). So does the machine leaving by itself. Each
+  disarm sends FLAGS 0. A BREAK pressed before the arm's FLAGS has arrived
+  still leaves the room, as BREAK in the lobby always did.
 
-A SPACE held from a match, or across a BREAK, still starts nothing (it is no
-press in this lobby). Only in the lobby: while a match runs (the host sat it
-out or forfeited) the chord does nothing. The host leaving makes the next
-member host, who may remove in turn.
+The FLAGS change needs no game change: every 0.4.0 build (rc1 included)
+takes FLAGS at any time in the lobby, sends BREAK as a KEYS bit while it is
+on, and ignores BREAK after any FLAGS change until the key is let go.
 
-The host's screen: row 4 reads `HOLD SPACE - DOWN TO REMOVE` while 2 or 3
-machines are in (the free row below the members; a full room has none, and
-docs/setup/README.md says it too). The marked row is highlighted with
-`REMOVE` at its right, and rows 5 to 7 read `REMOVE MACHINE 2`, `LEFT OR
-RIGHT - YES`, `LET GO OF SPACE - NO`.
+Only in the lobby: while a match runs (the host sat it out or forfeited)
+the keys do nothing. The host leaving makes the next member host, who may
+remove in turn.
+
+Row 4 reads `DOWN TO A MACHINE TO REMOVE` on the host's screen while 2 or 3
+machines are in and the cursor is not on a machine (the free row below the
+members; a full room has none, and docs/setup/README.md says it too).
+
+Until December 2026 (0.4.0-rc1's first relay) removing was a chord: SPACE
+held, UP or DOWN moved a marker, LEFT or RIGHT removed, and SPACE started
+when it was let go. A joystick drifting as fire was pressed turned a start
+into a marker, and the release then started nothing.
 
 The removed machine is out of the room at once: its row and its local
 players leave everyone's lobby, the registry row follows. Its own rows 5 to
@@ -793,8 +816,8 @@ for BomberNet's game id only, never made by a player:
   relay draws both (verified with the netsim's `permanent` scenario and two
   emulated Spectrums, `PERMANENT=PLAY tools/lockstep_zx.py`).
 - **Otherwise a lasting room.** The host passes on, removes machines, names
-  show, matches run as anywhere. Only LISTED is fixed: the host's UP and
-  DOWN do nothing there, and row 6 reads `OPEN TO ALL - ALWAYS LISTED`.
+  show, matches run as anywhere. Only LISTED is fixed: the host's cursor
+  has no LISTED stop there, and row 6 reads `OPEN TO ALL - ALWAYS LISTED`.
 - **No squatting on the host role.** A host has `RELAY_PERMANENT_HOST_S`
   (120 s) of host time to start a match. It runs only while 2 or more
   machines are in, in the lobby or a countdown (a start cancelled again and
@@ -814,15 +837,20 @@ for BomberNet's game id only, never made by a player:
   passes to the next machine in join order, as if the host had left; the old
   host stays as a member, last in join order, and everybody's row 5 says
   `ANNA IS HOST NOW` (the new host's name, else `MACHINE 1 IS HOST NOW`: its
-  row is 1). A host holding SPACE (the chord) is passed over at most
-  `RELAY_PERMANENT_HOLD_S` (10 s) after the pass came due; then the pass
-  happens anyway, and its chord is cleared.
+  row is 1). A host with a removal armed is passed over at most
+  `RELAY_PERMANENT_HOLD_S` (10 s) after the pass came due, so that a press
+  a moment late does not remove a machine from the next host's room; then
+  the pass happens anyway, and the removal is disarmed (FLAGS 0). Starting
+  and cancelling (the countdown is host time) and starting and forfeiting
+  (a forfeited match keeps the time used and costs the 30 s) stay closed
+  with SPACE starting on press: a start is no more than it was.
   The production relay keeps the time used, and since when it runs, in the
   room's record (written when it starts or stops running, at a removal and
   at a pass, not at every key), with the new join order: an eviction neither
   resets it nor passes twice. It sets one alarm for the time's real end
   (only while it runs) or the hold's end, never one in the past. Measured
-  with a squatting script (the host holds SPACE and moves the marker, a
+  with a squatting script (the host held SPACE and moved the marker, as the
+  chord was then; an armed removal holds the same way, a
   joiner comes and goes every 3 s) at test times (8 s, hold 3 s): the role
   passed every 10 s or so, 24 alarms a minute; at the real times about 3
   alarms per pass, some 80 an hour per squatted room, plus the registry's own
@@ -1121,7 +1149,7 @@ them for the tests. The defaults:
 | `RELAY_PERMANENT_BUILD` | 0x0800 | the only build the permanent rooms take (bumped with each `BUILD_ID`) |
 | `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long, with 2 machines in, passes the role on |
 | `RELAY_PERMANENT_REMOVE_PENALTY_S` | 30 | ... each machine it removes costs it this much of that time |
-| `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while it holds SPACE, for this long at most |
+| `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while a removal is armed, for this long at most |
 
 `relay.py` has two more: `RELAY_TICK_S` (1), how often its timers are
 checked, and `RELAY_DELAY` (0: measured), a test's fixed input delay for
@@ -1729,8 +1757,9 @@ The owner's answers to the earlier open questions:
     rate.) A chosen code obeys the same limit, as it could test codes
     too: every claim counts as an attempt.
 15. **The host removes a machine** (#47, December 2026). In the lobby the
-    host holds SPACE, moves a marker with UP or DOWN and removes the marked
-    machine with LEFT or RIGHT; SPACE therefore starts when it is let go.
+    host held SPACE, moved a marker with UP or DOWN and removed the marked
+    machine with LEFT or RIGHT; SPACE therefore started when it was let go.
+    Decision 19 replaced the chord with a menu.
     The removed machine reads `THE HOST REMOVED THIS MACHINE`, is dropped
     (`ROOM CLOSED OR CONNECTION LOST`), and its address (IPv6 per /64) may
     not join that room again for a minute (`RELAY_REMOVED_S`, 60 s:
@@ -1757,6 +1786,15 @@ The owner's answers to the earlier open questions:
     allowlist; a blocked name is no name, silently. The filter is best
     effort, and the host's remove-a-machine key (#47) is the remedy. The
     names, filtered, are in the registry and in `GET /net/rooms`.
+19. **The host's lobby is a menu** (December 2026, replacing Decision 15's
+    chord). The owner chose it over keeping the chord with a visible
+    release start: SPACE (fire) starts the countdown when pressed; UP and
+    DOWN move a cursor bar over MODE, the other machines and LISTED; LEFT
+    or RIGHT change the row, or on a machine arm its removal, which a
+    second LEFT or RIGHT confirms; UP, DOWN, SPACE or BREAK disarm it. The
+    same keys as the title menu, and a joystick drifting as fire is pressed
+    starts. Relay only: it applies to every 0.4.0 build, rc1 included. See
+    "Keys and rates" and "The host removes a machine".
 
 New since the first version: choosing a room on the machine (the list
 room), host-chosen codes, private rooms, the failed-join limit, and AWAY. The
