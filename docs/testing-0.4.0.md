@@ -64,7 +64,7 @@ Please try:
 4. **Player names.** The NAME row on the title screen: does your name show
    in the lobby, in the room list, in "... WINS THE MATCH" and on the web
    page? Open NAME again: typing should add to the end of your name, and
-   BREAK should put the old name back.
+   BREAK (ESC on the Atari XL) should put the old name back.
 5. **PLAY and CZSK**, the two rooms that are always open: join them by code
    or from the top of the list.
 6. **The host's lobby and removing a machine.** The host's lobby now works
@@ -84,10 +84,12 @@ Please try:
    once?
 9. **Join from the website.** On the BomberNet page, pick an open room and
    press Join: the browser game should open and ask "Join room ...?".
-10. **The title screen and typing.** SPACE or fire opens a row as soon as
-    it is pressed. In a code or a name, ENTER confirms, BREAK puts
-    back what was there before, and a key that cannot be used gives a low
-    tone. Names take digits, except on the Spectrum.
+10. **The title screen and typing.** With NETWORK set to HOST or JOIN,
+    SPACE or fire opens the code entry (on the NAME row: the name entry)
+    as soon as it is pressed; with NETWORK OFF it starts a game. In a code
+    or a name, ENTER confirms, BREAK (ESC on the Atari XL) puts back what
+    was there before, and a key that cannot be used gives a low tone.
+    Names take digits, except on the Spectrum.
 11. **Mixed machines.** Any machines in one room, as many different ones as
     you have.
 
