@@ -93,17 +93,19 @@ class Client:
         self.inputs = []             # (slot, frame, data hex) of input lines
         self.changed = asyncio.Event()
 
-    async def open(self, query="", ip=None, bin=False, game=GAME):
-        """the connection's settings; it opens with the first message"""
+    async def open(self, query="", ip=None, bin=False, game=GAME, ua=None):
+        """the connection's settings; it opens with the first message (ua: its User-Agent)"""
         self.url = URL + "?game=%d" % game + query + ("&bin=1" if bin else "")
         self.headers = {"X-Forwarded-For": ip} if ip else None
+        self.ua = ua
         self.ws = self.reader = self.beat = None
         return self
 
     async def connect(self, first):
         """the room in the URL, for the production relay: create=1, or the code joined"""
         url = self.url + ("&code=" + first["code"] if first.get("op") == "join" else "&create=1")
-        self.ws = await websockets.connect(url, additional_headers=self.headers)
+        ua = {"user_agent_header": self.ua} if self.ua else {}
+        self.ws = await websockets.connect(url, additional_headers=self.headers, **ua)
         self.reader = asyncio.create_task(self._read())
         self.beat = asyncio.create_task(self._beat())
 
@@ -1056,6 +1058,130 @@ async def t_frame_limits():
     await close_all([a, b, p])
 
 
+async def synced(c):
+    """every line the relay posted to c before c's ping is in (one connection's messages arrive in order)"""
+    t = random.randint(1, 1 << 30)
+    await c.send({"op": "ping", "t": t})
+    return await c.wait(lambda: any(e.get("op") == "pong" and e.get("t") == t for e in c.ops("pong")))
+
+
+def frames_got(c, slot=None):
+    return [x[1] for x in c.inputs if slot is None or x[0] == slot]
+
+
+async def paced_room(n, host_paced, query="&pf=mz-800", ua=None):
+    """n machines, one of them an MZ-800 on a JSON-lines connection (paced): the host or the last joiner"""
+    cs = [await Client(chr(65 + i)).open() for i in range(n - 1)]
+    mz = await Client("Z").open(query=query, ua=ua)
+    cs = [mz] + cs if host_paced else cs + [mz]
+    await cs[0].create()
+    for x in cs[1:]:
+        await x.join(cs[0].code)
+    for x in cs:
+        await x.wait(lambda x=x: x.rows[0].startswith("ROOM") and x.rows[n].strip())
+    await start_match(cs)
+    return cs, mz, mz.kinds(2)[-1][7]            # SETUP's delay
+
+
+async def t_paced():
+    print("-- an MZPico's input lines paced (its card keeps 10 lines and drops more)")
+    (a, b, c), _, d = await paced_room(3, False)
+    k = 9 // 2                                   # the relay's PACE_AHEAD for 3 machines: 2 x k lines under 10
+    for f in range(20):                          # A and B far ahead (the host's last byte: the delay)
+        await a.input(f, "000000%02x" % d)
+        await b.input(f, "00000000")
+    await a.wait(lambda: (1, 19, "00000000") in a.inputs)
+    await b.wait(lambda: (0, 19, "000000%02x" % d) in b.inputs)   # (the relay has dealt with every line)
+    await synced(c)
+    check(sorted(frames_got(c)) == sorted(list(range(k)) * 2),
+          f"before it sends: the others' frames 0..{k - 1} only ({sorted(frames_got(c))})")
+    check(len(frames_got(a, 1)) == 20, "the others get every line at once")
+    for f in range(d + 1):                       # its start's frames and frame 0's send: it deals frame 0
+        await c.input(f, "00000000")
+    await synced(c)
+    check(max(frames_got(c)) == k and len(frames_got(c)) == 2 * (k + 1), f"dealing frame 0: up to frame {k} ({max(frames_got(c))})")
+    for f in range(d + 1, d + 11):
+        await c.input(f, "00000000")
+    await synced(c)
+    check(max(frames_got(c)) == 10 + k, f"dealing frame 10: up to frame {10 + k} ({max(frames_got(c))})")
+    if await evict(c):                           # (the production relay: the held lines survive a reload)
+        print("     (evicted)")
+    await c.input(d + 11, "00000000")
+    await synced(c)
+    check(max(frames_got(c)) == 11 + k, f"(after a reload on the production relay) dealing frame 11: up to frame {11 + k}")
+    check(frames_got(c, 0) == list(range(12 + k)) and frames_got(c, 1) == list(range(12 + k)),
+          "each slot's frames in order, none lost, none twice")
+
+    await b.close()                              # B gone: its slot's markers, from frame 20, paced too
+    for f in range(20, 26):
+        await a.input(f, "000000%02x" % d)
+    await a.wait(lambda: (1, 25, MARK) in a.inputs, 3)   # (the relay has written them)
+    await synced(c)
+    check(max(frames_got(c, 1)) == 11 + k, f"the markers wait as the lines did ({max(frames_got(c, 1))})")
+    for f in range(d + 12, d + 23):              # it deals frame 22
+        await c.input(f, "00000000")
+    await c.wait(lambda: (1, 25, MARK) in c.inputs and (0, 25, "000000%02x" % d) in c.inputs, 3)
+    check(frames_got(c, 1)[20:] == list(range(20, 26)) and all(x[2] == MARK for x in c.inputs if x[0] == 1 and x[1] >= 20),
+          "then the markers come, in order")
+
+    h = 40                                       # the estimate gone wrong: the host says delay 8, C keeps its own;
+    for f in range(26, h + 1):                   # both at frame 40 (level: the stall rule waits), C dealing 32 by
+        await a.input(f, "00000008")             # the estimate, so lines up to its highest are held
+    for f in range(d + 23, h + 1):
+        await c.input(f, "00000000")
+    await a.wait(lambda: (2, h, "00000000") in a.inputs)
+    await synced(c)
+    held_at = time.monotonic()
+    check(max(frames_got(c, 0)) == 32 + k, f"a wrong estimate: frames up to {32 + k} only ({max(frames_got(c, 0))})")
+    got = await c.wait(lambda: h in frames_got(c, 0), 6)
+    check(got and time.monotonic() - held_at > 2, f"silent 3 s: those up to its own highest go "
+          f"({time.monotonic() - held_at:.1f} s)")
+    await close_all([a, c])
+
+    print("-- paced: an MZPico host of four, its delay going up")
+    (c, a, b, x), _, d = await paced_room(4, True)
+    k = 9 // 3
+    for f in range(40):
+        for y in (a, b, x):
+            await y.input(f, "00000000")
+    for y in (a, b):
+        await y.wait(lambda y=y: (3, 39, "00000000") in y.inputs)
+    await x.wait(lambda: (2, 39, "00000000") in x.inputs)
+    for f in range(d):                           # its start: frames 0..d-1, no figure yet
+        await c.input(f, "00000000")
+    await synced(c)
+    check(max(frames_got(c)) == k - 1 and len(frames_got(c)) == 3 * k, f"before frame 0: up to frame {k - 1}, {3 * k} lines")
+    sent, delay, ok = d - 1, d, True
+    for n in range(12):                          # it deals n; at 5 it goes up one: two frames sent
+        if n == 5:
+            delay += 1
+        while sent < n + delay:
+            sent += 1
+            await c.input(sent, "000000%02x" % delay)
+        await synced(c)
+        ok = ok and max(frames_got(c)) == n + k
+    check(ok, f"dealing n (the delay up at 5): the others up to n + {k} exactly, 3 x {k} lines unread at most")
+    await close_all([c, a, b, x])
+
+    print("-- the User-Agent: a card that says netq/1 is not paced, any other MZPico is")
+    for ua, paced in (("MZPico", True), ("MZPico/v0.6.1 netq/1", False), ("MZPico netq/1", False),
+                      ("MZPico netq/0", True), ("MZPico netq/1x", True)):
+        (a, b, c), _, d = await paced_room(3, False, query="", ua=ua)
+        k = 9 // 2
+        for f in range(20):                      # A and B far ahead; C sends nothing
+            await a.input(f, "000000%02x" % d)
+            await b.input(f, "00000000")
+        await a.wait(lambda: (1, 19, "00000000") in a.inputs)
+        await b.wait(lambda: (0, 19, "000000%02x" % d) in b.inputs)
+        if not paced:
+            await c.wait(lambda: len(frames_got(c)) == 40, 3)
+        await synced(c)
+        want = sorted(list(range(k)) * 2) if paced else sorted(list(range(20)) * 2)
+        check(sorted(frames_got(c)) == want, f"{ua!r}: " + (f"paced, frames 0..{k - 1} only" if paced else "not paced, all 20 frames at once")
+              + f" ({len(frames_got(c))} lines)")
+        await close_all([a, b, c])
+
+
 async def t_winner_leaves():
     print("-- a deathmatch winner leaving after its END")
     a, b = await lasting_room(2)
@@ -1936,7 +2062,7 @@ async def t_names_file():
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
-             t_frame_limits, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
+             t_frame_limits, t_paced, t_winner_leaves, t_held_keys, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
              t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()

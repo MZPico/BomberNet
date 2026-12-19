@@ -79,6 +79,30 @@ States (NETSTATUS byte 0): 0 NO_LINK (no WiFi / relay unreachable),
 Errors (status byte 2 on ERROR): 6 build mismatch, 7 room unknown/full,
 8 not in a room, 9 not linked, 10 bad parameter, 11 buffer full.
 
+A card with the inbound ring (firmware with `netq/1`, below) that still
+finds no room for a line from the relay does not drop it silently:
+NETSTATUS then reads state 5 DROPPED with byte 7 (last error) 11, and the
+card closes its socket. The game gives up as on any DROPPED (CONNECTION
+LOST) at once, not after its 10 s timeout.
+
+**The card's User-Agent.** The MZPico firmware names itself in the
+WebSocket handshake: `User-Agent: MZPico/<firmware version> netq/1`
+(`MZPico netq/1` in a build without a version). Firmware up to v0.6.0 sent
+a bare `MZPico`. The token `netq/<n>` says how the card buffers what the
+relay sends:
+
+- `netq/1`: core 0 stores every line as it arrives, in a 4 KB ring (an
+  input line as a 9-byte record, about 450 of them), without waiting for a
+  Z80 command; an overflow is reported as above. The relay sends this card
+  its input lines unpaced.
+- No token (`MZPico`): 10 lines, emptied only by Z80 commands, the rest
+  dropped. The relay paces its input lines (`input` in *Lasting rooms*).
+
+Both relays (`relay/relay.py` `keeps_up`, mz-catalog `net.js` `keepsUpOf`)
+skip pacing only for a User-Agent that starts with `MZPico` and has a
+whitespace-separated token `netq/<n>` with n >= 1; anything else keeps the
+pacing. A later firmware that changes this promise bumps n.
+
 ## Relay
 
 Production: a Durable Object per room in the mzpico.com site Worker
@@ -271,7 +295,7 @@ leaves the room. Any key clears AWAY.
 | `ready` | ignored |
 | `members` | `{"op":"members","count":n,"ready":0}` on joins and leaves and at the end of a match |
 | `start` | at the end of the countdown, to the match's roster only: a new `seed`, `frame` 0, `mask` = the roster's slots |
-| `input` | relayed only to the roster members still in the match; the relay also writes the gone marker. A frame more than 16 past the member's highest so far, or above 65535, is refused (error 10): a machine sends its frames one after another, so a jump is a fault. (The devices hold 32 frames from the one they deal next: a peer's keys come at most twice the input delay + 1 past it, 17 frames at delay 8; netdev_soft.c held 16 until 0.4.0, and at delay 8 a peer's frame F + 16 took frame F's place, a desync) |
+| `input` | relayed only to the roster members still in the match; the relay also writes the gone marker. A frame more than 16 past the member's highest so far, or above 65535, is refused (error 10): a machine sends its frames one after another, so a jump is a fault. (The devices hold 32 frames from the one they deal next: a peer's keys come at most twice the input delay + 1 past it, 17 frames at delay 8; netdev_soft.c held 16 until 0.4.0, and at delay 8 a peer's frame F + 16 took frame F's place, a desync). To an MZ-800 on a JSON-lines connection (the MZPico card, or an emulated one) the relay paces the others' lines: it sends frame F only once that machine deals frame F - 9, - 4 or - 3 in a room of 2, 3 or 4 machines, so that at most 9 lines are unread when it goes quiet (the frame it deals: its own highest frame less the delay it follows, the host's delay byte; after 3 s of its silence with lines held for frames up to its own highest, those). The card's firmware up to v0.6.0 buffers only 10 lines and drops more while the MZ draws a stage, and two browsers ahead of it filled that buffer at a match's start: a frame was lost and the match froze). A card whose User-Agent carries the token `netq/1` is not paced (see *The card's User-Agent*) |
 | `dropped` | only to a member the relay removes (its own slot: silent, lost, a missing END), and `slot: -1` to everyone when the room closes (idle) |
 | `hash` | as today among the players, for a frame the member has sent input for and within the last 256 frames hashed; others are ignored |
 | `desync` | as today, to the players; then the room goes back to the lobby |
