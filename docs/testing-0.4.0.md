@@ -6,14 +6,20 @@ go between the matches. Please break it before the players do.
 
 ## Where to get it
 
-- **GitHub:** the pre-release *BomberNet 0.4.0-rc1 (test build)* on the
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc2 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
 - **The browser version** on the BomberNet page of
   [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
   the test build when the test build is published.
 
-The title screen shows `0.4.0-RC1` at the bottom right.
+The title screen shows `0.4.0-RC2` at the bottom right.
+
+**New in rc2:** the highlighted row in the lobby is an inverse bar; your
+player no longer jumps back a step in the browser version; SPACE (or fire,
+or ENTER) acts as soon as it is pressed on the title screen and in the
+lobby; a room with three or four machines and an MZ-800 no longer freezes
+at the start. If you tested rc1, please load the rc2 files.
 
 ## The staging relay
 
@@ -61,8 +67,7 @@ Please try:
 5. **PLAY and CZSK**, the two rooms that are always open: join them by code
    or from the top of the list.
 6. **The host's lobby and removing a machine.** The host's lobby now works
-   like the title menu (the relay changed; your rc1 file stays). One row is
-   highlighted (yellow text in rc1): UP and DOWN move the highlight over the
+   like the title menu. One row is highlighted: UP and DOWN move the highlight over the
    mode, the other machines and LISTED; LEFT and RIGHT change the mode or
    LISTED; SPACE (or fire) starts as soon as it is pressed. To remove a
    machine, move the highlight onto its row and press LEFT or RIGHT: the row
@@ -78,14 +83,18 @@ Please try:
    once?
 9. **Join from the website.** On the BomberNet page, pick an open room and
    press Join: the browser game should open and ask "Join room ...?".
-10. **Mixed machines.** Any machines in one room, as many different ones as
+10. **The title screen and typing.** SPACE, fire or ENTER opens a row as
+    soon as it is pressed. In a code or a name, ENTER confirms, BREAK puts
+    back what was there before, and a key that cannot be used gives a low
+    tone. Names take digits, except on the Spectrum.
+11. **Mixed machines.** Any machines in one room, as many different ones as
     you have.
 
 ## Tell us how it went
 
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
-whether it worked or not. As the version write `0.4.0-RC1` and the file
+whether it worked or not. As the version write `0.4.0-RC2` and the file
 you loaded, and choose the relay you actually used: "The staging relay", or
 "My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.
