@@ -419,10 +419,11 @@ def entry_cancel(m, net, letters):
     tap(m, 'SPACE', 4)
     until(lambda: m.code() == '----' and m.has('ROOM CODE'), 200, f'{m.name}: the code entry')
     for ch in letters: tap(m, ch, 3)
+    until(lambda: m.code().startswith(letters), 50, f'{m.name}: "{letters}" typed')
     m.z.press('CAPS SHIFT', 'SPACE'); frames(4); m.z.release('CAPS SHIFT', 'SPACE')
     menu = lambda: m.rd('_shadow_vram', 1000)[19 * 40 + 3] == 0x22   # the title menu's SELECT arrow (row 20, 24 rows)
     frames(40)
-    check(menu() and not m.has('CONNECTING') and m.code().startswith(letters) and '-' in m.code(),
+    check(menu() and not m.has('CONNECTING') and m.code() == '----',      # (BREAK puts the code back as it was)
           f'{m.name}: BREAK cancels the code entry ({"HOST" if net == 1 else "JOIN"}, "{letters}" typed)')
 
 

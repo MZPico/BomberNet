@@ -11,7 +11,7 @@ forfeit, breakhold, hostforfeit, caps, spaceafter, shorttap, heldspace, heldaway
 four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
-guess of a late machine's player). Every match's
+guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
 
   RELAY_PORT=18765         the relay's WebSocket port (the TCP one: + 1)
@@ -1096,6 +1096,147 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
              'aftermatch': aftermatch, 'delay8': delay8}
+
+# ---------------- the title's and the entries' keys ----------------
+
+def name_entry(m):
+    """m opens its name entry: the NAME row (the last, DOWN until there), SPACE"""
+    wait(m.menu, 10, f'{m.name}: on the title')
+    m.setv('menu_net', 1); time.sleep(0.2)
+    for _ in range(8): m.tap(DOWN, 0.08)
+    m.tap(SPACE)
+    wait(lambda: m.has('TYPE YOUR NAME') and m.has('BREAK CANCEL'), 5, f'{m.name}: the name entry, BREAK CANCEL')
+
+
+def entered(m): return m.rows[3].replace(' ', '')
+
+
+def onpress(port):
+    """with the network on, SPACE opens the code entry as it goes down, and the press held is no SPACE there;
+    player 1 on key set B (netsim's stand-in for a joystick) opens it with its fire"""
+    a, b = Machine('A', port), Machine('B', port)
+    try:
+        wait(a.menu, 10, 'A: on the title')
+        a.setv('menu_net', 1); time.sleep(0.2)
+        a.keys(SPACE)
+        wait(lambda: a.has('CHOOSE A ROOM CODE'), 3, 'A: the code entry with SPACE still down')
+        time.sleep(0.6)
+        assert a.has('CHOOSE A ROOM CODE'), 'the held SPACE confirmed the code: ' + a.text()
+        a.keys(0); time.sleep(0.4)
+        assert a.has('CHOOSE A ROOM CODE'), 'SPACE let go confirmed the code: ' + a.text()
+        a.tap(SPACE)
+        wait(lambda: a.has('LEFT RIGHT MODE') or a.has('SPACE START'), 10, 'A: the lobby after a fresh SPACE')
+        wait(b.menu, 10, 'B: on the title')
+        b.setv('menu_net', 2); b.setv('input1', 2); time.sleep(0.2)
+        b.cmd('keysb 10'); time.sleep(0.3); b.cmd('keysb 0')
+        wait(lambda: b.has('TYPE THE ROOM CODE'), 5, "B: the code entry from player 1's fire")
+        b.cmd(f'type {a.get("code")}')
+        wait(lambda: b.has('SPACE JOIN'), 5, 'B: the code typed')
+        b.cmd('keysb 10'); time.sleep(0.3); b.cmd('keysb 0')
+        wait(lambda: b.has('MACHINE 1 STARTS'), 10, "B: joined with player 1's fire")
+    finally:
+        for m in (a, b): m.close()
+
+
+def rename(port):
+    """the name entry opens on the first blank, so letters typed append to the old name (digits typed too);
+    BREAK puts the old name back"""
+    a = Machine('A', port)
+    try:
+        assert set_name(a, 'ANNA') == 'ANNA'
+        name_entry(a)
+        assert entered(a) == 'ANNA----', entered(a)
+        a.cmd('type XY')
+        wait(lambda: entered(a) == 'ANNAXY--', 5, 'A: XY after ANNA')
+        a.tap(SPACE)
+        wait(a.menu, 5, 'A: back on the title')
+        name_entry(a)
+        a.cmd('type Z9')
+        wait(lambda: entered(a) == 'ANNAXYZ9', 5, 'A: Z9 typed')
+        a.brk(1)
+        wait(a.menu, 5, 'A: BREAK, back on the title')
+        a.brk(0)
+        name_entry(a)
+        assert entered(a) == 'ANNAXY--', 'BREAK kept the edit: ' + entered(a)
+        a.brk(1); wait(a.menu, 5, 'A: BREAK again'); a.brk(0)
+        host(a)
+        wait(lambda: a.has('1 ANNAXY   PC'), 5, 'A: the name in the room')
+    finally:
+        a.close()
+
+
+def partial(port):
+    """the code entry: SPACE with one to three letters, and a digit, get the error tone and change nothing;
+    BREAK cancels; UP with SPACE in one frame on the blank code hosts a random code (not the stepped A---)"""
+    a = Machine('A', port)
+    try:
+        wait(a.menu, 10, 'A: on the title')
+        a.setv('menu_net', 1); time.sleep(0.2)
+        a.tap(SPACE)
+        wait(lambda: a.has('CHOOSE A ROOM CODE') and a.has('BREAK CANCEL'), 5, 'A: the code entry')
+        a.cmd('type AB')
+        wait(lambda: a.get('code') == 'AB--', 5, 'A: AB typed')
+        t = int(a.get('errtones'))
+        a.tap(SPACE)
+        wait(lambda: int(a.get('errtones')) == t + 1, 3, 'A: the tone for SPACE with two letters')
+        assert a.has('CHOOSE A ROOM CODE') and a.get('code') == 'AB--', a.text()
+        a.cmd('type 7')
+        wait(lambda: int(a.get('errtones')) == t + 2, 3, 'A: the tone for a digit')
+        time.sleep(0.3)
+        assert a.has('CHOOSE A ROOM CODE') and a.get('code') == 'AB--', a.get('code')
+        a.brk(1)
+        wait(a.menu, 5, 'A: BREAK, back on the title')
+        a.brk(0)
+        time.sleep(0.3)
+        a.tap(SPACE)
+        wait(lambda: a.has('CHOOSE A ROOM CODE'), 5, 'A: the code entry again')
+        a.keys(UP | SPACE); time.sleep(0.15); a.keys(0)     # one frame: SPACE confirms the blank code, before the step
+        wait(lambda: a.has('LEFT RIGHT MODE') or a.has('SPACE START'), 10, 'A: hosting a random code')
+        time.sleep(0.5)
+        assert not a.has('TAKEN') and a.has(f'ROOM {a.get("code")}'), 'UP with SPACE sent a stepped code: ' + a.text()
+    finally:
+        a.close()
+
+
+def enter(port):
+    """RETURN/ENTER is SPACE in the entries and the lobby: A ends its name and its code with ENTER, B joins with
+    ENTER; ENTER held from the code entry into the lobby is no press; a fresh ENTER starts the match"""
+    a, b = Machine('A', port), Machine('B', port)
+    try:
+        name_entry(a)
+        a.cmd('type ANNA')
+        wait(lambda: entered(a) == 'ANNA----', 5, 'A: ANNA typed')
+        a.cmd('ret 1'); wait(a.menu, 5, 'A: the name ended with ENTER'); a.cmd('ret 0')
+        time.sleep(0.3)
+        a.setv('menu_mode', 1)
+        a.tap(SPACE)
+        wait(lambda: a.has('CHOOSE A ROOM CODE'), 5, 'A: the code entry')
+        a.cmd('ret 1')                                        # held until the match
+        wait(lambda: a.has('LEFT RIGHT MODE') or a.has('SPACE START'), 10, 'A: hosting after ENTER')
+        wait(lambda: a.has('1 ANNA     PC'), 5, 'A: the name in the room')
+        code = a.get('code')
+        wait(b.menu, 10, 'B: on the title')
+        b.setv('menu_net', 2); time.sleep(0.2)
+        b.tap(SPACE)
+        wait(lambda: b.has('TYPE THE ROOM CODE'), 5, 'B: the code entry')
+        b.cmd(f'type {code}')
+        wait(lambda: b.has('SPACE JOIN'), 5, 'B: the code typed')
+        b.cmd('ret 1'); time.sleep(0.15); b.cmd('ret 0')
+        wait(lambda: b.has('MACHINE 1 STARTS'), 10, 'B: joined with ENTER')
+        wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
+        time.sleep(1.2)
+        assert a.title() and not a.has('BREAK CANCELS'), 'the ENTER held from the code entry started: ' + a.text()
+        a.cmd('ret 0'); time.sleep(0.3)
+        clear(a, b)
+        a.cmd('ret 1'); time.sleep(0.15); a.cmd('ret 0')
+        wait(lambda: not a.title() and not b.title(), 15, 'the match started with ENTER')
+        end_match((a, b))
+        compare((a, b), 'the match')
+    finally:
+        for m in (a, b): m.close()
+
+
+SCENARIOS.update({'onpress': onpress, 'rename': rename, 'partial': partial, 'enter': enter})
 
 
 if __name__ == '__main__':

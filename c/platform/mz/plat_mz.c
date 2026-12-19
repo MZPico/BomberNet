@@ -142,9 +142,10 @@ mk_5:
   __endasm;
 }
 
-/* One key of the letter rows for typing a room code: 'A'..'Z', 8 for DEL,
- * 1Bh for BREAK, 0 when none. Rows: F4h A..H, F3h I..P, F2h Q..X (bit 7..0),
- * F1h Y (bit 7) Z (bit 6); F7h DEL = bit 6; F8h BREAK = bit 7. */
+/* One key for typing a room code or a name: 'A'..'Z', '0'..'9', 8 for DEL,
+ * 13 for CR, 1Bh for BREAK, 0 when none. Rows: F4h A..H, F3h I..P, F2h Q..X
+ * (bit 7..0), F1h Y (bit 7) Z (bit 6); F5h 1..8 (bit 7..0), F6h 0 (bit 3)
+ * and 9 (bit 2); F0h CR = bit 0; F7h DEL = bit 6; F8h BREAK = bit 7. */
 uint8_t plat_key_char(void) __naked {
   __asm
     ld   hl,mkl_tab
@@ -183,12 +184,16 @@ mkl_none:
     ld   hl,0
     ret
 mkl_tab:
+    defb 0xf8,0x80,0x1b     ; BREAK (first: a held key of another row must not hide it)
     defb 0xf4,0xff,65       ; A..H
     defb 0xf3,0xff,73       ; I..P
     defb 0xf2,0xff,81       ; Q..X
     defb 0xf1,0xc0,89       ; Y Z
+    defb 0xf5,0xff,49       ; 1..8
+    defb 0xf6,0x08,44       ; 0 (bit 3: 44 + 4)
+    defb 0xf6,0x04,52       ; 9 (bit 2: 52 + 5)
+    defb 0xf0,0x01,6        ; CR -> 13
     defb 0xf7,0x40,7        ; DEL -> 8
-    defb 0xf8,0x80,0x1b     ; BREAK
     defb 0
   __endasm;
 }

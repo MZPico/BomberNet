@@ -178,11 +178,12 @@ uint8_t plat_joy(uint8_t n) {
   return k;
 }
 
-/* text entry: letters, 0 = delete, CAPS SHIFT + SPACE (BREAK) = cancel */
+/* text entry: letters, 0 = delete, ENTER = 13 (SPACE in the entry and the lobby), CAPS SHIFT + SPACE
+ * (BREAK) = cancel; no digits (0 deletes, and the Sinclair and Cursor sticks are digit keys) */
 uint8_t plat_key_char(void) {
   static const char rows[8][5] = {
     {0, 'Z', 'X', 'C', 'V'}, {'A', 'S', 'D', 'F', 'G'}, {'Q', 'W', 'E', 'R', 'T'}, {0, 0, 0, 0, 0},
-    {8, 0, 0, 0, 0}, {'P', 'O', 'I', 'U', 'Y'}, {0, 'L', 'K', 'J', 'H'}, {0, 0, 'M', 'N', 'B'},
+    {8, 0, 0, 0, 0}, {'P', 'O', 'I', 'U', 'Y'}, {13, 'L', 'K', 'J', 'H'}, {0, 0, 'M', 'N', 'B'},
   };
   static const uint16_t ports[8] = {0xfefe, 0xfdfe, 0xfbfe, 0xf7fe, 0xeffe, 0xdffe, 0xbffe, 0x7ffe};
   uint8_t row, bit, r;

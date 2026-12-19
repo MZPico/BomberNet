@@ -240,7 +240,7 @@ uint8_t plat_joy(uint8_t n) {
   return k;
 }
 
-/* text entry: letters, BACKSPACE or DEL deletes, ESC cancels */
+/* text entry: letters and digits, RETURN = 13, BACKSPACE or DEL deletes, ESC cancels */
 static const char letters[3][11] = {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
 static uint8_t typing;                    /* plat_key_char was asked this frame: a room code or the lobby, where ESC cancels */
 uint8_t plat_key_char(void) {
@@ -249,6 +249,8 @@ uint8_t plat_key_char(void) {
   poll_keys();
   if (keydown[K_ESC]) return 0x1b;
   if (keydown[K_BACKSPACE] || keydown[K_DEL]) return 8;
+  if (keydown[K_RETURN]) return 13;
+  for (c = 0; c < 10; c++) if (keydown[0x01 + c]) return (uint8_t)(c == 9 ? '0' : '1' + c);   /* the digit row */
   for (r = 0; r < 3; r++)
     for (c = 0; letters[r][c]; c++)
       if (keydown[(r == 0 ? 0x10 : r == 1 ? 0x20 : 0x31) + c]) return (uint8_t)letters[r][c];

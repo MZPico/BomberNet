@@ -408,8 +408,15 @@ static void menu_row_dim(uint8_t row, const char *label, const char *value) {
   title_text_dim(p + 13, value);
 }
 
+/* the title's keys: key set A, and player 1's stick or keys too (fire is SPACE), as in lobby_frame */
+static uint8_t menu_keys(void) {
+  uint8_t k = plat_keys_a();
+  if (menu_inputs[0] != INPUT_KBD_A) k |= input_now(menu_inputs[0]);
+  return k;
+}
+
 static void title_menu(void) {
-  uint8_t k = menu_locked ? lobby_keys : plat_keys_a(), i, rows, *p;
+  uint8_t k = menu_locked ? lobby_keys : menu_keys(), i, rows, *p;
   uint8_t edge = k & ~menu_prev_keys;
   char num[2];
   menu_prev_keys = k;
@@ -518,7 +525,8 @@ static uint8_t lb_acked, lb_keys;     /* what the last KEYS said */
 static uint8_t lb_quiet, lb_wait;     /* lobby frames since a message went up; since HELLO without a word */
 static uint8_t lb_deaf;               /* lobby frames since the last word from the relay (up to 255) */
 static uint8_t lb_heard, lb_flags, lb_setup, lb_go;
-static uint8_t lb_brk;                /* BREAK counts: released since the last FLAGS change or since entering */
+static uint8_t lb_brk;                /* BREAK counts: released since entering the lobby and since it last
+                                         acted (an act zeroes it, as entering does) */
 static uint8_t lb_held;               /* keys down since the lobby began: not pressed until released (the SPACE
                                          that confirmed the code must not pick a room from the list) */
 static uint8_t lb_chosen[4];          /* the host's chosen code for HELLO; zeros: a random one */
@@ -561,6 +569,7 @@ static uint8_t lobby_frame(void) {
   if (menu_inputs[0] != INPUT_KBD_A) k |= lobby_source(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
   lobby_brk = plat_break();
   lobby_chr = plat_key_char();
+  if (lobby_chr == 13) { k |= KEY_SPACE; lb_now |= KEY_SPACE; }   /* RETURN/ENTER is SPACE (held: as a key held) */
   edge = k & ~menu_prev_keys;         /* before title_menu records this frame's keys */
   lobby_keys = k;
   menu_locked = 1;
@@ -594,15 +603,20 @@ static const char name_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 /* The room code (len 4, from code_alphabet) or the player's name (len 8,
  * A-Z and 0-9), typed into buf ('-' blank): type the letters (the cursor
- * advances), or step through the alphabet with UP/DOWN and move with
- * LEFT/RIGHT; DEL clears a letter. A code ends with SPACE with four letters,
- * or with none: a host's random code, a joiner's list of the open rooms. A
- * name ends with SPACE or BREAK, whatever it holds. Returns 0 = cancelled. */
+ * advances; digits too, where the machine reads them), or step through the
+ * alphabet with UP/DOWN and move with LEFT/RIGHT; DEL clears a letter. The
+ * cursor starts on the first blank: typing appends to the old name. A code
+ * ends with SPACE (or RETURN) with four letters, or with none: a host's
+ * random code, a joiner's list of the open rooms; with one to three, SPACE
+ * gets the error tone. A name ends with SPACE, whatever it holds. BREAK
+ * cancels and puts buf back as it was. Returns 0 = cancelled. */
 static uint8_t lobby_enter_code(char *buf, uint8_t len) {
-  uint8_t pos = 0, i, n, edge, key, last_key = 0xff, host = menu_net == NET_HOST, size;
+  uint8_t pos, i, n, edge, key, last_key = 0xff, host = menu_net == NET_HOST, size;
   static char line[NAME_LEN * 2];
   const char *q, *alpha = len == 4 ? code_alphabet : name_alphabet;
   size = (uint8_t)strlen(alpha);
+  for (pos = 0; pos < len - 1 && buf[pos] != '-'; pos++) {}
+  memcpy(lb_msg, buf, len);                   /* for BREAK (lb_msg is free until the room) */
   lb_latch = KEY_SPACE;
   memset(input_held, 0, sizeof input_held);   /* the title's: its SPACE, held until let go, is no press here */
   for (;;) {
@@ -616,7 +630,7 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
     lb_line(3, line);
     lb_line(6, len != 4 ? "SPACE OK" : n == 0 ? (host ? "SPACE RANDOM CODE" : "SPACE LIST OF ROOMS")
                : n == 4 ? (host ? "SPACE HOST" : "SPACE JOIN") : "");
-    if (len == 4) lb_line(7, "BREAK CANCEL");
+    lb_line(7, "BREAK CANCEL");
     edge = lobby_frame();
     title_text_hl(draw_at(MENU_X + 2, MENU_Y + 4), lobby_lines[3]);   /* the typed line in yellow, as the menu's values */
     *draw_at(MENU_X + 17 - len + pos * 2, MENU_Y + 5) = T_ARR_UP;      /* under the line, centred */
@@ -624,7 +638,7 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
                                                                             stick's fire is 0, DEL); BREAK stays BREAK */
     if (key != last_key) {                /* a key typed: not a direction too (the Spectrum's Q A O P) */
       last_key = key;
-      if (key == 0x1b) return 0;
+      if (key == 0x1b) { memcpy(buf, lb_msg, len); return 0; }
       if (key == 8) {                     /* DEL: this letter, or the one before when this is blank */
         if (pos > 0 && buf[pos] == '-') pos--;
         buf[pos] = '-';
@@ -636,11 +650,12 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
           buf[pos] = (char)key;
           if (pos < len - 1) pos++;
           plat_tone(0x030a, 14);
-        } else plat_tone(0x0a0a, 14);     /* I and O are not used in codes */
+        } else plat_tone(0x0a0a, 14);     /* I, O and digits are not used in codes */
         continue;
       }
     }
     if (key) continue;                    /* a key held: no direction (the Spectrum's Q A O P) */
+    if (edge & KEY_SPACE) edge = KEY_SPACE;   /* SPACE alone: n counts buf as shown (no step with it) */
     if (edge & (KEY_UP | KEY_DOWN)) {
       q = strchr(alpha, buf[pos]);
       i = q ? (uint8_t)(q - alpha) : 0xff;                               /* blank: UP gives A, DOWN the last */
@@ -651,7 +666,10 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
     }
     if ((edge & KEY_RIGHT) && pos < len - 1) pos++;
     if ((edge & KEY_LEFT) && pos > 0) pos--;
-    if ((edge & KEY_SPACE) && (len != 4 || n == 0 || n == 4)) return 1;
+    if (edge & KEY_SPACE) {
+      if (len != 4 || n == 0 || n == 4) return 1;
+      plat_tone(0x0a0a, 14);              /* a code of one to three letters */
+    }
   }
 }
 
@@ -739,7 +757,9 @@ static uint8_t lobby(void) {
         break;
       case DN_FLAGS:
         if (len < 2 || lb_msg[1] == lb_flags) break;
-        lb_flags = lb_msg[1]; lb_brk = 0;
+        lb_flags = lb_msg[1];         /* (BREAK needs no release here: one down at the last read has acted or
+                                         was held from before, lb_brk 0 either way; one going down as FLAGS
+                                         comes, the Spectrum's CAPS SHIFT a frame after SPACE, acts) */
         break;
       }
     }
@@ -804,10 +824,10 @@ static void title_screen(void) {
   kbd_alt_fire = 0;                    /* the title starts on SPACE */
   update_fire_key();
   for (;;) {
-    while (plat_keys_a() & KEY_SPACE) title_frame();   /* release a held SPACE first */
-    do { title_frame(); } while (!(plat_keys_a() & KEY_SPACE));
+    while (menu_keys() & KEY_SPACE) title_frame();     /* release a held SPACE first */
+    do { title_frame(); } while (!(menu_keys() & KEY_SPACE));
     if (menu_net == NET_OFF || net_device != NETDEV_NET) return;
-    while (plat_keys_a() & KEY_SPACE) title_frame();
+    menu_prev_keys |= KEY_SPACE;                      /* the entry opens on the press: its edges start from it */
     if (menu_item == MENU_NAME_ROW) {                 /* SPACE on NAME: the name, then the cursor on top (SPACE starts) */
       lobby_enter_code(menu_name, NAME_LEN);
       menu_item = 0;
