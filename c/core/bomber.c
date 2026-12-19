@@ -655,6 +655,7 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
       }
     }
     if (key) continue;                    /* a key held: no direction (the Spectrum's Q A O P) */
+    if (edge & KEY_SPACE) edge = KEY_SPACE;   /* SPACE alone: n counts buf as shown (no step with it) */
     if (edge & (KEY_UP | KEY_DOWN)) {
       q = strchr(alpha, buf[pos]);
       i = q ? (uint8_t)(q - alpha) : 0xff;                               /* blank: UP gives A, DOWN the last */
