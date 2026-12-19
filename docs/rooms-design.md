@@ -231,7 +231,8 @@ host sees `SPACE START` and the LISTED row.
   other machines' rows (2 to 4) and LISTED (row 6). It stops at the top
   and the bottom. A permanent room has no LISTED stop. The cursor starts
   on MODE and goes back to it after each match, and the host's own row is
-  not highlighted (the bar is the cursor);
+  not highlighted (the bar is the cursor), in the countdown and a match
+  too, where the keys move nothing;
 - LEFT or RIGHT changes the cursor's row: on MODE the mode, on LISTED
   LISTED, on a machine it arms that machine's removal, and a second LEFT
   or RIGHT removes it (see "The host removes a machine");
@@ -375,10 +376,16 @@ only while FLAGS asks for it). With the host's lobby a menu (Decision 19):
   `UP DOWN OR SPACE - NO`. The relay sends FLAGS with `FLAG_BREAK`
   meanwhile, as in the countdown, so that the host's BREAK comes to the
   relay instead of leaving the room;
-- a second LEFT or RIGHT removes the machine. The cursor stays on the row,
-  now the next machine's, unarmed: a third press would only arm that one;
+- a second LEFT or RIGHT removes the machine, once the arm has been on the
+  host's screen: the relay takes it only 250 ms or more after the arm, and
+  after the host acknowledged the arm's FLAGS (sent with the REMOVE rows).
+  A sooner one (a double tap, a bouncing stick, two presses meant for MODE)
+  only arms. The cursor stays on the row, now the next machine's, unarmed:
+  a third press would only arm that one;
 - UP, DOWN, SPACE or BREAK disarm it instead (UP and DOWN move on as well,
-  SPACE does not start). So does the machine leaving by itself. Each
+  SPACE does not start). So does the machine leaving by itself; the cursor
+  then stays at its place too (the next machine), not on MODE, so that a
+  confirm already on its way does not toggle the mode. Each
   disarm sends FLAGS 0. A BREAK pressed before the arm's FLAGS has arrived
   still leaves the room, as BREAK in the lobby always did.
 

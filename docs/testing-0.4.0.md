@@ -60,17 +60,18 @@ Please try:
 5. **PLAY and CZSK**, the two rooms that are always open: join them by code
    or from the top of the list.
 6. **The host's lobby and removing a machine.** The host's lobby now works
-   like the title menu (the relay changed; your rc1 file stays): UP and
-   DOWN move the bar over the mode, the other machines and LISTED; LEFT
-   and RIGHT change the mode or LISTED; SPACE (or fire) starts as soon as
-   it is pressed. To remove a machine, move the bar onto its row and press
-   LEFT or RIGHT: the row says REMOVE. Press LEFT or RIGHT again to remove
-   it; UP, DOWN, SPACE or BREAK keep everybody. With a joystick: does fire
-   start even when the stick moves a little as you press it?
+   like the title menu (the relay changed; your rc1 file stays). One row is
+   highlighted (yellow text in rc1): UP and DOWN move the highlight over the
+   mode, the other machines and LISTED; LEFT and RIGHT change the mode or
+   LISTED; SPACE (or fire) starts as soon as it is pressed. To remove a
+   machine, move the highlight onto its row and press LEFT or RIGHT: the row
+   says REMOVE. Press LEFT or RIGHT again to remove it; UP, DOWN, SPACE or
+   BREAK keep everybody. With a joystick: does fire start even when the
+   stick moves a little as you press it?
 7. **Keys at the end of a match.** Keep holding a direction or SPACE as the
    match ends: back in the lobby, the key you are still holding must do
    nothing. Let go and press again: now it works as usual (the host's SPACE
-   starts the countdown, the arrows move the bar and change the settings).
+   starts the countdown, the arrows move the highlight and change the settings).
 8. **ZX Spectrum Next and eLeMeNt ZX:** the game switches them to turbo
    speed. Does it feel smooth, and does your own player answer the keys at
    once?

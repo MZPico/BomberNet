@@ -327,6 +327,7 @@ async def remove_row(h, row, timeout=5.0):
     await h.wait(lambda: h.hl[row], timeout)
     await h.tap(RIGHT)
     armed = await h.wait(lambda: h.rows[row].endswith("REMOVE") and "REMOVE MACHINE" in h.rows[5], timeout)
+    await asyncio.sleep(0.3)                     # (a confirm sooner than 250 ms after the arm only arms)
     await h.tap(LEFT)
     return armed
 
@@ -1153,6 +1154,8 @@ async def t_host_menu():
           "two: the host's hint on row 4; the member's own row highlighted, no cursor, no hint")
     await a.press(SPACE)                         # held: it starts on the press, not when let go
     check(await b.wait(lambda: b.kinds(4) and "MATCH STARTS IN" in b.rows[5], 3), "SPACE starts the countdown when pressed")
+    check(await a.wait(lambda: "BREAK CANCELS" in a.rows[6] and a.hl[0] and not a.hl[1] and not a.hl[6]),
+          "in the countdown the host's highlight stays on its cursor (MODE), not its own row")
     await a.press(SPACE | DOWN)                  # (a stick drifting while fire is held: nothing more)
     await a.press(0)
     await a.tap(BREAK)
@@ -1222,12 +1225,29 @@ async def t_remove():
     await asyncio.sleep(0.3)
     check(a.rows[6] == listed and a.rows[0] == mode and b.ops("members")[-1]["count"] == 3 and not b.kinds(4),
           "nobody removed, LISTED and the mode as they were, no countdown")
-    # B is in the lobby; A removes it
+    # a confirm too soon only arms: a double tap, and a press before the host has acknowledged the arm
     await a.tap(UP)
-    await a.tap(RIGHT)
+    await a.tap(RIGHT); await a.tap(RIGHT)       # a double tap (a bouncing stick, two presses meant for MODE)
     await a.wait(lambda: a.rows[2].endswith("REMOVE"))
+    await asyncio.sleep(0.5)
+    check(a.rows[2].endswith("REMOVE") and a.ops("members")[-1]["count"] == 3 and not b.ops("dropped")
+          and "REMOVE MACHINE 2" in a.rows[5], "a double tap only arms")
+    await a.tap(SPACE)
+    await a.wait(lambda: not a.rows[2].endswith("REMOVE"))
+    a.auto_ack = False                           # the arm on its way: the host has not acknowledged it
+    n = a.recv
+    await a.up(bytes([0x82, RIGHT, n & 0xFF])); await a.up(bytes([0x82, 0, n & 0xFF]))
+    await a.wait(lambda: a.kinds(4)[-1] == bytes([4, 1]) and a.recv > n)
+    await asyncio.sleep(0.5)                     # (past the 250 ms, still unacknowledged)
+    await a.up(bytes([0x82, LEFT, n & 0xFF])); await a.up(bytes([0x82, 0, n & 0xFF]))
+    await asyncio.sleep(0.5)
+    check(a.ops("members")[-1]["count"] == 3 and not b.ops("dropped") and "THE HOST REMOVED" not in b.rows[5],
+          "a confirm before the host acknowledged the arm only arms")
+    a.auto_ack = True
+    await a.press(0)                             # (acknowledges what came)
+    check(await a.wait(lambda: a.rows[2].endswith("REMOVE") and "REMOVE MACHINE 2" in a.rows[5]), "(still armed)")
     nb = len(b.lines)
-    await a.tap(LEFT)                            # LEFT or RIGHT again: yes
+    await a.tap(LEFT)                            # LEFT or RIGHT again, the arm seen: yes
     check(await b.wait(lambda: "THE HOST REMOVED THIS MACHINE" in b.rows[5]), "the removed machine reads why")
     check(all(r in (5, 6, 7) for r, _ in b.lines[nb:]), "only rows 5 to 7 go to it (nothing fills its window first)")
     check(not b.ops("dropped"), "... before it is dropped")
@@ -1260,8 +1280,14 @@ async def t_remove():
     await e.close()
     check(await a.wait(lambda: "SPACE START" in a.rows[7] and not any(r.endswith("REMOVE") for r in a.rows[1:4])
                        and a.kinds(4)[-1] == bytes([4, 0])), "the armed machine leaves by itself: disarmed")
-    await asyncio.sleep(0.3)
-    check(a.ops("members")[-1]["count"] == 3 and not f.closed(), "F, now on row 3, is not removed")
+    check(await a.wait(lambda: a.hl[3] and not a.hl[0] and a.rows[3].startswith("3 ")),
+          "the cursor stays at its place, now F's row, not MODE (a confirm on its way does not toggle the mode)")
+    await a.tap(LEFT)                            # (that confirm: it arms F, nothing more)
+    await asyncio.sleep(0.5)
+    check(a.ops("members")[-1]["count"] == 3 and not f.closed() and "DEATHMATCH" in a.rows[0]
+          and a.rows[3].endswith("REMOVE"), "F, now on row 3, is not removed; a LEFT then arms it, the mode stays")
+    await a.tap(SPACE)
+    await a.wait(lambda: not a.rows[3].endswith("REMOVE"))
     # in a match (the host forfeited, C and F play): no removal
     s = await start_match([a, c, f])
     check(all(s), "a match of three")

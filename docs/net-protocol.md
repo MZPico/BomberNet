@@ -294,7 +294,8 @@ two on one machine included. The host's lobby is a menu, as the title is:
 - UP and DOWN move a cursor, a highlighted row, over MODE (row 0), the
   other members' rows and LISTED (row 6; a permanent room has none); it
   stops at either end. The cursor starts on MODE and goes back there after
-  each match; the host's own row is not highlighted.
+  each match; the host's own row is not highlighted (nor in the countdown
+  or a match, where the cursor stays as it was).
 - LEFT or RIGHT on MODE changes the mode, on LISTED switches LISTED, on a
   member arms its removal (see "Removing a machine").
 
@@ -343,7 +344,10 @@ host's), with the host's cursor on another member's row (row 4 reads
   UP or DOWN (moving on), SPACE, BREAK, or that member leaving disarm it,
   and FLAGS goes off. The pass of a permanent room's host disarms it too.
 - A second LEFT or RIGHT removes it, and FLAGS goes off; the cursor stays
-  on the row, then the next member's, unarmed. Its rows 5 to 7 change to
+  on the row, then the next member's, unarmed. It counts only 250 ms or
+  more after the arm and once the host's KEYS has acknowledged the arm's
+  FLAGS; a sooner one only arms. A member leaving by itself with the cursor
+  on it also leaves the cursor at that place, not on MODE. Its rows 5 to 7 change to
   `THE HOST REMOVED THIS MACHINE` (as far as its window takes them), it is
   out of the room at once (its players leave the roster; the others get
   `members`), and 2 s later it gets `{"op":"dropped","slot":s,"reason":"removed"}`
