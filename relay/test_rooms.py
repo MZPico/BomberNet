@@ -1153,19 +1153,54 @@ async def t_paced():
     check(max(frames_got(c)) == k - 1 and len(frames_got(c)) == 3 * k, f"before frame 0: up to frame {k - 1}, {3 * k} lines")
     sent, delay, ok = d - 1, d, True
     for n in range(12):                          # it deals n; at 5 it goes up one: two frames sent
-        if n == 5:
+        if n == 5 and delay < 8:                 # (a room at delay 8, the most, has nowhere to go: no change)
             delay += 1
         while sent < n + delay:
             sent += 1
             await c.input(sent, "000000%02x" % delay)
         await synced(c)
         ok = ok and max(frames_got(c)) == n + k
-    check(ok, f"dealing n (the delay up at 5): the others up to n + {k} exactly, 3 x {k} lines unread at most")
+    check(ok, f"dealing n (the delay up at 5{'' if d < 8 else ': not at delay 8'}): the others up to n + {k} exactly, "
+              f"3 x {k} lines unread at most")
+    await close_all([c, a, b, x])
+
+    print("-- paced: an MZPico joiner of four, the host's delay going down")
+    (a, b, x, c), _, d = await paced_room(4, False)
+    k = 9 // 3
+    if True:
+        hi = min(d + 2, 8)                       # the host's bytes: d, up to hi from frame 5, down two from 10
+        lo, down = max(1, hi - 2), 10            # (whatever the room's delay: 1..8 throughout)
+        byte = lambda f: d if f < 5 else hi if f < down else lo
+        for f in range(40):                      # the others far ahead, the host's bytes saying the delay
+            await a.input(f, "000000%02x" % byte(f))
+            for y in (b, x):
+                await y.input(f, "00000000")
+        for y in (a, b):
+            await y.wait(lambda y=y: (2, 39, "00000000") in y.inputs)
+        await x.wait(lambda: (1, 39, "00000000") in x.inputs)
+        for f in range(d):                       # its start: frames 0..d-1
+            await c.input(f, "00000000")
+        sent, ok, exact, worst = d - 1, True, True, -1
+        for n in range(20):                      # it deals n as netplay.c does: frames up to n + the host's byte of
+            follow = d if n == 0 else byte(n - 1)    # frame n - 1 (after the decrease one step sends nothing)
+            new = sent < n + follow
+            while sent < n + follow:
+                sent += 1
+                await c.input(sent, "00000000")
+            await synced(c)
+            top = max(frames_got(c))
+            worst = max(worst, top - n)
+            ok = ok and top <= n + k             # never more than k frames past the one it deals: 3 x k unread
+            exact = exact and (top == n + k or not new)
+        check(ok, f"dealing n (the delay {d}, {hi} from 5, {lo} from {down}): the others never past n + {k} "
+                  f"(at most {worst} past; 3 x {k} lines unread at most)")
+        check(exact, f"... and exactly n + {k} whenever its step sent a frame")
     await close_all([c, a, b, x])
 
     print("-- the User-Agent: a card that says netq/1 is not paced, any other MZPico is")
-    for ua, paced in (("MZPico", True), ("MZPico/v0.6.1 netq/1", False), ("MZPico netq/1", False),
-                      ("MZPico netq/0", True), ("MZPico netq/1x", True)):
+    for ua, paced in (("MZPico", True), ("MZPico/v0.7.0 netq/1", False), ("MZPico netq/1", False),
+                      ("MZPico netq/0", True), ("MZPico netq/1x", True), ("MZPico netq/999", False),
+                      ("MZPico netq/1000", True), ("MZPico netq/" + "9" * 5000, True)):
         (a, b, c), _, d = await paced_room(3, False, query="", ua=ua)
         k = 9 // 2
         for f in range(20):                      # A and B far ahead; C sends nothing
@@ -1177,7 +1212,7 @@ async def t_paced():
             await c.wait(lambda: len(frames_got(c)) == 40, 3)
         await synced(c)
         want = sorted(list(range(k)) * 2) if paced else sorted(list(range(20)) * 2)
-        check(sorted(frames_got(c)) == want, f"{ua!r}: " + (f"paced, frames 0..{k - 1} only" if paced else "not paced, all 20 frames at once")
+        check(sorted(frames_got(c)) == want, f"{ua[:24]!r}: " + (f"paced, frames 0..{k - 1} only" if paced else "not paced, all 20 frames at once")
               + f" ({len(frames_got(c))} lines)")
         await close_all([a, b, c])
 
