@@ -1181,6 +1181,31 @@ async def t_paced():
               + f" ({len(frames_got(c))} lines)")
         await close_all([a, b, c])
 
+    print("-- paced: a sender repeating a frame, then running far ahead, while the paced member is silent")
+    (a, b, c), _, d = await paced_room(3, False)
+    k = 9 // 2
+    for f in range(11):                          # frames 0..10: C's of 0..k at once, the rest held
+        await a.input(f, "000000%02x" % d)
+        await b.input(f, "00000000")
+    for _ in range(500):                         # frame 10 again and again: ignored, nothing more held (and
+                                                 # not counted as A sending: under RELAY_GONE_S, or C is lost)
+        await a.input(10, "000000%02x" % d)
+    await a.wait(lambda: (1, 10, "00000000") in a.inputs)
+    await synced(a)
+    for f in range(d + 11):                      # C deals frame 10: everything up to 10 + k comes
+        await c.input(f, "00000000")
+    await synced(c)
+    check(frames_got(c, 0) == list(range(11)) and frames_got(c, 1) == list(range(11)),
+          f"a repeated frame goes nowhere: each frame once ({len(frames_got(c, 0))} lines of slot 0)")
+    check(not c.ops("dropped"), "C still plays")
+    n = 11 + k + 1 + 400                         # A alone runs on, far past what a match can hold for C
+    for f in range(11, n):
+        await a.input(f, "000000%02x" % d)
+    got = await c.wait(lambda: c.ops("dropped"), 5)
+    check(got and got[0]["slot"] == 2, "past 256 held lines (HELD_MAX) the paced member is dropped, not grown without end")
+    check(max(frames_got(c, 0)) < n - 1, f"... and the lines past the bound never come ({max(frames_got(c, 0))})")
+    await close_all([a, b, c])
+
 
 async def t_winner_leaves():
     print("-- a deathmatch winner leaving after its END")

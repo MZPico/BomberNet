@@ -80,6 +80,10 @@ AHEAD_MAX = 16                                  # an input at most this far past
 # "MZPico/v0.6.1 netq/1") keeps up by itself and is not paced; anything else, a bare "MZPico" included, is
 PACED = ("mz-800", "mz-800-emulator")           # the platforms paced so (on a JSON-lines connection)
 PACE_LINES = 9                                  # input lines it may have unread at most
+HELD_MAX = 256                                  # lines held for one paced member at most (as HISTORY): a real
+                                                # match holds ~14 a peer (its lines reach at most 2 x delay + 1
+                                                # past the frame the MZ deals). Past it, the member is lost
+                                                # (dropped, closed) as one that does not read; never grown on
 PACE_SILENT_S = 3.0                             # a paced member silent this long with lines held for frames up to
                                                 # its own highest (an estimate gone wrong): those go (it needs none
                                                 # past its highest). Longer than the MZ's quiet stage draw
@@ -636,7 +640,9 @@ class Entry:
         self.forfeited = False
         self.seated = False
         self.paced = not member.conn.binary and member.conn.platform in PACED and not member.conn.keeps_up
-        self.held: list = []         # paced: (frame, line) not sent yet, in order
+        self.held: list = []         # paced: (frame, line) not sent yet, in arrival order
+        self.held_low = 0            # paced: the lowest frame in held (when held is not empty)
+        self.overflow = False        # paced: held reached HELD_MAX; on_input then loses it
         self.dealing = -1            # paced: the frame it deals, as estimated from its highest (-1: before frame 0)
         self.nonzero = False         # a player byte other than 0 seen in this match (AWAY)
 
@@ -1176,6 +1182,12 @@ class LastingRoom:
             if e is exclude or e.gone or not e.member.in_match:
                 continue
             if e.paced and (e.held or frame > e.dealing + self.pace_ahead):
+                if e.overflow:
+                    continue
+                if len(e.held) >= HELD_MAX:      # never dropped silently: the member goes (on_input)
+                    e.held, e.overflow = [], True
+                    continue
+                e.held_low = min(e.held_low, frame) if e.held else frame
                 e.held.append((frame, text))
                 self.release(e)
             else:
@@ -1203,9 +1215,10 @@ class LastingRoom:
                     break
                 e.dealing += 1
         upto = max(e.highest if force else -1, e.dealing + self.pace_ahead)
-        if any(f <= upto for f, _ in e.held):
+        if e.held and e.held_low <= upto:        # (no scan of held on every input)
             out = [x for x in e.held if x[0] <= upto]
             e.held = [x for x in e.held if x[0] > upto]
+            e.held_low = min((f for f, _ in e.held), default=0)
             for _, text in out:
                 e.member.post(text)
 
@@ -1224,6 +1237,8 @@ class LastingRoom:
         if frame > e.highest + AHEAD_MAX or frame > 0xFFFF:
             m.post({"op": "error", "code": E_PARAM, "text": "frame too far ahead"})
             return
+        if frame <= e.highest:                   # sent before: a machine sends each frame once, in order
+            return                               # (netplay.c, run-ahead too), so a repeat is a fault: ignored
         data = raw.hex()
         e.highest = max(e.highest, frame)
         e.last_seen = self.last_input = now
@@ -1242,6 +1257,9 @@ class LastingRoom:
         for x in self.roster:
             if x.paced and not x.gone:
                 self.release(x)
+        for x in self.roster:
+            if x.overflow and not x.gone:
+                self.lose(x, now, "overflow")
 
     def on_hash(self, m: LMember, msg: dict, now: float):
         e = self.entry_of(m)
@@ -1306,7 +1324,7 @@ class LastingRoom:
             m.keys = 0xFF                        # a key held from the match is not a press
             m.nops = 4                           # back in the lobby: the round trip sampled afresh
             m.sent_at.clear()
-        elif how == "stall":                     # closed: its session's end removes it
+        elif how in ("stall", "overflow"):       # closed: its session's end removes it
             m.in_match = False
             m.post({"op": "dropped", "slot": m.slot})
             m.post(None)
