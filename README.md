@@ -77,8 +77,9 @@ machine drops out during a match, its players leave the game and the
 others play on.
 
 **Your name.** With the network on, the last line of the title screen is
-NAME: choose it and press SPACE, type the letters (UP and DOWN choose
-digits too), up to eight characters, and press SPACE again. The lobby, the list of open rooms and the BomberNet web
+NAME: choose it and press SPACE, type up to eight letters and digits (on
+the ZX Spectrum UP and DOWN choose the digits), and press SPACE or ENTER
+again. BREAK keeps the name you had. The lobby, the list of open rooms and the BomberNet web
 page then show your name next to your machine. The machine forgets it when
 it is switched off.
 

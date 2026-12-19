@@ -30,7 +30,7 @@
 #define K_RETURN 6
 #define K_ESC 7
 #define K_BACKSPACE 8
-#define K_DELETE 9                        /* 'A'..'Z': the letters */
+#define K_DELETE 9                        /* '0'..'9', 'A'..'Z': the digits and the letters */
 static uint8_t keydown[128];
 static uint8_t pad[2];                    /* the gamepads' key masks */
 
@@ -220,11 +220,12 @@ uint8_t plat_joy(uint8_t n) {
   return k;
 }
 
-uint8_t plat_key_char(void) {             /* text entry: letters, BACKSPACE or DELETE deletes, ESC cancels */
-  uint8_t c;
+uint8_t plat_key_char(void) {             /* text entry: letters and digits, RETURN = 13, BACKSPACE or DELETE */
+  uint8_t c;                              /* deletes, ESC cancels */
   if (keydown[K_ESC]) return 0x1b;
   if (keydown[K_BACKSPACE] || keydown[K_DELETE]) return 8;
-  for (c = 'A'; c <= 'Z'; c++) if (keydown[c]) return c;
+  if (keydown[K_RETURN]) return 13;
+  for (c = '0'; c <= 'Z'; c++) if (keydown[c]) return c;   /* (':'..'@' are never set) */
   return 0;
 }
 

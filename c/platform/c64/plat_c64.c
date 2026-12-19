@@ -90,10 +90,10 @@ uint8_t plat_input_allowed(uint8_t input) {
 /* The matrix, rows 0-7 (a 0 bit of CIA 1's port A selects one) by columns
  * 0-7 (port B, 0 bits: keys down). The keys used:
  *   row 0: INST/DEL 0, RETURN 1, CRSR right 2, CRSR down 7
- *   row 1: W 1, A 2, Z 4, S 5, E 6, left SHIFT 7
- *   row 2: R 1, D 2, C 4, F 5, T 6, X 7     row 3: Y 1, G 2, B 4, H 5, U 6, V 7
- *   row 4: I 1, J 2, M 4, K 5, O 6, N 7     row 5: P 1, L 2
- *   row 6: right SHIFT 4                    row 7: SPACE 4, Q 6, RUN/STOP 7 */
+ *   row 1: 3 0, W 1, A 2, 4 3, Z 4, S 5, E 6, left SHIFT 7
+ *   row 2: 5 0, R 1, D 2, 6 3, C 4, F 5, T 6, X 7     row 3: 7 0, Y 1, G 2, 8 3, B 4, H 5, U 6, V 7
+ *   row 4: 9 0, I 1, J 2, 0 3, M 4, K 5, O 6, N 7     row 5: P 1, L 2
+ *   row 6: right SHIFT 4                              row 7: 1 0, 2 3, SPACE 4, Q 6, RUN/STOP 7 */
 static uint8_t kb[8];                           /* keys down: 1 bits */
 static void scan(void) {
   uint8_t r, sel = 0xfe, joy1;
@@ -143,15 +143,16 @@ uint8_t plat_joy(uint8_t n) {               /* port 1 (n 0) and port 2: up, down
   return k;
 }
 
-/* text entry: letters, INST/DEL deletes, RUN/STOP cancels */
+/* text entry: letters and digits, INST/DEL deletes, RETURN is 13, RUN/STOP cancels */
 static const char letters[6][8] = {             /* rows 1 to 5 and 7, by column */
-  {0, 'W', 'A', 0, 'Z', 'S', 'E', 0}, {0, 'R', 'D', 0, 'C', 'F', 'T', 'X'}, {0, 'Y', 'G', 0, 'B', 'H', 'U', 'V'},
-  {0, 'I', 'J', 0, 'M', 'K', 'O', 'N'}, {0, 'P', 'L', 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 'Q', 0}};
+  {'3', 'W', 'A', '4', 'Z', 'S', 'E', 0}, {'5', 'R', 'D', '6', 'C', 'F', 'T', 'X'}, {'7', 'Y', 'G', '8', 'B', 'H', 'U', 'V'},
+  {'9', 'I', 'J', '0', 'M', 'K', 'O', 'N'}, {0, 'P', 'L', 0, 0, 0, 0, 0}, {'1', 0, 0, '2', 0, 0, 'Q', 0}};
 uint8_t plat_key_char(void) {
   uint8_t r, c, row;
   scan();
   if (DOWN(7, 7)) return 0x1b;
   if (DOWN(0, 0)) return 8;
+  if (DOWN(0, 1)) return 13;
   for (r = 0; r < 6; r++) {
     row = kb[r == 5 ? 7 : r + 1];
     for (c = 0; c < 8; c++)

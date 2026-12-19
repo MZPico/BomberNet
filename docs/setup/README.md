@@ -48,6 +48,11 @@ lobby keeps the score.
    list of open rooms on the BomberNet page at mzpico.com and press Join;
    the game opens and asks "Join room ANNA?" first.
 
+   ENTER (RETURN) works as SPACE in the code and name entries, in the list
+   of rooms and in the lobby. SPACE with only one to three letters of a
+   code typed, or a digit typed into a code, gives a low beep. BREAK
+   leaves the code entry.
+
    **PLAY and CZSK are always open.** Join PLAY to meet anybody (CZSK for
    Czech and Slovak players): type the code, or pick it at the top of the
    list. If nobody is in it, you are its host; the others join you there.
@@ -99,10 +104,13 @@ same game frame for frame. In a deathmatch the first to win three rounds
 wins the match.
 
 **Your name.** With NETWORK on HOST or JOIN, the last line of the title
-menu is **NAME**. Move to it and press SPACE, type the letters, and choose
-digits with UP and DOWN (they step through the letters and the digits 0 to
-9; LEFT and RIGHT move along the name, DELETE clears a character), up to
-eight characters in all; then press SPACE. The
+menu is **NAME**. Move to it and press SPACE. The cursor waits after the
+name you have, so typing adds to it and DELETE takes characters off the
+end. Type letters and digits, up to eight characters in all, and press
+SPACE or ENTER. On the ZX Spectrum the digit keys are not typed (0 is
+DELETE there): choose digits with UP and DOWN, which step through the
+letters and the digits 0 to 9 on every machine. LEFT and RIGHT move along
+the name. BREAK leaves the entry and puts back the name you had. The
 lobby shows your name next to your machine, `1 ANNA     MZ800`, and the
 result line uses it, `ANNA WINS THE MATCH`; the list of open rooms and the
 BomberNet web page show it too. Without a name your machine is shown as

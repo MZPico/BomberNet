@@ -55,7 +55,8 @@ Please try:
    from the list, and only those who know the code can join.
 4. **Player names.** The NAME row on the title screen: does your name show
    in the lobby, in the room list, in "... WINS THE MATCH" and on the web
-   page?
+   page? Open NAME again: typing should add to the end of your name, and
+   BREAK should put the old name back.
 5. **PLAY and CZSK**, the two rooms that are always open: join them by code
    or from the top of the list.
 6. **Removing a machine.** As the host, hold SPACE (or fire), pick a

@@ -107,6 +107,7 @@
   function keyId(e) {
     if (KEYS[e.code]) return KEYS[e.code];
     if (/^Key[A-Z]$/.test(e.code)) return e.code.charCodeAt(3);
+    if (/^Digit[0-9]$/.test(e.code)) return e.code.charCodeAt(5);   // '0'..'9': digits in a name
     return 0;
   }
   function key(e, down) {
@@ -187,7 +188,7 @@
   document.getElementById('abc').addEventListener('click', () => { type.value = ''; type.focus(); });
   type.addEventListener('input', () => {
     const v = type.value.toUpperCase();
-    for (const ch of v) if (ch >= 'A' && ch <= 'Z') tap(ch.charCodeAt(0));
+    for (const ch of v) if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) tap(ch.charCodeAt(0));
     type.value = '';
   });
   type.addEventListener('keydown', (e) => { if (e.key === 'Backspace') tap(8); if (e.key === 'Enter') { tap(5); type.blur(); } });
