@@ -52,6 +52,9 @@ deathmatch: the losers drop bombs where they stand, the winner pushes into its c
                                          (LOCAL_A=2 by default then, so that A alone can play)
   CANCEL=1 ...                           A holds BREAK in the countdown: cancelled, A stays the host;
                                          then the match starts as usual
+  SPACECAPS=1 ...                        A's BREAK with SPACE a frame before CAPS SHIFT in the lobby: SPACE
+                                         starts the countdown on press; the BREAK then cancels it or leaves
+                                         the room (reported); no match. The run ends there
   AWAY=1 ...                             B presses nothing through a match: AWAY in the lobby, out of
                                          the next match (A plays alone, LOCAL_A=2), back after a key
   BREAK_AT=40 ...                        A forfeits with BREAK held for a second after 40 frames: A is
@@ -486,6 +489,23 @@ if CANCEL:
     a.z.release('CAPS SHIFT'); frames(3); a.z.release('SPACE')   # CAPS SHIFT let go first: SPACE alone for 3 frames
     frames(60)
     check(not a.has('BREAK CANCELS') and not a.in_match() and a.has('SPACE START'), 'letting go of CAPS SHIFT before SPACE starts nothing')
+
+if E('SPACECAPS'):                                          # the host's BREAK with SPACE a frame before CAPS SHIFT
+    until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')
+    a.z.press('SPACE'); frames(1); a.z.press('CAPS SHIFT')  # (SPACE starts on press: the countdown, then the BREAK)
+    frames(10); a.z.release('CAPS SHIFT', 'SPACE')
+    until(lambda: a.has('START CANCELLED') or b.has('HOST LEFT') or a.has('BREAK CANCELS'), 300, 'A: cancelled, out of the room, or counting down')
+    left = b.has('HOST LEFT')
+    how = ('A left the room (BREAK came before the countdown\'s FLAGS)' if left else 'the BREAK cancelled the countdown'
+           if a.has('START CANCELLED') else 'the BREAK came with FLAGS and was ignored: the countdown runs')
+    print('SPACE a frame before CAPS SHIFT: ' + how, flush=True)
+    if a.has('BREAK CANCELS'):
+        frames(4); tap(a, ('CAPS SHIFT', 'SPACE'), 4)
+        until(lambda: a.has('START CANCELLED'), 300, 'A: a second BREAK cancels')
+    frames(60)
+    check(not a.in_match() and not b.in_match() and (left or a.has('SPACE START')) and not b.has('MATCH STARTS'),
+          'SPACE a frame before CAPS SHIFT: no match, no countdown left running')
+    finish()
 
 if SITOUT:
     until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')

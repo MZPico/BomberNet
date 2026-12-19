@@ -51,21 +51,26 @@ Please try:
 2. **The room list.** JOIN, then SPACE with the code blank: are the rooms
    there, with the right players and machines? Join one from the list.
 3. **Your own code and private rooms.** Type four letters before SPACE when
-   hosting. Switch `LISTED` to NO in the lobby: the room should disappear
-   from the list, and only those who know the code can join.
+   hosting. Switch `LISTED` to NO in the lobby (DOWN to it, then LEFT or
+   RIGHT): the room should disappear from the list, and only those who
+   know the code can join.
 4. **Player names.** The NAME row on the title screen: does your name show
    in the lobby, in the room list, in "... WINS THE MATCH" and on the web
    page?
 5. **PLAY and CZSK**, the two rooms that are always open: join them by code
    or from the top of the list.
-6. **Removing a machine.** As the host, hold SPACE (or fire), pick a
-   machine with UP or DOWN until its row says REMOVE, then press LEFT or
-   RIGHT while still holding SPACE. Letting go of SPACE instead keeps
-   everybody.
+6. **The host's lobby and removing a machine.** The host's lobby now works
+   like the title menu (the relay changed; your rc1 file stays): UP and
+   DOWN move the bar over the mode, the other machines and LISTED; LEFT
+   and RIGHT change the mode or LISTED; SPACE (or fire) starts as soon as
+   it is pressed. To remove a machine, move the bar onto its row and press
+   LEFT or RIGHT: the row says REMOVE. Press LEFT or RIGHT again to remove
+   it; UP, DOWN, SPACE or BREAK keep everybody. With a joystick: does fire
+   start even when the stick moves a little as you press it?
 7. **Keys at the end of a match.** Keep holding a direction or SPACE as the
    match ends: back in the lobby, the key you are still holding must do
    nothing. Let go and press again: now it works as usual (the host's SPACE
-   starts the countdown, the arrows change the room's settings).
+   starts the countdown, the arrows move the bar and change the settings).
 8. **ZX Spectrum Next and eLeMeNt ZX:** the game switches them to turbo
    speed. Does it feel smooth, and does your own player answer the keys at
    once?

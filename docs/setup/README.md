@@ -57,10 +57,12 @@ lobby keeps the score.
    version of BomberNet can join PLAY and CZSK.
 3. **The lobby** lists the machines in the room (up to four), each with its
    score: matches won in a deathmatch, the best score in co-op. The first
-   machine in the room is the host (when it leaves, the next one is): it
-   changes the mode with LEFT and RIGHT and starts the match with SPACE (or
-   fire, when you let it go), once there are two players or more, two on
-   one machine included. Nobody else has to do anything.
+   machine in the room is the host (when it leaves, the next one is). Its
+   lobby works like the title menu: UP and DOWN move the bar over the
+   mode, the other machines and LISTED, and LEFT and RIGHT change the
+   mode or LISTED. SPACE (or fire) starts the match as soon as you press
+   it, once there are two players or more, two on one machine included.
+   Nobody else has to do anything.
 4. **The start** counts down from four. Press BREAK (ESC on most machines)
    during the countdown to **sit this match out**; press it again to play
    after all. The host's BREAK cancels the start.
@@ -73,12 +75,13 @@ so too once nothing has come from the relay for five seconds). BREAK in a match 
 that match up: your machine goes back to the lobby at once and stays in the
 room for the next match.
 
-**Removing a machine.** The host can send a machine out of the room: hold
-SPACE (or fire) and press DOWN or UP until that machine's row says REMOVE,
-then press LEFT or RIGHT while still holding SPACE. Let go of SPACE instead
-to keep everybody. The removed machine shows ROOM CLOSED OR CONNECTION LOST
-and cannot join that room again for a minute. Only in the lobby, not
-during a match.
+**Removing a machine.** The host can send a machine out of the room: move
+the bar with DOWN onto that machine's row and press LEFT or RIGHT. The row
+says REMOVE and the lobby asks `REMOVE MACHINE 2`; press LEFT or RIGHT
+again to remove it. UP, DOWN, SPACE or BREAK instead keep everybody (they
+only take the question back). The removed machine shows ROOM CLOSED OR
+CONNECTION LOST and cannot join that room again for a minute. Only in the
+lobby, not during a match.
 
 **A machine that drops out of a match** (it gave up with BREAK, or lost
 its link) does not end the match for the others. Their screens may stand
@@ -112,7 +115,8 @@ names with swear words are shown as no name, and a host who still sees a
 name that does not belong can remove that machine from the lobby.
 
 **Listed and private rooms.** A room is in the list of open rooms unless
-its host switches `LISTED` to NO with UP or DOWN in the lobby. A room that
+its host switches it to `LISTED NO` in the lobby: DOWN to the LISTED row,
+then LEFT or RIGHT. A room that
 is not listed and has a chosen code is private: only those told the code
 can join. Choose a code that is not a word for a private room: a word is
 easy to guess.
