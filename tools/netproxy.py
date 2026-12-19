@@ -8,7 +8,8 @@ so round trips can be timed from next to the local machine.
   lines  mz800emu's MZPico card speaks JSON lines over TCP (its net_relay
          setting): each line becomes a WebSocket message to the relay. The
          relay's URL is chosen from the first line, as the card firmware does:
-         /net?game=G&create=1 or /net?game=G&code=CODE.
+         /net?game=G&create=1 or /net?game=G&code=CODE, and pf=mz-800 (the card says
+         so by its User-Agent): the relay paces the input lines to it.
   ws     a WebSocket client (the Spectrum's): the bytes pass unchanged (the
          Host line of the upgrade is rewritten to the relay's name); frames
          are decoded on the side for the log.
@@ -38,6 +39,7 @@ async def lines_client(reader, writer):
     if not first: return
     m = json.loads(first)
     path = f"/net?game={m.get('game', 0)}" + ('&create=1' if m.get('op') == 'create' else f"&code={m.get('code', '')}")
+    path += '&pf=mz-800'                         # an MZ-800, as the card's User-Agent says (the relay paces its lines)
     async with websockets.connect(f'ws://{RELAY}{path}', ping_interval=None, compression=None) as ws:
         note('out', first.decode().strip()); await ws.send(first.decode().strip())
 

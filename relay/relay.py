@@ -70,16 +70,18 @@ AHEAD_MAX = 16                                  # an input at most this far past
 # that buffer only when the MZ-800 gives it a command, and the MZ gives none while it draws a stage. The
 # other machines may send inputs up to twice the delay + 1 frames past the frame the MZ deals. With two of
 # them that filled the buffer at a match's start: the card lost a frame for good, everybody froze, and the MZ
-# said CONNECTION LOST. So the relay paces the input lines to such a machine (Entry.release): it gets the others'
-# lines for frame F only once it deals frame F - PACE_AHEAD or later, where PACE_AHEAD is chosen so that
-# (machines - 1) x (PACE_AHEAD + 1) lines, all it may be sent between two commands, stay under 10. It deals the
-# frame N for which its own highest frame is N + its delay (the host's delay byte, as it follows it). The cost:
-# a round trip over PACE_AHEAD frames (117 ms in a room of four) makes the MZ wait
+# said CONNECTION LOST. So the relay paces the input lines to such a machine (LastingRoom.release): it gets
+# the others' lines for frame F only once it deals frame F - PACE_AHEAD or later. Once it has dealt frame N
+# and goes quiet, only frames N + 1 .. N + PACE_AHEAD can be unread: (machines - 1) x PACE_AHEAD lines, under
+# 10 (PACE_AHEAD 9, 4, 3 for 2, 3, 4 machines). The frame it deals: a joiner deals N when its own highest
+# frame is N + the delay it follows (the host's delay byte of frame N - 1); the host when its highest is N +
+# its own delay byte there. The cost: a round trip over PACE_AHEAD frames (176 ms in a room of four) makes
+# the MZ wait
 PACED = ("mz-800", "mz-800-emulator")           # the platforms paced so (on a JSON-lines connection)
-PACE_LINES = 9                                  # input lines it may have on its way or unread at most
-PACE_SILENT_S = 3.0                             # a paced member silent this long with lines held: those up to its
-                                                # own highest go (it needs none past it), whatever the estimate
-                                                # (an estimate gone wrong; longer than the MZ's quiet stage draw)
+PACE_LINES = 9                                  # input lines it may have unread at most
+PACE_SILENT_S = 3.0                             # a paced member silent this long with lines held for frames up to
+                                                # its own highest (an estimate gone wrong): those go (it needs none
+                                                # past its highest). Longer than the MZ's quiet stage draw
 POST_MAX = 2000                                 # messages queued for one connection: past it, it is closed
 RTT_MAX_S = 2.0                                 # a longer round trip sample counts as this
 DEFAULT_RTT_S = 0.180                           # a member without a round-trip sample: the default delay 3
@@ -804,7 +806,7 @@ class LastingRoom:
         self.roster: list[Entry] = []
         self.table, self.total, self.delay = [0xFF] * 4, 0, 3
         self.delays: dict[int, int] = {}         # the match's host delay byte per frame (paced members, Entry.release)
-        self.host_delay, self.pace_ahead = 3, 8
+        self.host_delay, self.pace_ahead = 3, 9
         self.hashes: dict[int, dict[int, int]] = {}   # frame -> slot -> hash, the last HISTORY frames
         self.hash_high = -1
         self.last_input = now
@@ -1140,7 +1142,7 @@ class LastingRoom:
         self.seed = seed
         mask = sum(1 << e.slot for e in self.roster)
         self.delays, self.host_delay = {}, self.delay
-        self.pace_ahead = max(1, PACE_LINES // max(1, len(self.roster) - 1) - 1)   # 2 machines: 8, 3: 3, 4: 2
+        self.pace_ahead = max(1, PACE_LINES // max(1, len(self.roster) - 1))   # 2 machines: 9, 3: 4, 4: 3
         self.hashes.clear()
         self.hash_high = -1
         self.last_input = now
@@ -1184,11 +1186,14 @@ class LastingRoom:
 
     def release(self, e: Entry, force: bool = False):
         """a paced member's held lines up to the frame it deals + PACE_AHEAD (force: up to its own highest)"""
-        while True:
-            d = self.delay_at(e.dealing)
-            if d is None or e.dealing + 1 + d > e.highest:
-                break
-            e.dealing += 1
+        if e.slot == 0:                          # the host: its own delay byte of its highest frame
+            e.dealing = max(e.dealing, e.highest - self.host_delay)
+        else:
+            while True:
+                d = self.delay_at(e.dealing)
+                if d is None or e.dealing + 1 + d > e.highest:
+                    break
+                e.dealing += 1
         upto = max(e.highest if force else -1, e.dealing + self.pace_ahead)
         if any(f <= upto for f, _ in e.held):
             out = [x for x in e.held if x[0] <= upto]
@@ -1219,7 +1224,7 @@ class LastingRoom:
             if d is not None:
                 self.host_delay = d
             self.delays[frame] = self.host_delay
-            low = min((x.dealing for x in self.roster if x.paced), default=frame) - 2
+            low = min((x.dealing for x in self.roster if x.paced and not x.gone), default=frame) - 2
             for f in [f for f in self.delays if f < low]:
                 del self.delays[f]
         if not e.nonzero and self.module.players_nonzero(raw):
@@ -1401,7 +1406,7 @@ class LastingRoom:
             del self.blocks[k]                   # a removal's block is kept no longer than it runs
         if self.state in (RUNNING, ENDING):
             for e in self.roster:
-                if e.paced and e.held and not e.gone and now - e.last_seen >= PACE_SILENT_S:
+                if e.paced and not e.gone and now - e.last_seen >= PACE_SILENT_S and any(f <= e.highest for f, _ in e.held):
                     self.release(e, force=True)
             self.gone_check(now)
         if self.state == LOBBY:
