@@ -1168,7 +1168,8 @@ async def t_host_menu():
     await a.press(DOWN)                          # the drift a read before the fire: the cursor moves, fire still starts
     await a.press(DOWN | SPACE)
     check(await b.wait(lambda: len(b.kinds(4)) == 5, 3), "DOWN, then fire with DOWN held: the countdown, nothing armed")
-    check(not any(r.endswith("REMOVE") for r in a.rows[1:4]) and a.kinds(4)[-1] == bytes([4, 1]), "(no removal armed)")
+    check(await a.wait(lambda: a.kinds(4)[-1] == bytes([4, 1]) and "BREAK CANCELS" in a.rows[6])
+          and not any(r.endswith("REMOVE") for r in a.rows[1:4]), "(no removal armed)")
     await a.press(0)
     await a.tap(BREAK)
     await a.wait(lambda: "START CANCELLED" in a.rows[5])
@@ -1179,6 +1180,26 @@ async def t_host_menu():
     await play([a, b], range(3))
     await finish([a, b])
     check(await a.wait(lambda: "SPACE START" in a.rows[7] and a.hl[0] and not a.hl[2]), "after the match the cursor is on MODE")
+    # the only other machine leaves with the cursor on it: the cursor goes to MODE, and a LEFT already on its way
+    # (sent before the host saw MODE highlighted) does not toggle the mode
+    await a.tap(DOWN)
+    await a.wait(lambda: a.hl[2])
+    await asyncio.sleep(0.3)
+    a.auto_ack = False
+    n = a.recv
+    await b.close()
+    await a.wait(lambda: a.recv > n)
+    await a.up(bytes([0x82, LEFT, n & 0xFF])); await a.up(bytes([0x82, 0, n & 0xFF]))
+    await asyncio.sleep(0.5)
+    a.auto_ack = True
+    await a.press(0)
+    ok = await a.wait(lambda: a.hl[0] and "LEFT RIGHT MODE" in a.rows[7])
+    await asyncio.sleep(0.3)                     # (a mode change would be drawn by now)
+    check(ok and "DEATHMATCH" in a.rows[0],
+          "B leaves with the cursor on it: the cursor on MODE, and a LEFT sent before that was seen changes nothing")
+    await asyncio.sleep(0.4)
+    await a.tap(LEFT)
+    check(await a.wait(lambda: "CO-OP" in a.rows[0]), "once it was seen, LEFT changes the mode")
     await close_all([a, b])
 
 
@@ -1243,9 +1264,18 @@ async def t_remove():
     await asyncio.sleep(0.5)
     check(a.ops("members")[-1]["count"] == 3 and not b.ops("dropped") and "THE HOST REMOVED" not in b.rows[5],
           "a confirm before the host acknowledged the arm only arms")
+    i = max(k for k, x in enumerate(a.relay) if x == bytes([4, 1]))   # the arm's FLAGS: more lines than the window
+    await a.up(bytes([0x82, 0, (i + 1) & 0xFF]))  # takes came after it; only it acknowledged
+    await asyncio.sleep(0.4)
+    await a.up(bytes([0x82, LEFT, (i + 1) & 0xFF])); await a.up(bytes([0x82, 0, (i + 1) & 0xFF]))
+    await asyncio.sleep(0.5)
+    check(a.ops("members")[-1]["count"] == 3 and not b.ops("dropped") and "THE HOST REMOVED" not in b.rows[5],
+          "a confirm with only the arm's FLAGS acknowledged, not its lines, only arms")
     a.auto_ack = True
     await a.press(0)                             # (acknowledges what came)
-    check(await a.wait(lambda: a.rows[2].endswith("REMOVE") and "REMOVE MACHINE 2" in a.rows[5]), "(still armed)")
+    check(await a.wait(lambda: a.rows[2].endswith("REMOVE") and "REMOVE MACHINE 2" in a.rows[5]
+                       and "UP DOWN OR SPACE - NO" in a.rows[7]), "(still armed)")
+    await asyncio.sleep(0.2)                     # (its last lines acknowledged)
     nb = len(b.lines)
     await a.tap(LEFT)                            # LEFT or RIGHT again, the arm seen: yes
     check(await b.wait(lambda: "THE HOST REMOVED THIS MACHINE" in b.rows[5]), "the removed machine reads why")
@@ -1282,12 +1312,10 @@ async def t_remove():
                        and a.kinds(4)[-1] == bytes([4, 0])), "the armed machine leaves by itself: disarmed")
     check(await a.wait(lambda: a.hl[3] and not a.hl[0] and a.rows[3].startswith("3 ")),
           "the cursor stays at its place, now F's row, not MODE (a confirm on its way does not toggle the mode)")
-    await a.tap(LEFT)                            # (that confirm: it arms F, nothing more)
+    await a.tap(LEFT)                            # (that confirm, right away: nothing until the host saw the move)
     await asyncio.sleep(0.5)
     check(a.ops("members")[-1]["count"] == 3 and not f.closed() and "DEATHMATCH" in a.rows[0]
-          and a.rows[3].endswith("REMOVE"), "F, now on row 3, is not removed; a LEFT then arms it, the mode stays")
-    await a.tap(SPACE)
-    await a.wait(lambda: not a.rows[3].endswith("REMOVE"))
+          and not a.rows[3].endswith("REMOVE"), "F, now on row 3, is not removed; a LEFT right then does nothing")
     # in a match (the host forfeited, C and F play): no removal
     s = await start_match([a, c, f])
     check(all(s), "a match of three")

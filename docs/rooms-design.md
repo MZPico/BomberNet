@@ -378,14 +378,18 @@ only while FLAGS asks for it). With the host's lobby a menu (Decision 19):
   relay instead of leaving the room;
 - a second LEFT or RIGHT removes the machine, once the arm has been on the
   host's screen: the relay takes it only 250 ms or more after the arm, and
-  after the host acknowledged the arm's FLAGS (sent with the REMOVE rows).
-  A sooner one (a double tap, a bouncing stick, two presses meant for MODE)
-  only arms. The cursor stays on the row, now the next machine's, unarmed:
+  after the host acknowledged every message that drew the arm: its FLAGS,
+  and the lines of `REMOVE` and rows 5 to 7, which go out after the FLAGS
+  and may wait for room in the window. A sooner one (a double tap, a
+  bouncing stick, two presses meant for MODE, one while the window was
+  full) only arms. The cursor stays on the row, now the next machine's, unarmed:
   a third press would only arm that one;
 - UP, DOWN, SPACE or BREAK disarm it instead (UP and DOWN move on as well,
   SPACE does not start). So does the machine leaving by itself; the cursor
-  then stays at its place too (the next machine), not on MODE, so that a
-  confirm already on its way does not toggle the mode. Each
+  then stays at its place too (the next machine; MODE only when no other
+  machine is left), and LEFT and RIGHT do nothing until the host has
+  acknowledged that new drawing, 250 ms at least: a confirm already on its
+  way does not toggle the mode, nor arm the next machine. Each
   disarm sends FLAGS 0. A BREAK pressed before the arm's FLAGS has arrived
   still leaves the room, as BREAK in the lobby always did.
 

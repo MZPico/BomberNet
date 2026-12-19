@@ -73,7 +73,7 @@ OUTBOX_MAX = 8                                  # queued relay messages per memb
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 REMOVED_SHOW_S = 2.0                            # a removed machine reads why for this long, then it is dropped
 ARM_S = 0.25                                    # a removal armed is confirmed no sooner than this, and only once
-                                                # the host has acknowledged the arm (it was on its screen)
+                                                # the host has acknowledged the arm's drawing (LMember.drawing)
 SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "RELAY_PERMANENT_BUILD": PERMANENT_BUILD,
             "RELAY_PERMANENT_HOST_S": PERMANENT_HOST_S, "RELAY_PERMANENT_REMOVE_PENALTY_S": REMOVE_PENALTY_S,
             "RELAY_PERMANENT_HOLD_S": PASS_HOLD_S, "RELAY_GONE_S": GONE_S, "RELAY_END_S": END_S, "RELAY_STALL_S": STALL_S, "RELAY_SILENT_S": SILENT_S,
@@ -590,16 +590,34 @@ class LMember(Peer):
         # order); armed: that member's removal waits for a second LEFT or RIGHT
         self.cursor = CUR_MODE
         self.armed = False
-        self.arm_at = 0.0                        # when it was armed, and the arm's FLAGS' message number once sent
-        self.arm_number: int | None = None
+        # a change of the host's menu that a LEFT or RIGHT must not act on before the host saw it (an arm, or
+        # the cursor moved by a machine leaving): 1 marked, 2 its rows computed, 0 all of them sent; then
+        # drawn_number is the last message that drew it, and the host's KEYS acknowledging it means it saw it
+        self.drawing = 0
+        self.drawn_at = 0.0
+        self.drawn_number: int | None = None
+        self.lr_hold = False                     # LEFT and RIGHT wait for the drawing (the cursor moved)
 
     def sent_tag(self, tag: str, number: int):
         if tag == "flags":
             self.flags_number = number
-        elif tag == "arm":
-            self.arm_number = number
         elif tag == "setup":
             self.setup_sent = True
+
+    def flush(self, now: float):
+        super().flush(now)
+        if (self.drawing == 2 and not self.outbox and self.hello and not self.in_match
+                and all(w == r for w, r in zip(self.want, self.rows))):
+            self.drawing, self.drawn_number = 0, self.sent - 1   # (the change's last line, or its FLAGS, is in)
+
+    def draw_mark(self, now: float):
+        """a menu change the host must see before a LEFT or RIGHT acts on it"""
+        self.drawing, self.drawn_at, self.drawn_number = 1, now, None
+
+    def drawn(self, now: float) -> bool:
+        """the last draw_mark's change is on the host's screen: all of its messages acknowledged, ARM_S after it"""
+        return (self.drawing == 0 and self.drawn_number is not None and self.acked > self.drawn_number
+                and now - self.drawn_at >= ARM_S)
 
     def flags_acked(self) -> bool:
         return self.flags_number is not None and self.acked > self.flags_number
@@ -827,14 +845,16 @@ class LastingRoom:
 
     def arm_removal(self, m: LMember, now: float):
         """the host m arms a removal; meanwhile its BREAK comes here (FLAGS) and only disarms it"""
-        m.armed, m.arm_at, m.arm_number = True, now, None
-        m.queue(bytes([DN_FLAGS, FLAG_BREAK]), "arm")
+        m.armed = True
+        m.queue(bytes([DN_FLAGS, FLAG_BREAK]))
+        m.draw_mark(now)
 
     def arm_seen(self, m: LMember, now: float) -> bool:
-        """the host m's armed removal may be confirmed: ARM_S after the arm, and the arm's FLAGS acknowledged
-        (sent with REMOVE MACHINE n, so that was on its screen): a double tap, a bouncing stick or a second
-        press meant for MODE only arms"""
-        return now - m.arm_at >= ARM_S and m.arm_number is not None and m.acked > m.arm_number
+        """the host m's armed removal may be confirmed: ARM_S after the arm, and every message that drew it
+        (its FLAGS, then the lines of REMOVE and REMOVE MACHINE n) acknowledged, so that it was on the host's
+        screen: a double tap, a bouncing stick, a second press meant for MODE or one while the host's window
+        was full only arms"""
+        return m.drawn(now)
 
     def disarm_removal(self, m: LMember):
         if m.armed:
@@ -888,6 +908,8 @@ class LastingRoom:
             self.disarm_removal(host)
             others = [x.order for x in self.members if x is not host]
             host.cursor = others[min(keep, len(others) - 1)] if others else CUR_MODE
+            host.draw_mark(now)                  # a LEFT or RIGHT on its way must not act on the new row
+            host.lr_hold = True                  # (MODE: the mode) before the host saw it
         if was_host:                             # a host change: the new host's time starts
             self.host_reset(now)
         self.post_members()
@@ -1063,6 +1085,10 @@ class LastingRoom:
             return
         if not edge & (K_LEFT | K_RIGHT):
             return
+        if m.lr_hold:                            # the cursor moved by a machine leaving, not seen yet: nothing
+            if not m.drawn(now):
+                return
+            m.lr_hold = False
         x = self.aimed(m)
         if cur == CUR_MODE:
             self.mode ^= 1
@@ -1442,6 +1468,8 @@ class LastingRoom:
         for m in self.members:
             if m.hello and not m.in_match:
                 m.want = self.module.rows(self, m, now)
+                if m.drawing == 1:
+                    m.drawing = 2                # (the change is in want: flush may complete it)
             m.flush(now)
 
     def list_rows(self) -> tuple:

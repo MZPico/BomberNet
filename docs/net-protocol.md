@@ -345,9 +345,12 @@ host's), with the host's cursor on another member's row (row 4 reads
   and FLAGS goes off. The pass of a permanent room's host disarms it too.
 - A second LEFT or RIGHT removes it, and FLAGS goes off; the cursor stays
   on the row, then the next member's, unarmed. It counts only 250 ms or
-  more after the arm and once the host's KEYS has acknowledged the arm's
-  FLAGS; a sooner one only arms. A member leaving by itself with the cursor
-  on it also leaves the cursor at that place, not on MODE. Its rows 5 to 7 change to
+  more after the arm and once the host's KEYS has acknowledged every
+  message that drew it (the FLAGS, then the REMOVE lines, which may wait
+  for room in the window); a sooner one only arms. A member leaving with the
+  cursor on it leaves the cursor at that place (MODE when no other member is
+  left), and LEFT or RIGHT do nothing until the host has acknowledged that
+  drawing too, 250 ms at least. Its rows 5 to 7 change to
   `THE HOST REMOVED THIS MACHINE` (as far as its window takes them), it is
   out of the room at once (its players leave the roster; the others get
   `members`), and 2 s later it gets `{"op":"dropped","slot":s,"reason":"removed"}`
