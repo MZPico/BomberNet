@@ -77,7 +77,7 @@ AHEAD_MAX = 16                                  # an input at most this far past
 # frame is N + the delay it follows (the host's delay byte of frame N - 1); the host when its highest is N +
 # its own delay byte there. The cost: a round trip over PACE_AHEAD frames (176 ms in a room of four) makes
 # the MZ wait. A card whose User-Agent carries the token netq/1 (MZPico firmware with the 4 KB inbound ring:
-# "MZPico/v0.6.1 netq/1") keeps up by itself and is not paced; anything else, a bare "MZPico" included, is
+# "MZPico/v0.7.0 netq/1") keeps up by itself and is not paced; anything else, a bare "MZPico" included, is
 PACED = ("mz-800", "mz-800-emulator")           # the platforms paced so (on a JSON-lines connection)
 PACE_LINES = 9                                  # input lines it may have unread at most
 HELD_MAX = 256                                  # lines held for one paced member at most (as HISTORY): a real
@@ -114,8 +114,8 @@ PLATFORMS = {"browser", "mz-800", "zx-spectrum-48k", "element-zx-128k", "zx-spec
 
 
 def keeps_up(ua: str) -> bool:
-    """an MZPico card that stores what arrives without its Z80: a User-Agent token netq/<n>, n >= 1"""
-    return ua.startswith("MZPico") and any(re.fullmatch(r"netq/(\d+)", t) and int(t[5:]) >= 1 for t in ua.split())
+    """an MZPico card that stores what arrives without its Z80: a User-Agent token netq/<n>, n 1..999"""
+    return ua.startswith("MZPico") and any(re.fullmatch(r"netq/[0-9]{1,3}", t) and int(t[5:]) >= 1 for t in ua.split())
 
 
 class Conn:
@@ -644,6 +644,7 @@ class Entry:
         self.held_low = 0            # paced: the lowest frame in held (when held is not empty)
         self.overflow = False        # paced: held reached HELD_MAX; on_input then loses it
         self.dealing = -1            # paced: the frame it deals, as estimated from its highest (-1: before frame 0)
+        self.reach: int | None = None  # paced joiner: the highest frame of the step it deals (None: not yet known)
         self.nonzero = False         # a player byte other than 0 seen in this match (AWAY)
 
 
@@ -1209,11 +1210,24 @@ class LastingRoom:
         if e.slot == 0:                          # the host: its own delay byte of its highest frame
             e.dealing = max(e.dealing, e.highest - self.host_delay)
         else:
+            # A joiner at step M (dealing frame M) sends its frames up to M + the delay it follows there, the
+            # host's byte of frame M - 1 (netplay.c: one frame, two going up, none going down). So it deals M
+            # for certain only once its highest reaches that and that frame is new at step M: after a delay
+            # decrease steps send nothing and tell nothing, and the estimate stays at the last step that sent
+            # (a frame behind at most, never ahead). reach: the highest the step it deals sends
+            reach = e.reach if e.reach is not None else e.dealing + (self.delay_at(e.dealing - 1) or self.host_delay)
+            m = e.dealing
             while True:
-                d = self.delay_at(e.dealing)
-                if d is None or e.dealing + 1 + d > e.highest:
+                d = self.delay_at(m)
+                if d is None:
                     break
-                e.dealing += 1
+                m += 1
+                if m + d <= reach:               # step m sends nothing: no evidence of it (yet)
+                    continue
+                if m + d > e.highest:
+                    break
+                e.dealing, reach = m, m + d
+            e.reach = reach
         upto = max(e.highest if force else -1, e.dealing + self.pace_ahead)
         if e.held and e.held_low <= upto:        # (no scan of held on every input)
             out = [x for x in e.held if x[0] <= upto]
@@ -1360,6 +1374,7 @@ class LastingRoom:
         self.back_to_lobby(now, note)
 
     def back_to_lobby(self, now: float, note: str):
+        self.delays.clear()                      # (the next match's start begins them afresh)
         for e in self.roster:
             m = e.member
             if m.in_match and m in self.members:
