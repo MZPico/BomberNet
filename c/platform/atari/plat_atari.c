@@ -235,12 +235,12 @@ uint8_t plat_joy(uint8_t n) {
   return k;
 }
 
-/* the OS's key buffer: letters for the room code, DELETE, ESC */
+/* the OS's key buffer: letters and digits for the room code and the name, RETURN (13), DELETE, ESC */
 static const char keyletter[64] = {
-  'L', 'J', 0, 0, 0, 'K', 0, 0, 'O', 0, 'P', 'U', 0, 'I', 0, 0,
-  'V', 0, 'C', 0, 0, 'B', 'X', 'Z', 0, 0, 0, 0, 0, 0, 0, 0,
+  'L', 'J', 0, 0, 0, 'K', 0, 0, 'O', 0, 'P', 'U', 13, 'I', 0, 0,
+  'V', 0, 'C', 0, 0, 'B', 'X', 'Z', '4', 0, '3', '6', 0, '5', '2', '1',
   0, 0, 0, 'N', 0, 'M', 0, 0, 'R', 0, 'E', 'Y', 0, 'T', 'W', 'Q',
-  0, 0, 0, 0, 0, 0, 0, 0, 'F', 'H', 'D', 0, 0, 'G', 'S', 'A'};
+  '9', 0, '0', '7', 0, '8', 0, 0, 'F', 'H', 'D', 0, 0, 'G', 'S', 'A'};
 /* POKEY latches a key press and BREAK as interrupt requests (IRQST bits 6
  * and 7 low); interrupts stay masked, so they are polled and acknowledged
  * here (atari_irqen: IRQEN's bits outside SIO, sio.s) */

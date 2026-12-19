@@ -114,15 +114,16 @@ uint8_t plat_joy(uint8_t n) {             /* both sticks: up, down, left, right,
   return k;
 }
 
-/* text entry: letters, DEL = delete, ESC = cancel */
+/* text entry: letters and digits, DEL = delete, RETURN or ENTER = 13, ESC = cancel */
 uint8_t plat_key_char(void) {
   static const char letters[6][8] = {               /* lines 3 to 8, bits 0..7 */
-    {0, 0, 0, 'P', 0, 0, 0, 0}, {0, 0, 'O', 'I', 'L', 'K', 'M', 0}, {0, 0, 'U', 'Y', 'H', 'J', 'N', 0},
-    {0, 0, 'R', 'T', 'G', 'F', 'B', 'V'}, {0, 0, 'E', 'W', 'S', 'D', 'C', 'X'}, {0, 0, 0, 'Q', 0, 'A', 0, 'Z'},
+    {0, 0, 0, 'P', 0, 0, 0, 0}, {'0', '9', 'O', 'I', 'L', 'K', 'M', 0}, {'8', '7', 'U', 'Y', 'H', 'J', 'N', 0},
+    {'6', '5', 'R', 'T', 'G', 'F', 'B', 'V'}, {'4', '3', 'E', 'W', 'S', 'D', 'C', 'X'}, {'1', '2', 0, 'Q', 0, 'A', 0, 'Z'},
   };
   uint8_t line, bit, r;
   if (!(cpc_line(8) & 0x04)) return 0x1b;
   if (!(cpc_line(9) & 0x80)) return 8;
+  if (!(cpc_line(2) & 0x04) || !(cpc_line(0) & 0x40)) return 13;   /* RETURN (line 2), ENTER (line 0, the keypad's) */
   for (line = 0; line < 6; line++) {
     r = cpc_line(line + 3);
     for (bit = 0; bit < 8; bit++)
