@@ -184,6 +184,7 @@ mkl_none:
     ld   hl,0
     ret
 mkl_tab:
+    defb 0xf8,0x80,0x1b     ; BREAK (first: a held key of another row must not hide it)
     defb 0xf4,0xff,65       ; A..H
     defb 0xf3,0xff,73       ; I..P
     defb 0xf2,0xff,81       ; Q..X
@@ -193,7 +194,6 @@ mkl_tab:
     defb 0xf6,0x04,52       ; 9 (bit 2: 52 + 5)
     defb 0xf0,0x01,6        ; CR -> 13
     defb 0xf7,0x40,7        ; DEL -> 8
-    defb 0xf8,0x80,0x1b     ; BREAK
     defb 0
   __endasm;
 }

@@ -1167,7 +1167,7 @@ def rename(port):
 
 def partial(port):
     """the code entry: SPACE with one to three letters, and a digit, get the error tone and change nothing;
-    BREAK cancels"""
+    BREAK cancels; UP with SPACE in one frame on the blank code hosts a random code (not the stepped A---)"""
     a = Machine('A', port)
     try:
         wait(a.menu, 10, 'A: on the title')
@@ -1187,6 +1187,13 @@ def partial(port):
         a.brk(1)
         wait(a.menu, 5, 'A: BREAK, back on the title')
         a.brk(0)
+        time.sleep(0.3)
+        a.tap(SPACE)
+        wait(lambda: a.has('CHOOSE A ROOM CODE'), 5, 'A: the code entry again')
+        a.keys(UP | SPACE); time.sleep(0.15); a.keys(0)     # one frame: SPACE confirms the blank code, before the step
+        wait(lambda: a.has('LEFT RIGHT MODE') or a.has('SPACE START'), 10, 'A: hosting a random code')
+        time.sleep(0.5)
+        assert not a.has('TAKEN') and a.has(f'ROOM {a.get("code")}'), 'UP with SPACE sent a stepped code: ' + a.text()
     finally:
         a.close()
 
