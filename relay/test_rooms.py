@@ -93,17 +93,19 @@ class Client:
         self.inputs = []             # (slot, frame, data hex) of input lines
         self.changed = asyncio.Event()
 
-    async def open(self, query="", ip=None, bin=False, game=GAME):
-        """the connection's settings; it opens with the first message"""
+    async def open(self, query="", ip=None, bin=False, game=GAME, ua=None):
+        """the connection's settings; it opens with the first message (ua: its User-Agent)"""
         self.url = URL + "?game=%d" % game + query + ("&bin=1" if bin else "")
         self.headers = {"X-Forwarded-For": ip} if ip else None
+        self.ua = ua
         self.ws = self.reader = self.beat = None
         return self
 
     async def connect(self, first):
         """the room in the URL, for the production relay: create=1, or the code joined"""
         url = self.url + ("&code=" + first["code"] if first.get("op") == "join" else "&create=1")
-        self.ws = await websockets.connect(url, additional_headers=self.headers)
+        ua = {"user_agent_header": self.ua} if self.ua else {}
+        self.ws = await websockets.connect(url, additional_headers=self.headers, **ua)
         self.reader = asyncio.create_task(self._read())
         self.beat = asyncio.create_task(self._beat())
 
@@ -1067,10 +1069,10 @@ def frames_got(c, slot=None):
     return [x[1] for x in c.inputs if slot is None or x[0] == slot]
 
 
-async def paced_room(n, host_paced):
+async def paced_room(n, host_paced, query="&pf=mz-800", ua=None):
     """n machines, one of them an MZ-800 on a JSON-lines connection (paced): the host or the last joiner"""
     cs = [await Client(chr(65 + i)).open() for i in range(n - 1)]
-    mz = await Client("Z").open(query="&pf=mz-800")
+    mz = await Client("Z").open(query=query, ua=ua)
     cs = [mz] + cs if host_paced else cs + [mz]
     await cs[0].create()
     for x in cs[1:]:
@@ -1160,6 +1162,24 @@ async def t_paced():
         ok = ok and max(frames_got(c)) == n + k
     check(ok, f"dealing n (the delay up at 5): the others up to n + {k} exactly, 3 x {k} lines unread at most")
     await close_all([c, a, b, x])
+
+    print("-- the User-Agent: a card that says netq/1 is not paced, any other MZPico is")
+    for ua, paced in (("MZPico", True), ("MZPico/v0.6.1 netq/1", False), ("MZPico netq/1", False),
+                      ("MZPico netq/0", True), ("MZPico netq/1x", True)):
+        (a, b, c), _, d = await paced_room(3, False, query="", ua=ua)
+        k = 9 // 2
+        for f in range(20):                      # A and B far ahead; C sends nothing
+            await a.input(f, "000000%02x" % d)
+            await b.input(f, "00000000")
+        await a.wait(lambda: (1, 19, "00000000") in a.inputs)
+        await b.wait(lambda: (0, 19, "000000%02x" % d) in b.inputs)
+        if not paced:
+            await c.wait(lambda: len(frames_got(c)) == 40, 3)
+        await synced(c)
+        want = sorted(list(range(k)) * 2) if paced else sorted(list(range(20)) * 2)
+        check(sorted(frames_got(c)) == want, f"{ua!r}: " + (f"paced, frames 0..{k - 1} only" if paced else "not paced, all 20 frames at once")
+              + f" ({len(frames_got(c))} lines)")
+        await close_all([a, b, c])
 
 
 async def t_winner_leaves():
