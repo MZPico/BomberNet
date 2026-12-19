@@ -525,8 +525,8 @@ static uint8_t lb_acked, lb_keys;     /* what the last KEYS said */
 static uint8_t lb_quiet, lb_wait;     /* lobby frames since a message went up; since HELLO without a word */
 static uint8_t lb_deaf;               /* lobby frames since the last word from the relay (up to 255) */
 static uint8_t lb_heard, lb_flags, lb_setup, lb_go;
-static uint8_t lb_brk;                /* BREAK counts: released since entering, and since a FLAGS change that
-                                         came while it was down */
+static uint8_t lb_brk;                /* BREAK counts: released since entering the lobby and since it last
+                                         acted (an act zeroes it, as entering does) */
 static uint8_t lb_held;               /* keys down since the lobby began: not pressed until released (the SPACE
                                          that confirmed the code must not pick a room from the list) */
 static uint8_t lb_chosen[4];          /* the host's chosen code for HELLO; zeros: a random one */
@@ -756,10 +756,9 @@ static uint8_t lobby(void) {
         break;
       case DN_FLAGS:
         if (len < 2 || lb_msg[1] == lb_flags) break;
-        lb_flags = lb_msg[1];
-        if (lobby_brk) lb_brk = 0;    /* BREAK down at the last read: let go first. One that goes down now, as
-                                         FLAGS comes (the Spectrum's CAPS SHIFT a frame after SPACE, the host's
-                                         start on its press), acts: cancels, sits out */
+        lb_flags = lb_msg[1];         /* (BREAK needs no release here: one down at the last read has acted or
+                                         was held from before, lb_brk 0 either way; one going down as FLAGS
+                                         comes, the Spectrum's CAPS SHIFT a frame after SPACE, acts) */
         break;
       }
     }
