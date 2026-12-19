@@ -236,7 +236,7 @@ Down (relay to machine):
 | 0x01 LINE | `01, row (bits 0-2) + 0x80 for highlight, up to 30 characters` | replaces lobby row 0..7; a shorter text leaves the rest of the row blank. Characters: `A`-`Z`, `0`-`9`, space and `-` |
 | 0x02 SETUP | `02, mode, total players 1..4, table[4], delay 1..8` | the next match, right before `start`. `table`: one byte per player, `slot * 4 + local index`, 0xFF for none |
 | 0x03 GO | `03, code[4]` | leave this room and join that code the normal way (the list room) |
-| 0x04 FLAGS | `04, flags` | bit 0: BREAK goes to the relay as the KEYS bit 0x80 instead of leaving the room (the start countdown) |
+| 0x04 FLAGS | `04, flags` | bit 0: BREAK goes to the relay as the KEYS bit 0x80 instead of leaving the room (the start countdown; the host while a removal is armed) |
 
 LINEs and FLAGS go only to members in the lobby, never to a machine in a
 match (it does not read them then). Nothing goes to a list viewer after GO.
@@ -257,8 +257,8 @@ relay messages wait per member.
 **Keys.** The relay acts on key edges only, and while 0x80 is set it ignores
 SPACE (on the Spectrum BREAK is CAPS SHIFT + SPACE), so a BREAK held across a
 cancel never restarts the countdown. In the lobby the host's SPACE starts
-(2 or more players), LEFT and RIGHT change the mode, UP and DOWN switch
-LISTED. BREAK at any other time than the countdown is the machine's own: it
+(2 or more players), UP and DOWN move its cursor, LEFT and RIGHT change the
+cursor's row (see below). BREAK while FLAGS is off is the machine's own: it
 leaves the room. Any key clears AWAY.
 
 ### Ops in a lasting room
@@ -286,10 +286,19 @@ the match). A joiner takes the lowest slot no present member holds.
 The **host** is the present member that joined first; when it leaves, the
 next in join order is host. The host may start once the lobby holds 2 or
 more players (the members' local players; AWAY members' do not count),
-two on one machine included. The host's keys in the lobby: UP or DOWN
-switches LISTED, LEFT or RIGHT the mode, and SPACE starts **when it is let
-go** (see "Removing a machine" for SPACE held). Only a SPACE pressed in this
-lobby counts: one held from a match or across a BREAK starts nothing. Then:
+two on one machine included. The host's lobby is a menu, as the title is:
+
+- SPACE starts **when pressed**. Only a SPACE pressed in this lobby counts:
+  one held from a match or across a BREAK starts nothing. While a removal
+  is armed SPACE only disarms it.
+- UP and DOWN move a cursor, a highlighted row, over MODE (row 0), the
+  other members' rows and LISTED (row 6; a permanent room has none); it
+  stops at either end. The cursor starts on MODE and goes back there after
+  each match; the host's own row is not highlighted.
+- LEFT or RIGHT on MODE changes the mode, on LISTED switches LISTED, on a
+  member arms its removal (see "Removing a machine").
+
+A KEYS with SPACE and a direction both new starts (SPACE first). Then:
 
 1. **Countdown.** FLAGS (bit 0) goes to every member present, who are the
    **eligible** ones. The count starts once all of them have acknowledged
@@ -325,14 +334,16 @@ set clears it, the countdown included. Forfeiters, gone members and
 seatless watchers are never AWAY.
 
 **Removing a machine.** In the lobby (the room's state, not only the
-host's), while the host holds SPACE:
+host's), with the host's cursor on another member's row (row 4 reads
+`LEFT OR RIGHT TO REMOVE` when it is free):
 
-- UP and DOWN move a marker over the other members' rows (never the
-  host's own), wrapping round. The marked row is highlighted and reads
-  `REMOVE`; rows 5 to 7 read `REMOVE MACHINE n`, `LEFT OR RIGHT - YES`,
-  `LET GO OF SPACE - NO`. SPACE let go after the marker moved starts
-  nothing and removes nobody.
-- LEFT or RIGHT removes the marked member. Its rows 5 to 7 change to
+- LEFT or RIGHT arms the removal: the row reads `REMOVE`, rows 5 to 7 read
+  `REMOVE MACHINE n`, `LEFT OR RIGHT AGAIN - YES`, `UP DOWN OR SPACE - NO`,
+  and FLAGS (bit 0) goes to the host, so its BREAK comes as a KEYS bit.
+  UP or DOWN (moving on), SPACE, BREAK, or that member leaving disarm it,
+  and FLAGS goes off. The pass of a permanent room's host disarms it too.
+- A second LEFT or RIGHT removes it, and FLAGS goes off; the cursor stays
+  on the row, then the next member's, unarmed. Its rows 5 to 7 change to
   `THE HOST REMOVED THIS MACHINE` (as far as its window takes them), it is
   out of the room at once (its players leave the roster; the others get
   `members`), and 2 s later it gets `{"op":"dropped","slot":s,"reason":"removed"}`
@@ -344,8 +355,9 @@ host's), while the host holds SPACE:
   own; other rooms, and creating one, stay open to it.
 
 Only KEYS bits the game already sends are used, so the feature needs no new
-build. The host's lobby shows `HOLD SPACE - DOWN TO REMOVE` on row 4 while
-2 or 3 machines are in (a full room has no free row). When the host leaves,
+build. The host's lobby shows `DOWN TO A MACHINE TO REMOVE` on row 4 while
+2 or 3 machines are in and its cursor is not on one (a full room has no free
+row). When the host leaves,
 the next host may remove in turn.
 
 ### The gone marker
@@ -507,7 +519,7 @@ for BomberNet (game id 0x424E) only. No random code and no chosen code is
 one of them (a host's HELLO choosing one gets TAKEN). A `join` to an empty
 one makes it a lasting room of the joiner's build with the joiner as host
 (slot 0; its HELLO's mode is the room's); then it is a lasting room like any
-other, except that the host's UP and DOWN do not change LISTED. Only the
+other, except that the host's cursor has no LISTED row. Only the
 build `RELAY_PERMANENT_BUILD` may join one (another gets error 6, empty
 room or not), and the lists show them to that build only. A host that
 uses up its host time, `RELAY_PERMANENT_HOST_S` (120 s, counted only while
@@ -516,8 +528,8 @@ never passed in a countdown, but at its cancel; afresh at the room's making, a h
 change and the end of a match another machine played and the host did not forfeit (a
 forfeit costs the removal's 30 s); each removal costs `RELAY_PERMANENT_REMOVE_PENALTY_S`,
 30 s) passes the role to the next in join order and goes last itself; row 5
-says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST NOW`). Not while it holds
-SPACE, for `RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
+says `<NAME> IS HOST NOW` (or `MACHINE 1 IS HOST NOW`). Not while a removal
+is armed, for `RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
 last member leaves, or it closes idle, it is gone; the next join makes it
 again. The list room shows them first: an empty one as
 `PLAY  EMPTY` over `  JOIN TO HOST`, one in use as its usual two lines, full
@@ -545,7 +557,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_PERMANENT_BUILD` | 0x0800 | the only build the permanent rooms take (BomberNet's current `BUILD_ID`) |
 | `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long with 2 machines in passes the role on |
 | `RELAY_PERMANENT_REMOVE_PENALTY_S` | 30 | ... each machine it removes costs it this much |
-| `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while it holds SPACE, for this long at most |
+| `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while a removal is armed, for this long at most |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
 | `RELAY_DELAY` | 0 | `relay.py` only, for tests: every lasting-room match at this input delay (1..8), not the measured one (0) |
 
