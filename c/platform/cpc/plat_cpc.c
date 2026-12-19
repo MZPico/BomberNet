@@ -126,6 +126,7 @@ uint8_t plat_key_char(void) {
   if (!(cpc_line(2) & 0x04) || !(cpc_line(0) & 0x40)) return 13;   /* RETURN (line 2), ENTER (line 0, the keypad's) */
   for (line = 0; line < 6; line++) {
     r = cpc_line(line + 3);
+    if (line == 3 && menu_inputs[0] == INPUT_JOY2) r |= 0x3f;   /* player 1 on the second stick: its lines (6 5 R T G F) */
     for (bit = 0; bit < 8; bit++)
       if (!(r & (1 << bit)) && letters[line][bit]) return (uint8_t)letters[line][bit];
   }
