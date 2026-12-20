@@ -247,17 +247,23 @@ any other time is handled locally: in the lobby it leaves the room. In the
 list room, UP and DOWN move and LEFT and RIGHT page.
 
 **The key's tone.** The machine plays the title menu's tone when the relay
-answers a press, not when the key goes down: a press arms it for 16 lobby
-frames (about 1 s), and the next highlighted row's LINE or FLAGS change
+answers a press, not when the key goes down: a press arms it for 24 lobby
+frames (about 1.4 s: a pick from the list takes two round trips, up to
+8 x 60 ms each at the delay's most, and the join), and the next highlighted row's LINE or FLAGS change
 plays it. Every key the relay acts on changes one of them (the cursor bar,
 MODE, LISTED, REMOVE, a joiner's own row as AWAY goes or SITS OUT
 comes, the list's highlighted room, the room picked as it opens; the
 countdown's start and cancel are FLAGS), so a key that does nothing is
-silent: a joiner's arrows, UP on the list's first room, SPACE in the
-countdown, whose changing lines are not highlighted. No protocol change:
+silent: a joiner's arrows, UP on the list's first room. In the countdown
+only BREAK arms it on a member's machine (FLAGS set, the room not hosted
+from this machine's title), and no tone plays once SETUP has come: the
+countdown's end, FLAGS off and the rows of a member who sits out, would
+answer a key pressed in its last second. A pick that fails (the room full)
+clears it. A host that joined (a permanent room, or the host before it
+left) gets no tone for disarming a removal. No protocol change:
 the relay already sends only the rows that changed. The tone comes a round
 trip after the press, and a highlighted row or FLAGS changed by someone
-else in that second (a machine going AWAY under the host's cursor, the
+else in that time (a machine going AWAY under the host's cursor, the
 host starting the countdown) gives it too. Two presses inside one round
 trip give one tone, and a key whose only effect is the host's AWAY going
 is silent (the host's own row is not highlighted).
