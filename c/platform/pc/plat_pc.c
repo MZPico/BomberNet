@@ -269,8 +269,66 @@ uint8_t plat_input_allowed(uint8_t input) {
   return 1;
 }
 
+#ifdef PC_KEYLAG
+/* PC_KEYLAG (with PC_NETTEST, tools/pc_match.py): key-to-screen of our first local player, measured by
+ * the program itself. In a match it rests a few frames, then holds a free direction from a flush on
+ * (the key down just after a flush: what a key pressed then waits for) until a flush shows the
+ * figure at the cell ahead, wherever it is drawn from (the agreed game, the run-ahead or the
+ * prediction); the ms from that flush to the end of the one that shows it are summed (NET.LOG: kl). */
+static uint8_t kl_key, kl_rest = 20, kl_x, kl_y, kl_held;
+static uint32_t kl_t0, kl_sum, kl_max;
+static uint16_t kl_n, kl_blocked;
+static uint32_t now(void);
+static player_t *kl_player(void) {
+  uint8_t i;
+  for (i = 0; i < MAX_PLAYERS; i++)
+    if (net_table[i] != 0xff && net_table[i] >> 2 == net_slot && (net_table[i] & 3) == 0) return &players[i];
+  return 0;
+}
+static uint8_t kl_shown(player_t *p, uint8_t x, uint8_t y) {
+  uint8_t c = *draw_at(x, y);
+  return c == p->tile_a || c == p->tile_b;
+}
+static void kl_flush(void) {               /* before a game frame's flush: draw_buf is what it shows */
+  static const uint8_t dirs[4][3] = {{KEY_DOWN, 0, 1}, {KEY_LEFT, 0xff, 0}, {KEY_RIGHT, 1, 0}, {KEY_UP, 0, 0xff}};
+  player_t *p = kl_player();
+  uint8_t d, j, x, y, *c;
+  if (!net_active || !p || p->state >= P_DYING || !p->active) { kl_key = 0; return; }
+  if (kl_key) {
+    if (kl_shown(p, kl_x, kl_y)) { kl_t0 = 0x80000000UL | kl_t0; kl_key = 0; kl_rest = (uint8_t)(net_delay + 4); }
+    else if (++kl_held > 40) { kl_key = 0; kl_blocked++; kl_rest = 4; }
+    return;
+  }
+  if (kl_rest) { kl_rest--; return; }
+  if (!kl_shown(p, p->x, p->y)) return;   /* (the figure shown elsewhere still) */
+  d = (uint8_t)(now() & 3);
+  for (j = 0; j < 4; j++, d = (uint8_t)((d + 1) & 3)) {
+    x = (uint8_t)(p->x + dirs[d][1]); y = (uint8_t)(p->y + dirs[d][2]);
+    c = draw_at(x, y);
+    if (c[0] == C_WALL || c[0] == C_PILLAR || c[0] == C_BRICK || c[1] == C_WALL || c[1] == C_PILLAR || c[1] == C_BRICK ||
+        c[SCREEN_W] == C_WALL || c[SCREEN_W] == C_PILLAR || c[SCREEN_W] == C_BRICK ||
+        c[SCREEN_W + 1] == C_WALL || c[SCREEN_W + 1] == C_PILLAR || c[SCREEN_W + 1] == C_BRICK) continue;
+    kl_key = dirs[d][0]; kl_x = x; kl_y = y; kl_held = 0; kl_t0 = 0;
+    return;
+  }
+  kl_rest = 2;
+}
+static void kl_flushed(void) {             /* after the flush */
+  uint32_t t = now(), dt;
+  if (kl_key && !kl_t0) { kl_t0 = t; return; }             /* the key goes down now */
+  if (kl_t0 & 0x80000000UL) {
+    dt = t - (kl_t0 & 0x7fffffffUL);
+    kl_sum += dt; if (dt > kl_max) kl_max = dt; kl_n++;
+    kl_t0 = 0;
+  }
+}
+#endif
+
 uint8_t plat_keys_a(void) {
   uint8_t k = 0;
+#ifdef PC_KEYLAG
+  if (!title_mode && net_active) return kl_key;
+#endif
 #ifdef PC_TEST
   return title_mode && (frames & 1) ? KEY_SPACE : 0;
 #endif
@@ -781,6 +839,9 @@ void flush_screen(void) {
   }
   if (!title_mode) t_flush = pc_time();
 #endif
+#ifdef PC_KEYLAG
+  if (!title_mode) kl_flush();
+#endif
   if (mode != title_mode) set_mode(title_mode);
   ega_ready();                                  /* the latches: zeros */
   if (title_mode) {
@@ -808,6 +869,9 @@ void flush_screen(void) {
       cell((uint8_t)(i - HUD_ROW * SCREEN_W), HUD_ROW, amiga_game_glyph[a], amiga_game_colour[a]);
     }
   }
+#ifdef PC_KEYLAG
+  if (!title_mode) kl_flushed();
+#endif
 #ifdef PC_PLAYTEST
   if (playlog) {
     static uint8_t every;
@@ -846,6 +910,10 @@ void flush_screen(void) {
     log_s(" busyc "); log_hex32(frame_busy); log_s(" netc "); log_hex32(frame_net); log_s(" calls "); log_dec(frame_calls); log_s(" ndc "); log_hex32(frame_nd); log_s(" polls "); log_dec(frame_polls);
 #ifdef PLAT_RUNAHEAD
     log_s(" lead "); log_dec(net_runahead_lead());
+#endif
+#ifdef PC_KEYLAG
+    log_s(" kln "); log_dec(kl_n); log_s(" klsum "); log_hex32(kl_sum); log_s(" klmax "); log_dec((uint16_t)kl_max);
+    log_s(" klblocked "); log_dec(kl_blocked);
 #endif
     { extern uint32_t pkt_send_counts, pkt_rx_counts; extern uint16_t pkt_sent, pkt_rcvd;
       log_s(" sendc "); log_hex32(pkt_send_counts); log_s(" rxc "); log_hex32(pkt_rx_counts); log_s(" sent "); log_dec(pkt_sent); log_s(" rcvd "); log_dec(pkt_rcvd);

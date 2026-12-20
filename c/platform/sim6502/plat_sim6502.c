@@ -31,6 +31,9 @@ void flush_cells(void);
 static uint16_t pos = 16, frames, game_frames, mismatches, tones;
 static uint32_t t_flush, t_sync, work[MAX_FRAMES];
 static uint16_t nwork;
+#ifdef SIM_PREDICT
+static uint32_t pred_sum, pred_cnt, pred_max;
+#endif
 
 
 const char *const plat_joy_names[PLAT_JOY_TYPES] = {"NONE   ", "MZ-800 ", "MZ-1X03"};
@@ -65,6 +68,9 @@ static void finish(void) {
   printf("RESULT frames %u mismatches %u tones %u\n", game_frames, mismatches, tones);
   printf("CYCLES median %lu p90 %lu p99 %lu max %lu\n", (unsigned long)work[nwork / 2],
          (unsigned long)work[nwork * 9 / 10], (unsigned long)work[nwork * 99 / 100], (unsigned long)work[nwork - 1]);
+#ifdef SIM_PREDICT
+  printf("PREDICT cycles mean %lu max %lu over %lu frames\n", (unsigned long)(pred_sum / (pred_cnt ? pred_cnt : 1)), (unsigned long)pred_max, (unsigned long)pred_cnt);
+#endif
   printf("OVER at 1.5 MHz %u, at 0.94 MHz %u, of %u\n", over15, over094, nwork);
   exit(mismatches ? 1 : 0);
 }
@@ -115,6 +121,23 @@ void flush_screen(void) {
   uint16_t i;
   const uint8_t *tab = title_mode ? title_table : game_table;
   frames++;
+#ifdef SIM_PREDICT                           /* measurement: the own-player prediction, every player local, its keys
+                                                 of the next SIM_PREDICT records as the keys sent (core/player.c) */
+  if (!title_mode) {
+    uint8_t f, j;
+    uint32_t t0;
+    net_slot = 0;
+    for (j = 0; j < MAX_PLAYERS; j++) net_table[j] = j;
+    for (f = 0; f < SIM_PREDICT; f++)
+      for (j = 0; j < MAX_PLAYERS; j++)
+        pred_ring[(game_frames + f) & (PRED_WIN - 1)][j] = pos + 6u * f + 6u <= REC_LEN ? rec[pos + 6u * f + j] : 0;
+    pred_from = (uint8_t)game_frames; pred_n = SIM_PREDICT;
+    t0 = clock();
+    predict_players();
+    t0 = clock() - t0;
+    if (game_frames > 30) { pred_sum += t0; pred_cnt++; if (t0 > pred_max) pred_max = t0; }
+  }
+#endif
   if (!title_mode) { t_flush = clock(); replay_step(); }
 #ifdef FLUSH_NONE                             /* measurement: the frame without showing it */
   if (title_mode) memset(draw_buf, C_SPACE, SCREEN_CELLS);   /* a game keeps the playfield (core/platform.h) */
