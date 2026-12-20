@@ -175,7 +175,8 @@ class Commodore:
     """VICE with a WiC64 (tools/vice.py), running in real time; a copy of
     build/c64/bomber.prg pointed at the local relay (tools/set_relay.py)."""
     kind = 'C64'
-    keys = {'fire': 'SPACE', 'walk': 'CRSR_RIGHT', 'right': 'CRSR_RIGHT', 'down': 'CRSR_DOWN', 'break': 'RUNSTOP'}
+    keys = {'fire': ('SPACE',), 'walk': ('CRSR_RIGHT',), 'right': ('CRSR_RIGHT',), 'down': ('CRSR_DOWN',),
+            'left': ('LSHIFT', 'CRSR_RIGHT'), 'up': ('LSHIFT', 'CRSR_DOWN'), 'break': ('RUNSTOP',)}   # (plat_c64.c's key set A)
 
     def __init__(self):
         build = os.environ.get('C64_BUILD', 'build/c64')
@@ -192,9 +193,10 @@ class Commodore:
     def r16(self, n): return int.from_bytes(self.rd(n, 2), 'little')
     def wr(self, n, bs): self.v.poke(n.lstrip('_'), bytes(bs))
     def tv_frame(self): self.v.run(0.02)
-    def press(self, k): self.v.key(self.keys.get(k, k), 1)
-    def release(self, k):                                         # (left and up have no key of their own here:
-        if k in self.keys: self.v.key(self.keys[k], 0)            # a match's end lets go of every seat's wall key)
+    def press(self, k):
+        for x in self.keys.get(k, (k,)): self.v.key(x, 1)
+    def release(self, k):
+        for x in reversed(self.keys.get(k, (k,))): self.v.key(x, 0)
     def close(self): self.v.close()
 
     def gap(self, secs, *others):
