@@ -36,7 +36,9 @@ gone) apart; a run-ahead build's lead (the frames its picture is ahead of the ag
   STACK_MIN=100 ...                      fail when the stack watermark leaves fewer bytes unused above the program
   PREDDUMP=build/pd.bin ...              A's predict_players calls (the own-player prediction, the Z80 assembly):
                                          its state before and the picture after, for the C version to redo
-                                         (SIM_PREDCHECK=build/pd.bin c/build/sim)
+                                         (SIM_PREDCHECK=build/pd.bin c/build/sim); PREDFORCE=1: every second
+                                         call made a bonus pickup under each figure (a test only: the picture
+                                         changes, not the state)
   PROF=_net_send,_ws_poll,...            A's time per game frame in each of these functions, entry to
                                          return (calls they make included)
   MACHINES=4 ...                         four Spectrums (A hosts, B, C, D join; all A_BUILD)
@@ -718,7 +720,7 @@ for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
 PROF = {a.S(n): n for n in E('PROF', '').split(',') if n}
 PDF = open(E('PREDDUMP'), 'wb') if E('PREDDUMP') else None     # PREDDUMP=file: A's predict_players calls (below)
 PD_AT = a.S('_predict_players') if PDF else None
-pd_open, pd_n = None, 0
+pd_open, pd_n, pd_bonus = None, 0, 0
 if PDF: a.z.set_breakpoint(PD_AT)
 def pd_state(m):
     return m.rd('_draw_buf', 1000) + m.rd('_dirty', 96) + m.rd('_player_flash', 1)
@@ -741,11 +743,16 @@ while min(done.values()) < N and a.z.now() < end:
                 fr, n, ring = (sh + 1) & 255, (st - sh) & 255, a.rd('_own_keys', 64)
             else:
                 dr, fr, n, ring = 0, a.r16('_net_frame') & 255, (a.r8('_ahead') + 1) & 255, a.rd('_pred_ring', 32) + bytes(32)
+            pd_bonus = a.r8('_bonus_present')
+            if E('PREDFORCE') and pd_n & 1:                 # PREDFORCE=1: every second call as if each figure stood on a
+                a.wr('_under', [0x0a, 0x0b, 0x1a, 0x1b] * 4)   # bonus, picked up in the frame (the assembly's rare branch)
+                a.wr('_bonus_present', [pd_n & 2])          # or not (bonus_present is put back after the call: it is hashed)
             hdr = bytes([1 if a.ra else 0, a.r8('_net_abort'), dr, fr, n, a.r8('_net_slot')]) + a.rd('_net_table', 4) \
-                + a.rd('_players', 64) + ring + a.rd('_under', 16)
+                + a.rd('_players', 64) + ring + a.rd('_under', 16) + a.rd('_bonus_present', 1)
             pd_open = (a.z.read16(a.z.sp), a.z.sp, hdr + pd_state(a)); a.z.set_breakpoint(pd_open[0])
         elif PDF and m is a and pd_open is not None and pc == pd_open[0] and a.z.sp == pd_open[1] + 2:
             PDF.write(pd_open[2] + pd_state(a)); pd_n += 1; pd_open = None
+            a.wr('_bonus_present', [pd_bonus])
         if m is a and pc is not None:                       # A's own quanta, to time its frames
             if pc in PROF and work:
                 ret = a.z.read16(a.z.sp)
