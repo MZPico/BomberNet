@@ -2,6 +2,5 @@
 #ifndef TABLES_H
 #define TABLES_H
 #include <stdint.h>
-extern const uint8_t c64_font[2048];
 extern const uint8_t c64_game_code[256], c64_game_colour[256], c64_title_code[256], c64_title_colour[256];
 #endif

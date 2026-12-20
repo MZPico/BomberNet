@@ -5,8 +5,10 @@
  * Screen: the text mode, as the MZ-700's: 40 x 25 cells, the MZ characters
  * (tables.c), one colour a cell from colour RAM on black. The screen
  * ($E800) and the character set ($F000) are in the RAM under the KERNAL ROM
- * (VIC bank 3), written only. The players are characters too, in their own
- * colours (plat_player_colour), as on the MZ.
+ * (VIC bank 3), written only; the character set once, before main (c64.s,
+ * bomber.ld: its 2 KB in the file are the variables' afterwards). The
+ * players are characters too, in their own colours (plat_player_colour), as
+ * on the MZ.
  * Time: a raster interrupt four times a TV frame (c64.s: the clock, the
  * tones); a frame is 3 PAL frames, or 4,3,4,3,4 NTSC ones. The KERNAL stays mapped; its CIA 1 timer
  * interrupt (keyboard scan, clock) is off.
@@ -24,7 +26,6 @@
 
 #define REG(a) (*(volatile uint8_t *)(a))
 #define SCREEN ((uint8_t *)0xe800)
-#define CHARSET ((uint8_t *)0xf000)
 #define COLOUR ((volatile uint8_t *)0xd800)
 #define CIA1_PRA REG(0xdc00)
 #define CIA1_PRB REG(0xdc01)
@@ -313,8 +314,8 @@ void plat_init(void) {
   REG(0xdd04) = REG(0xdd05) = REG(0xdd06) = REG(0xdd07) = 0xff;
   REG(0xdd0e) = 0x11;                            /* timer A: start, load, continuous, cycles */
   REG(0xdd0f) = 0x51;                            /* timer B: start, load, counts timer A's underflows */
-  /* the screen: VIC bank 3 ($C000-$FFFF), screen $E800, characters $F000 */
-  memcpy(CHARSET, c64_font, sizeof(c64_font));
+  /* the screen: VIC bank 3 ($C000-$FFFF), screen $E800, characters $F000 (there already: c64.s copies them
+   * before main, from where the file loaded them over the variables, bomber.ld) */
   memset(SCREEN, 0, SCREEN_CELLS);
   REG(0xdd02) |= 3;
   REG(0xdd00) &= 0xfc;
