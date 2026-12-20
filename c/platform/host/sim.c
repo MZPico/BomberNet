@@ -311,19 +311,19 @@ static void record_replay_step(void) {
                pred_d, pred_checked, pred_wrong, pred_unexplained);
         {                                 /* the steps' sounds: see pred_steps_line */
           extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra,
-                               host_steps_lead, host_steps_audible, host_steps_audible_before;
+                               host_steps_lead, host_steps_audible, host_steps_audible_before, host_steps_double;
           printf("steps: %lu shown, %lu sounded ahead (%lu came, %.2f frames early on average; %lu did not), "
-                 "%lu when made, %lu sounds in all; heard (the 48K's first tone of a frame) %lu, with 0.4.0-rc3 %lu\n",
+                 "%lu when made, %lu sounds in all (%lu twice); heard (the 48K's first tone of a frame) %lu, with 0.4.0-rc3 %lu\n",
                  host_steps, host_steps_early, host_steps_heard,
                  host_steps_heard ? (double)host_steps_lead / host_steps_heard : 0.0, host_steps_extra,
-                 host_steps_late, step_tones, host_steps_audible, host_steps_audible_before);
+                 host_steps_late, step_tones, host_steps_double, host_steps_audible, host_steps_audible_before);
           /* every sound a step's, ahead or when made; as many of them heard as before at least (the
            * prediction's waits for a frame whose sound is free); one ahead that did not come is a figure shown
            * where the agreed game never took it (counted in pred_wrong); those that came at least d / 2
            * frames early on average (d but for one waiting for a frame with no other sound: here every
            * player is local, and the 48K hears one tone a frame) */
           if (step_tones != host_steps_early + host_steps_late || host_steps_extra > pred_wrong ||
-              host_steps_audible < host_steps_audible_before ||
+              host_steps_audible < host_steps_audible_before || host_steps_double ||
               (host_steps_heard && 2 * host_steps_lead < host_steps_heard * pred_d)) {
             printf("steps: WRONG\n"); exit(3);
           }
@@ -349,6 +349,7 @@ static void record_replay_step(void) {
     }
     memcpy(replay_keys, rec, 4);
     rec_frames++;
+    { extern uint16_t host_sim_frame; host_sim_frame = (uint16_t)(rec_frames - 1); }   /* (the frame these keys feed) */
   }
 }
 

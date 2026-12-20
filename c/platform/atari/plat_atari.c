@@ -323,6 +323,9 @@ static void tones_due(void) {
     }
 }
 
+/* (The steps, 14, on POKEY's channel 1, the rest on 2. The prediction's
+ * step sound, core/player.c, needs no wait (no PLAT_TONE_BUSY): it can only
+ * cut another player's step, which is harmless.) */
 void plat_tone(uint16_t ratio, uint8_t len) {
   uint8_t v = len == 14 ? 0 : 1;
   uint16_t f = (ratio >> 5) - (ratio >> 9) - (ratio >> 11);    /* ratio * 0.0288 */

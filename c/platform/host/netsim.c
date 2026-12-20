@@ -185,17 +185,22 @@ static void report(void) {
   {                                              /* the steps' sounds (core/player.c host_step): shown, sounded ahead,
                                                     of those come, the frames early summed, sounded when made, the
                                                     ahead ones that did not come; the sounds; the own steps heard
-                                                    under the 48K's rule, now and with 0.4.0-rc3 */
+                                                    under the 48K's rule, now and with 0.4.0-rc3; the own steps
+                                                    sounded twice (by their frames) */
     extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead,
-                         host_steps_audible, host_steps_audible_before;
-    snprintf(s + strlen(s), sizeof(s) - strlen(s), " steps %lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu", host_steps, host_steps_early,
+                         host_steps_audible, host_steps_audible_before, host_steps_double;
+    snprintf(s + strlen(s), sizeof(s) - strlen(s), " steps %lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu", host_steps, host_steps_early,
              host_steps_heard, host_steps_lead, host_steps_late, host_steps_extra, step_tones, host_steps_audible,
-             host_steps_audible_before);
+             host_steps_audible_before, host_steps_double);
   }
 #endif
 #ifdef PLAT_RUNAHEAD
   if (net_active && !title_mode) snprintf(s + strlen(s), sizeof(s) - strlen(s), " lead %u", net_runahead_lead());
   snprintf(s + strlen(s), sizeof(s) - strlen(s), " ra_shown %u ra_wrong %u ra_off %u", ra_shown, ra_wrong, ra_off);
+  {                                              /* (core/netplay.c) frames played aloud twice; guesses dropped 2 back or more */
+    extern unsigned long host_ra_reloud, host_ra_deep_drops;
+    snprintf(s + strlen(s), sizeof(s) - strlen(s), " ra_reloud %lu ra_deep %lu", host_ra_reloud, host_ra_deep_drops);
+  }
 #endif
   if (strcmp(s, last)) { strcpy(last, s); puts(s); }
   for (r = 0; r < 8; r++)

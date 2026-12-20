@@ -388,8 +388,9 @@ prediction did not see coming (the map opened) sounds when made on a
 lockstep machine; on a run-ahead machine only if the frame shown makes it (a
 step made only when a frame is simulated again, quiet, never sounded, before
 this either). A run-ahead machine counts the frame it shows, once, as it
-plays that frame's other sounds; a guessed frame dropped at a round's end
-and shown again is quiet the second time (its sounds had played). The
+plays that frame's other sounds; when a guess that ends the round is
+dropped, the picture goes back to the agreed frame (as many frames as the
+lead), and those frames, shown again, are quiet (their sounds had played). The
 other players' steps and every other sound (bombs, fire, deaths, pickups)
 stay where they were; the tones are the same, as long, and one a step.
 Key down to the step's sound

@@ -48,17 +48,33 @@ uint16_t host_syncs;                          /* the frames shown (the host's fr
 unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead,
               host_steps_audible, host_steps_audible_before;
 static uint16_t host_heard[MAX_PLAYERS][PRED_WIN + 1];   /* host_syncs at each step owed, oldest first */
+/* Doubles counted directly: each own step sound names its step's frame (the frame the
+ * prediction steps in, past the one simulated, or the frame shown that makes it: host_sim_frame, which netplay.c and sim.c
+ * set before a frame's logic); a frame named twice for the same player is a step sounded twice. */
+uint16_t host_sim_frame;
+unsigned long host_steps_double;
+static uint16_t host_named[MAX_PLAYERS][16];
+static uint8_t host_named_n[MAX_PLAYERS], host_pk;
+static void host_name(uint8_t i, uint16_t f) {
+  uint8_t j, n = host_named_n[i] < 16 ? host_named_n[i] : 16;
+  for (j = 0; j < n; j++) if (host_named[i][j] == f) { host_steps_double++; break; }
+  host_named[i][host_named_n[i]++ & 15] = f;
+}
 static void host_step(uint8_t i, uint8_t heard) {        /* a step shown (before its sound, if any) */
   if (net_active && net_table[i] >> 2 != net_slot) return;   /* (another machine's player: its sound as it was) */
   host_steps++;
   host_steps_audible_before += !host_old_played; host_old_played = 1;
-  if (!heard) { host_steps_late++; host_steps_audible += !host_tone_played; return; }
+  if (!heard) { host_steps_late++; host_steps_audible += !host_tone_played; host_name(i, host_sim_frame); return; }
   host_steps_heard++;
   host_steps_lead += (uint16_t)(host_syncs - host_heard[i][0]);
   memmove(host_heard[i], host_heard[i] + 1, sizeof host_heard[i] - sizeof host_heard[i][0]);
 }
 static void host_owed(uint8_t i, uint8_t was) {          /* pred_owed[i] changed from was (before the sound, if one) */
-  if (pred_owed[i] > was) { host_steps_early++; host_steps_audible += !host_tone_played; host_heard[i][was] = host_syncs; }
+  if (pred_owed[i] > was) {
+    host_steps_early++; host_steps_audible += !host_tone_played; host_heard[i][was] = host_syncs;
+    host_name(i, (uint16_t)(host_sim_frame + (uint8_t)(host_pk - (uint8_t)host_sim_frame)));   /* (the step sounded: the
+                                              first not sounded before; its frame from the low byte, past the one simulated) */
+  }
   else host_steps_extra += was - pred_owed[i];
 }
 #define HOST_STEP(i, heard) host_step(i, heard)
@@ -301,7 +317,12 @@ void predict_players(void) {
     beat = tmr_player_anim.counter ? 2 : 0;   /* the next frame's beat (players_anim_step: every second frame) */
     for (n = 0, k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
       pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
-      if (move_player(&pred_q)) { n++; pitch = pred_q.anim; }   /* (the step's pitch: its frame's animation bit) */
+      if (move_player(&pred_q)) {
+        n++; pitch = pred_q.anim;         /* (the step's pitch: its frame's animation bit) */
+#ifdef HOST
+        if (n == pred_owed[i] + 1) host_pk = k;
+#endif
+      }
       pred_q.anim ^= beat; beat ^= 2;
     }
     if (n > pred_owed[i]) {               /* a step more than sounded: the newest (one a frame: a delay raised by two
