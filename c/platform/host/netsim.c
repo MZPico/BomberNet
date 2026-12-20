@@ -63,8 +63,10 @@ static unsigned ra_shown, ra_wrong, ra_off;
 
 /* NETSIM_BOT=seed: in a match, plat_keys_a's keys from a random walker (as sim.c's bot: a key held
  * 4-35 frames; NETSIM_BOT_HOLD=n: 1..n frames), stepped at every game flush. NETSIM_PRED_LOG=file: a
- * line per game flush of a match, every player's agreed position and the one shown (the own-player
- * prediction, core/player.c), for tools' statistics. */
+ * line per game flush of a match, every player's position in the frame simulated last and the one shown
+ * (the own-player prediction, core/player.c), for tools' statistics. That frame is the agreed one but
+ * on a run-ahead build (netsim_ra) whose lead is above 0: then it is a guess, and the line ends with
+ * the lead (the frames guessed). */
 static unsigned bot_on, bot_hold_max = 32, bot_base = 4;
 static uint8_t bot_keys, bot_hold;
 static FILE *pred_log;
@@ -323,8 +325,15 @@ int main(void) {
 #ifdef PLAT_RUNAHEAD
   if ((v = getenv("NETSIM_IDLE"))) plat_frame_idle = (uint8_t)atoi(v);
 #endif
+#ifdef OWN_PREDICT
+  if (getenv("NETSIM_PREDSPAN")) return host_predspan_test();   /* (built with -DPLAT_RUNAHEAD: the run-ahead's span) */
+#endif
   if ((v = getenv("NETSIM_BOT"))) { bot_on = 1; srand((unsigned)atoi(v)); }
-  if ((v = getenv("NETSIM_BOT_HOLD"))) { bot_hold_max = (unsigned)atoi(v); bot_base = 1; }
+  if ((v = getenv("NETSIM_BOT_HOLD"))) {
+    int n = atoi(v);
+    if (n < 1 || n > 256) { fprintf(stderr, "NETSIM_BOT_HOLD: 1..256\n"); return 2; }
+    bot_hold_max = (unsigned)n; bot_base = 1;
+  }
   if ((v = getenv("NETSIM_PRED_LOG"))) {
     pred_log = fopen(v, "w");
     if (!pred_log) { perror(v); return 2; }
