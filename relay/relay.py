@@ -55,7 +55,7 @@ JOIN_FAILS = int(_setting("RELAY_JOIN_FAILS", 30))        # failed joins per add
 JOIN_WINDOW_S = _setting("RELAY_JOIN_WINDOW_S", 600)      # ... in this window
 REMOVED_S = _setting("RELAY_REMOVED_S", 60)     # a machine the host removed may not join that room again for this long
 PERMANENT_HOST_S = _setting("RELAY_PERMANENT_HOST_S", 120)   # a permanent room's host that starts nothing this long passes it on
-PERMANENT_BUILD = int(os.environ.get("RELAY_PERMANENT_BUILD") or "0x0800", 0)   # the only build a permanent room takes:
+PERMANENT_BUILD = int(os.environ.get("RELAY_PERMANENT_BUILD") or "0x0801", 0)   # the only build a permanent room takes:
                                                 # BomberNet's current BUILD_ID (bump it at each release, see docs)
 REMOVE_PENALTY_S = _setting("RELAY_PERMANENT_REMOVE_PENALTY_S", 30)   # ... and each machine it removes costs it this much
 PASS_HOLD_S = _setting("RELAY_PERMANENT_HOLD_S", 10)     # ... nor while a removal is armed, for this long at most

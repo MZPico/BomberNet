@@ -585,7 +585,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_JOIN_WINDOW_S` | 600 | ... in this window |
 | `RELAY_REMOVED_S` | 60 | a machine the host removed may not join that room again for this long |
 | `RELAY_PERMANENT` | `PLAY,CZSK` | the permanent rooms' codes, comma-separated (BomberNet's only; empty: none) |
-| `RELAY_PERMANENT_BUILD` | 0x0800 | the only build the permanent rooms take (BomberNet's current `BUILD_ID`) |
+| `RELAY_PERMANENT_BUILD` | 0x0801 | the only build the permanent rooms take (BomberNet's current `BUILD_ID`) |
 | `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long with 2 machines in passes the role on |
 | `RELAY_PERMANENT_REMOVE_PENALTY_S` | 30 | ... each machine it removes costs it this much |
 | `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while a removal is armed, for this long at most |
