@@ -400,9 +400,11 @@ extern uint8_t ahead;
 #endif
 void predict_players(void) __naked {
   __asm
-    ld   a,(_net_abort)
 #ifdef PLAT_RUNAHEAD
     ld   hl,_ra_dropped
+    ld   a,(hl)
+    ld   (hl),0
+    ld   hl,_net_abort
     or   (hl)
     ret  nz
     ld   a,(_shown)
@@ -412,6 +414,7 @@ void predict_players(void) __naked {
     ld   a,(_sent_to)
     sub  b
 #else
+    ld   a,(_net_abort)
     or   a
     ret  nz
     ld   a,(_net_frame)
