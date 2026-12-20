@@ -43,7 +43,8 @@ def _setting(name: str, default: float) -> float:
 
 
 # The lasting rooms' time limits (docs/rooms-design.md, "Settings"), in seconds
-GONE_S = _setting("RELAY_GONE_S", 5)            # the stall that makes the lowest member gone
+GONE_S = _setting("RELAY_GONE_S", 6)            # the stall that makes the lowest member gone (docs/rooms-design.md:
+                                                # a pause up to ~6 s is waited out, the machines' own 10 s stays ahead)
 END_S = _setting("RELAY_END_S", 10)             # ENDING's wait for every END
 STALL_S = _setting("RELAY_STALL_S", 60)         # RUNNING without input: back to the lobby
 SILENT_S = _setting("RELAY_SILENT_S", 30)       # a silent lobby member or list viewer is removed
@@ -1394,15 +1395,16 @@ class LastingRoom:
                     self.send_input(g.slot, g.next_marker, marker)
                     g.next_marker += 1
 
-    def lose(self, e: Entry, now: float, how: str):
+    def lose(self, e: Entry, now: float, how: str, why: str | None = None):
         """a roster member is lost (its socket closed, a forfeit, the others stalled waiting for it):
-        from F = its highest frame + 1 its slot carries the marker"""
+        from F = its highest frame + 1 its slot carries the marker. why: the reason traced (as the production
+        relay's tally, net-problem "player lost: <why>"), how when not given"""
         e.gone = True
         e.first_marker = e.next_marker = e.highest + 1
         for x in self.roster:
             x.last_seen = now
         m = e.member
-        trace(f"room {self.code}: slot {e.slot} gone ({how}) from frame {e.first_marker}")
+        trace(f"room {self.code}: slot {e.slot} gone ({why or how}, {m.conn.platform}) from frame {e.first_marker}")
         if how == "forfeit":
             m.in_match = False
             m.last_seen = now                    # back in the lobby: its silence counts from here
@@ -1495,7 +1497,7 @@ class LastingRoom:
             if pending and now < self.start_by:
                 return
             for e in pending:                    # its window stayed full: lost before frame 0
-                self.lose(e, now, "stall")
+                self.lose(e, now, "stall", "start")
             self.send_start(now)
         if self.state in (RUNNING, ENDING):
             if not any(e.seated and not e.gone for e in self.roster):
@@ -1504,7 +1506,7 @@ class LastingRoom:
                 self.finish(now)
             elif self.state == ENDING and now >= self.end_by:
                 for e in [e for e in self.roster if not e.gone and not e.ended]:
-                    self.lose(e, now, "stall")
+                    self.lose(e, now, "stall", "no end")
                 self.finish(now)
             elif self.state == RUNNING and now - self.last_input >= STALL_S:
                 self.back_to_lobby(now, "NO INPUT - MATCH VOID")

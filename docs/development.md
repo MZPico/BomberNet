@@ -159,7 +159,7 @@ A match is lockstep: every frame each machine sends its keys for frame F + d
 and waits for everybody's keys of frame F. d comes from the lobby's
 round trips (`ceil(rtt / 2)` frames of 60 ms, 1 to 8; the relay measures them and sends d in SETUP); hashes of the game state
 are compared every 16 frames. A machine lost in a match (a closed socket, a
-forfeit, or the others stalled 5 s waiting for it) does not end it: the
+forfeit, or the others stalled 6 s waiting for it) does not end it: the
 relay fills its slot with the gone marker (0xFF bytes) from the frame after
 its last input, and every machine takes that machine's players out in that
 frame (`deal` in `core/netplay.c`, only in agreed frames on a run-ahead

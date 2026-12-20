@@ -32,7 +32,7 @@ TV frame is 20 ms of waiting, and it stands still while it is read.
                                         out to a result (one match)
   GONE_TRACE=1                          print each change of the players a machine holds gone (machines read
                                         from memory). The MZ-800 in mz800emu runs far below real time in a room of
-                                        three playing a match out: the relay's 5 s stall rule marks it gone (also
+                                        three playing a match out: the relay's 6 s stall rule marks it gone (also
                                         on main); CUT_AT with three machines: cpc zx zx
   RELAY_PORT=18810 RELAY_TCP_PORT=18811 the relay's ports, if not 8765 and 8766
   MODE=0                                co-op (default 1, deathmatch)

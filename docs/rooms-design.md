@@ -114,7 +114,7 @@ Non-goals:
    sits out the next match by itself. When Bob comes back he presses any
    key, and AWAY is gone.
 6. **Someone is lost.** Bob's Wi-Fi drops in the middle of a match. Ann's
-   and Cid's screens stand still, showing the waiting sign, for about 5 s.
+   and Cid's screens stand still, showing the waiting sign, for about 6 s.
    Then Bob's player dies on both screens in the same frame, and they play
    on. Bob's Spectrum shows CONNECTION LOST after its own 10 s and returns
    to the title. Bob can join again for the next match, and his score
@@ -510,7 +510,7 @@ A roster member counts as **lost** in any of these cases:
    - (a) its highest frame sent is the **lowest** among the active members,
      and strictly below the highest;
    - (b) **every active member ahead of it** has itself sent nothing for
-     at least 5 s.
+     at least 6 s (`RELAY_GONE_S`; 5 s up to 0.4.0-rc2).
 
    The relay then sends `dropped` (its own slot) to that member and closes
    its socket.
@@ -533,7 +533,7 @@ Why the rule has this shape:
   go silent. Five seconds later both conditions hold for A alone, because
   B and C have already sent frames A never did.
 - **A second loss.** If D is lost too, after A, the others progress up to
-  D's frames, stall again, and the rule marks D 5 s later. Their own 10 s
+  D's frames, stall again, and the rule marks D 6 s later. Their own 10 s
   timer restarts with each wait.
 - **No stretch without lockstep input.** A co-op stage clear runs
   `idle_frames(20)` and `time_bonus()`, up to about 120 frames (about 7 s
@@ -541,7 +541,7 @@ Why the rule has this shape:
   The design first had every machine silent through them, trusting that
   the first to finish waits only for the skew. That fails when two healthy
   machines are a frame apart as the stretch begins (below): everybody
-  ahead is silent for 7 s, and the one behind is marked gone after 5 s
+  ahead is silent for 7 s, and the one behind is marked gone after 5 s (the threshold then)
   (step 6's review reproduced it with a delay switch in flight at the
   clear). So since step 6 every such frame is a lockstep step as well
   (`net_step` in `bomber.c`): its vector is polled and dealt, the gone
@@ -550,7 +550,7 @@ Why the rule has this shape:
   match's start remains, where some machines' frame 0..D-1 lines can come
   a little late.
 
-  The 5 s threshold must still stay above the worst skew of a start, and
+  The threshold must still stay above the worst skew of a start, and
   above a slow machine's hiccup. The tests check a co-op stage clear with
   a delay switch in flight (`tools/lobby_test.py` coop_switch).
 - **Two healthy machines a frame apart.** When the delay changes, the host
@@ -561,11 +561,29 @@ Why the rule has this shape:
 - **The whole link stalls.** Nobody can be marked, and the machines' own
   10 s limit applies.
 
-**Timing.** The machines give up 10 s after their own wait began, about D
-frames after A's last line. The relay decides 5 s after the last of the
-others went silent, plus the alarm's lateness. The markers need one more
-hop, so they arrive when the waiting machines have waited about 5 s: a
-margin of about 5 s under their limit.
+**Timing.** The machines give up 10 s after their own wait began
+(`WAIT_START` at the top of each step, just before its send), and the relay
+must decide well before that, or a waiting machine shows CONNECTION LOST for
+a loss the relay was about to settle. The relay decides `RELAY_GONE_S` after
+the last of the others went silent, plus the alarm's lateness (the Durable
+Object's alarm: tens of ms; `relay.py`: up to its 1 s tick); the markers
+need one more hop. Against the earliest waiting machine's 10 s that costs:
+the threshold, the spread of the others' last sends (they stall within the
+input window: up to 2 x 8 + 1 frames, about 1 s at the delay's most), two
+hops (under 0.2 s each) and the alarm's lateness. At 6 s: about 2.5 s to
+spare on the Durable Object, 1.6 s on `relay.py`. The machines' clocks only
+make it later (a coarse clock, a check every 16 polls, an emulator below
+real time).
+
+The threshold is a trade-off. It is how long the others stand still for a
+real loss, and also the longest pause a healthy machine may take: a pause
+of the threshold or more and that machine is marked gone, shows CONNECTION
+LOST when it resumes, and the others play on. Measured with four netsim
+machines at 60 ms frames: at 5 s a pause of 4.5 s was waited out and one
+of 6 s marked gone. Such pauses happen: FuseX on Windows stops emulating
+while its window is minimised, moved or its menu open; a Pico W's TCP
+retransmission after a Wi-Fi hiccup. 0.4.0-rc2 had 5 s; since then 6 s. 7 s
+would leave about 0.6 s on `relay.py`, too little; 8 s nothing.
 
 **The alarm.** The production Durable Object has a **single alarm**, always
 set to the earliest of its deadlines:
@@ -576,13 +594,13 @@ set to the earliest of its deadlines:
 - the lobby's idle warning and close.
 
 The silence deadline in a match is the latest last-seen time of the members
-ahead of the lowest, plus 5 s. When all active members are level, nobody
+ahead of the lowest, plus `RELAY_GONE_S`. When all active members are level, nobody
 can be lost until one of them sends again, so it is the time of the check
-plus 5 s (the oldest last-seen time plus 5 s would be past already, and the
+plus the threshold (the oldest last-seen time plus it would be past already, and the
 alarm would poll). In normal
-play this fires about every 5 s.
+play this fires about every 6 s.
 
-`relay.py` ticks once a second instead and decides between 5 and 6 s. A
+`relay.py` ticks once a second instead and decides between 6 and 7 s. A
 fixed 5 s alarm with a 6 s threshold would decide anywhere from 6 to 11 s
 and miss the machines' 10 s. A threshold below 5 s would start to catch
 real hiccups: the Atari's SIO, a browser tab that stalls for a moment, the
@@ -1146,7 +1164,7 @@ them for the tests. The defaults:
 
 | setting | default | what |
 |---|---|---|
-| `RELAY_GONE_S` | 5 | the stall that makes the lowest member gone |
+| `RELAY_GONE_S` | 6 | the stall that makes the lowest member gone (5 up to 0.4.0-rc2; see Timing) |
 | `RELAY_END_S` | 10 | ENDING's wait |
 | `RELAY_STALL_S` | 60 | RUNNING without input, back to the lobby |
 | `RELAY_SILENT_S` | 30 | a silent lobby member or list viewer, removed |
@@ -1211,7 +1229,7 @@ it on each input: each of those is a row written, and the free plan allows
 the idle times at most once a minute. A deadline already due is set 250 ms
 ahead (`ALARM_MIN_MS` in `net-rooms.js`), so the decision comes close to
 its time; a deadline cannot sit in the past, since when everyone is level
-the silence check is the time of the check plus 5 s.
+the silence check is the time of the check plus `RELAY_GONE_S`.
 
 **Rows written per match-hour** (as built at step 3):
 
@@ -1741,7 +1759,7 @@ The owner's answers to the earlier open questions:
    Object class, the relay already writes there, and the alias needs a
    unique key, which D1 gives.
 8. **The limits are as proposed**, and all are relay settings (see
-   Settings). The 5 s for gone stays above the worst co-op bonus skew.
+   Settings). The 5 s for gone (6 s since 0.4.0-rc2) stays above the worst co-op bonus skew.
 9. **A fifth machine is refused** with ROOM NOT FOUND OR FULL. Watching is
    #48.
 10. **The `BUILD_ID` change in 0.4.0 is accepted.**
