@@ -348,6 +348,19 @@ void host_agreed_frame(void) {
 static struct { uint8_t seen, x, y, ax, ay; uint16_t frame; } pred_hist[16][MAX_PLAYERS];
 static unsigned long pred_j;
 static unsigned mdist(int x0, int y0, int x1, int y1) { return (unsigned)(abs(x0 - x1) + abs(y0 - y1)); }
+static uint8_t pred_map[16][SCREEN_CELLS];   /* the picture at each flush of the history (what the steps test) */
+/* a guess that fell short is explained only by the way opening between the guess and the agreed cell:
+ * a cell of the rectangle the two figures span that blocked a step then (move_player: a wall or a
+ * brick that has just begun to burn) and does not now */
+static int map_opened(const uint8_t *then, int x0, int y0, int x1, int y1) {
+  int x, y, xa = x0 < x1 ? x0 : x1, xb = (x0 > x1 ? x0 : x1) + 1, ya = y0 < y1 ? y0 : y1, yb = (y0 > y1 ? y0 : y1) + 1;
+  for (y = ya; y <= yb; y++)
+    for (x = xa; x <= xb; x++) {
+      uint8_t c = then[y * SCREEN_W + x], n = draw_buf[y * SCREEN_W + x];
+      if ((c == C_WALL || c == C_BRICK) && n != C_WALL && n != C_BRICK) return 1;
+    }
+  return 0;
+}
 static void pred_line(void) {
   unsigned i;
   if (!pred_d || title_mode) return;
@@ -368,7 +381,8 @@ static void pred_line(void) {
           if (!(p->state >= P_DYING || !p->active || p->life_lost ||
                 (uint16_t)(frame_no - pred_hist[o][i].frame) < pred_d ||
                 mdist(ax, ay, p->x, p->y) > pred_d ||
-                mdist(ax, ay, sx, sy) + mdist(sx, sy, p->x, p->y) == mdist(ax, ay, p->x, p->y))) {
+                (mdist(ax, ay, sx, sy) + mdist(sx, sy, p->x, p->y) == mdist(ax, ay, p->x, p->y) &&
+                 map_opened(pred_map[o], sx, sy, p->x, p->y)))) {
             if (pred_unexplained < 5)
               printf("predict: player %u at frame %u shown at %u,%u, the agreed game %u flushes later at %u,%u\n",
                      i + 1, pred_hist[o][i].frame, sx, sy, pred_d, p->x, p->y);
@@ -383,6 +397,7 @@ static void pred_line(void) {
     pred_hist[pred_j & 15][i].ax = p->x;
     pred_hist[pred_j & 15][i].ay = p->y;
     pred_hist[pred_j & 15][i].frame = frame_no;
+    if (i == 0) memcpy(pred_map[pred_j & 15], draw_buf, SCREEN_CELLS);
     pred_seen[i] = 0;
   }
   pred_j++;
@@ -404,13 +419,13 @@ static void setup_from_env(void) {
 
 /* SIM_PREDCHECK=file: the C predict_players against a Z80 build's assembly one, call by call: each
  * record the machine's state as the assembly took it and the picture, marks and drop poses it left
- * (a test tool's dump: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
+ * (tools/lockstep_zx.py PREDDUMP: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
  * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, then the draw
  * buffer 1000, dirty 96, player_flash 1 before and after). Exit status 1 on a difference. */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;
 static int predcheck(const char *path) {
   static uint8_t r[6 + 4 + 64 + 64 + 16 + 2 * (1000 + 96 + 1)];
-  unsigned long n = 0, bad = 0, moved = 0;
+  unsigned long n = 0, bad = 0, moved = 0, skipped = 0;
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); return 2; }
   while (fread(r, 1, sizeof r, f) == sizeof r) {
@@ -425,6 +440,7 @@ static int predcheck(const char *path) {
     }
     memcpy(under, r + 138, 16);
     memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096];
+    if (r[4] > PRED_WIN) { skipped++; continue; }   /* (a run-ahead build at delay 8, lead 0: 9 frames, past this ring) */
     if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }
     if (memcmp(pre, post, 1097)) moved++;
     if (memcmp(draw_buf, post, 1000) || memcmp(dirty, post + 1000, 96) || player_flash != post[1096]) {
@@ -440,7 +456,7 @@ static int predcheck(const char *path) {
     }
     n++;
   }
-  printf("predcheck: %lu calls, %lu that changed the picture, %lu differ\n", n, moved, bad);
+  printf("predcheck: %lu calls, %lu that changed the picture, %lu differ, %lu past the host's ring skipped\n", n, moved, bad, skipped);
   return n && !bad ? 0 : 1;
 }
 
@@ -474,6 +490,7 @@ int main(int argc, char **argv) {
     if ((v = getenv("SIM_PREDICT"))) {      /* the whole file's keys, to look ahead */
       long at = ftell(rec_in);
       pred_d = (unsigned)atoi(v);
+      if (pred_d > PRED_WIN) { fprintf(stderr, "SIM_PREDICT: at most %u (the key ring)\n", PRED_WIN); return 2; }
       fseek(rec_in, 0, SEEK_END);
       all_n = (unsigned long)(ftell(rec_in) - at) / 6;
       all_keys = malloc(all_n * 6 + 6);

@@ -34,6 +34,9 @@ gone) apart; a run-ahead build's lead (the frames its picture is ahead of the ag
                                          are its players 1 and 2, B's 3 and 4): a busy match
   QUIET=1 ...                            tones off
   STACK_MIN=100 ...                      fail when the stack watermark leaves fewer bytes unused above the program
+  PREDDUMP=build/pd.bin ...              A's predict_players calls (the own-player prediction, the Z80 assembly):
+                                         its state before and the picture after, for the C version to redo
+                                         (SIM_PREDCHECK=build/pd.bin c/build/sim)
   PROF=_net_send,_ws_poll,...            A's time per game frame in each of these functions, entry to
                                          return (calls they make included)
   MACHINES=4 ...                         four Spectrums (A hosts, B, C, D join; all A_BUILD)
@@ -713,6 +716,12 @@ if E('KEYLAG'):
 IP, UB, SYNC = a.S('_input_poll'), a.S('_update_bombs'), a.S('_plat_frame_sync')
 for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
 PROF = {a.S(n): n for n in E('PROF', '').split(',') if n}
+PDF = open(E('PREDDUMP'), 'wb') if E('PREDDUMP') else None     # PREDDUMP=file: A's predict_players calls (below)
+PD_AT = a.S('_predict_players') if PDF else None
+pd_open, pd_n = None, 0
+if PDF: a.z.set_breakpoint(PD_AT)
+def pd_state(m):
+    return m.rd('_draw_buf', 1000) + m.rd('_dirty', 96) + m.rd('_player_flash', 1)
 for x in PROF: a.z.set_breakpoint(x)
 prof, pcalls, open_calls, last, work, netw = {}, {}, {}, {}, [], []
 fa0 = a.r16('_frame_no')
@@ -726,6 +735,17 @@ while min(done.values()) < N and a.z.now() < end:
         if m.z.now() - t_start[m] > t_min + 70908: continue   # a TV frame ahead of the slowest: the machines side by side
                                                             # in emulated time (a breakpoint ends a quantum early)
         pc = m.z.step()
+        if PDF and m is a and pc == PD_AT and pd_open is None:   # PREDDUMP: the state the assembly takes, the picture after
+            if a.ra:                                        # (c/platform/host/sim.c SIM_PREDCHECK runs the C on the same)
+                sh, st, dr = a.r16('_shown'), a.r16('_sent_to'), a.r8('_ra_dropped')
+                fr, n, ring = (sh + 1) & 255, (st - sh) & 255, a.rd('_own_keys', 64)
+            else:
+                dr, fr, n, ring = 0, a.r16('_net_frame') & 255, (a.r8('_ahead') + 1) & 255, a.rd('_pred_ring', 32) + bytes(32)
+            hdr = bytes([1 if a.ra else 0, a.r8('_net_abort'), dr, fr, n, a.r8('_net_slot')]) + a.rd('_net_table', 4) \
+                + a.rd('_players', 64) + ring + a.rd('_under', 16)
+            pd_open = (a.z.read16(a.z.sp), a.z.sp, hdr + pd_state(a)); a.z.set_breakpoint(pd_open[0])
+        elif PDF and m is a and pd_open is not None and pc == pd_open[0] and a.z.sp == pd_open[1] + 2:
+            PDF.write(pd_open[2] + pd_state(a)); pd_n += 1; pd_open = None
         if m is a and pc is not None:                       # A's own quanta, to time its frames
             if pc in PROF and work:
                 ret = a.z.read16(a.z.sp)
@@ -762,6 +782,7 @@ while min(done.values()) < N and a.z.now() < end:
 aborts = tuple(m.abort or m.r8('_net_abort') for m in MS)
 print(f'frames: ' + ' '.join(f'{m.name} {m.r16("_frame_no")}' for m in MS) + f' abort {aborts}', flush=True)
 common, mism = compare(seed, MS, 'the match')
+if PDF: PDF.close(); print(f'PREDDUMP: {pd_n} calls of predict_players written', flush=True)
 if len(work) > 20:
     w, nw = sorted(work[10:]), sorted(netw[10:]) or [0]   # (a run-ahead step: no input_poll)
     pc = lambda v, q: v[min(len(v) - 1, int(len(v) * q))]
