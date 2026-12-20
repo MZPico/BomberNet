@@ -417,13 +417,42 @@ uint8_t net_runahead_step(void) {
 }
 #endif
 
+#if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)   /* (the assembly does the same in 8 bits) */
+/* the frames sent past the one shown: none when the picture is already at
+ * or past them (a guess ahead, then the delay lowered: sent_to stands still
+ * while shown goes on), at most the key ring's */
+uint8_t pred_span(uint16_t to, uint16_t at) {
+  int16_t n = (int16_t)(uint16_t)(to - at);
+  return n <= 0 ? 0 : n > PRED_WIN ? PRED_WIN : (uint8_t)n;
+}
+#endif
+
+#if defined(OWN_PREDICT) && defined(HOST)
+#include <stdio.h>
+/* the host tests (sim.c SIM_PREDSPAN; netsim.c NETSIM_PREDSPAN, a run-ahead build, tools/lobby_test.py
+ * predspan): pred_span, the frames a run-ahead machine predicts past the one it shows, at its edges: the picture past what was sent (a guess ahead, then the delay lowered) gives 0,
+ * never 255 steps; at most the key ring; across the frame counter's wrap */
+int host_predspan_test(void) {
+  static const uint16_t c[][3] = {{103, 100, 3}, {103, 103, 0}, {102, 103, 0}, {100, 110, 0}, {150, 100, PRED_WIN},
+                                  {2, 0xfffe, 4}, {0xfffe, 2, 0}, {1, 0, 1}};
+  unsigned i, bad = 0;
+  for (i = 0; i < sizeof c / sizeof c[0]; i++)
+    if (pred_span(c[i][0], c[i][1]) != c[i][2]) {
+      printf("predspan: sent to %u, shown %u: %u, not %u\n", c[i][0], c[i][1], pred_span(c[i][0], c[i][1]), c[i][2]);
+      bad++;
+    }
+  printf("predspan: %u cases, %u wrong\n", (unsigned)(sizeof c / sizeof c[0]), bad);
+  return bad ? 1 : 0;
+}
+#endif
+
 #if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
 #ifdef PLAT_RUNAHEAD
 void net_predict(void) {                          /* past the frame shown, what we sent */
   uint8_t d = ra_dropped;
   ra_dropped = 0;
   if (net_abort || d) return;
-  pred_from = (uint8_t)(shown + 1); pred_n = (uint8_t)(sent_to - shown);
+  pred_from = (uint8_t)(shown + 1); pred_n = pred_span(sent_to, shown);
   predict_players();
 }
 #else
