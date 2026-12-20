@@ -430,7 +430,7 @@ gone host's byte (0xFF is above the delay's 8).
 **The stall rule.** Among the **active** roster members (not gone, no END
 yet), one is lost when (a) its highest frame sent is the lowest, and
 strictly below the highest, and (b) every active member ahead of it has
-sent nothing for `RELAY_GONE_S` (5 s). It is evaluated on one snapshot per
+sent nothing for `RELAY_GONE_S` (6 s). It is evaluated on one snapshot per
 check: every member at the lowest frame that meets both is marked in that
 check, and nothing more. After each gone decision, and at `start`, every
 roster member's last-seen time is reset. So two healthy machines a frame
@@ -438,7 +438,7 @@ apart are never marked (only the lowest is a candidate, and only while
 everyone ahead of it is stalled), a stretch without input on every machine
 (a co-op stage clear) marks nobody as long as the skew between the machines
 stays under the limit, and a stall of everyone marks nobody. The relay
-decides within 5 to 6 s (the reference relay checks once a second); the
+decides within 6 to 7 s (the reference relay checks once a second); the
 machines give up after their own 10 s.
 
 ### The end of a match
@@ -574,7 +574,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 
 | setting | default | what |
 |---|---|---|
-| `RELAY_GONE_S` | 5 | the stall that makes the lowest member gone |
+| `RELAY_GONE_S` | 6 | the stall that makes the lowest member gone |
 | `RELAY_END_S` | 10 | ENDING's wait |
 | `RELAY_STALL_S` | 60 | RUNNING without input, back to the lobby |
 | `RELAY_SILENT_S` | 30 | a silent lobby member or list viewer, removed |
