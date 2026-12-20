@@ -325,7 +325,11 @@ int main(void) {
 #endif
   if ((v = getenv("NETSIM_BOT"))) { bot_on = 1; srand((unsigned)atoi(v)); }
   if ((v = getenv("NETSIM_BOT_HOLD"))) { bot_hold_max = (unsigned)atoi(v); bot_base = 1; }
-  if ((v = getenv("NETSIM_PRED_LOG"))) { pred_log = fopen(v, "w"); setvbuf(pred_log, 0, _IOLBF, 0); }
+  if ((v = getenv("NETSIM_PRED_LOG"))) {
+    pred_log = fopen(v, "w");
+    if (!pred_log) { perror(v); return 2; }
+    setvbuf(pred_log, 0, _IOLBF, 0);
+  }
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   setvbuf(stdout, 0, _IOLBF, 0);
   game_main();

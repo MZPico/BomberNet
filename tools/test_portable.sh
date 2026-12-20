@@ -35,7 +35,7 @@ done
 for r in tests/recordings/*.bnr; do
   for d in 1 3 8; do
     out=$(SIM_REPLAY=$r SIM_PREDICT=$d build/portable/sim_native 2>&1 | grep -E "replay: end|predict: delay" | tr '\n' ' ')
-    case "$out" in *" 0 mismatches"*" 0 unexplained"*) ;; *) fail=1 ;; esac
+    case "$out" in *" 0 shown frames checked"*) fail=1 ;; *" 0 mismatches"*" 0 unexplained"*) ;; *) fail=1 ;; esac
     printf '%-36s d=%u   %s\n' "$r" $d "${out:-no result}"
   done
 done
