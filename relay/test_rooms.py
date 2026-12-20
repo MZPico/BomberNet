@@ -2336,6 +2336,27 @@ async def t_desync():
         check(relay.ua_family("MZPico/v0.7.0 netq/1") == "MZPico netq/1" and relay.ua_family("BomberNet") == "BomberNet"
               and relay.ua_family("Mozilla/5.0 (X11; Linux x86_64)") == "Mozilla" and relay.ua_family("") == "-",
               "the User-Agent families")
+        # the replay record: every slot's input as passed on, a slot missing as "-", frames up to the desync's
+        room = relay.LastingRoom(0x424E, 0x0800, "TEST", 4, 0.0)
+
+        class E:                                 # (a roster entry as desync_replay reads it)
+            def __init__(self, slot): self.slot, self.gone = slot, False
+        room.roster = [E(0), E(1)]
+        room.seed, room.setup_hex = 0x4F48, "0200040004080c05"
+        room.roster, saved = [], room.roster     # (send_input passes the lines to nobody here)
+        for f in range(20):
+            room.send_input(0, f, "00000005" if f >= 5 else "00000000")
+            if f != 7:
+                room.send_input(1, f, "00000000")
+        room.roster = saved
+        room.gone_events.append((1, 7, "stall"))
+        room.hashes = {16: {0: 0x5C7D, 1: 0xC97F}}
+        rec = room.desync_replay(16)
+        check(len(rec["inputs"]) == 17 and rec["inputs"][5] == "0000000500000000" and rec["inputs"][7] == "00000005--------"
+              and rec["gone"] == [[1, 7, "stall"]] and rec["hashes"] == {"16": {"0": 0x5C7D, "1": 0xC97F}}
+              and not rec["truncated"], "the desync's replay record: the inputs as passed on, the gone events, the hashes")
+        check(len(room.desync_replay(400)["inputs"]) == 20 and room.desync_replay(400)["truncated"],
+              "a desync past the frames kept: the record says so")
 
 
 async def main():
