@@ -490,8 +490,9 @@ void plat_init(void) {
 /* after the flush: the attribute squares under a cell in the player's colour
  * (the death frames are green in the table) */
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
-  uint16_t px = (uint16_t)x * 6;
-  uint8_t a0 = (uint8_t)(px >> 3), a1 = (uint8_t)((px + 5) >> 3);
+  uint8_t px = (uint8_t)(x * 6);   /* 8 bits (at most 239 with the 5): zsdcc shifted a 16-bit px wrongly
+                                      (srl a / rra), which coloured squares a row or more away (0.4.0-rc1, rc2) */
+  uint8_t a0 = px >> 3, a1 = (uint8_t)(px + 5) >> 3;
   uint8_t *p;
   if (y >= PLAT_ROWS) return;
   p = (uint8_t *)0x5800 + (uint16_t)y * 32 + SCR_LEFT + a0;
