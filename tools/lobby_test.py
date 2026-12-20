@@ -1149,8 +1149,7 @@ def tones(port):
     n = lambda m: int(m.get('tones'))
     def tone(m, k, what, more=1):
         t = n(m)
-        if k == 'brk': m.brk(True); time.sleep(0.15); m.brk(False); time.sleep(0.15)
-        else: m.tap(k)
+        m.tap(k)
         if more: wait(lambda: n(m) == t + 1, 3, f'{m.name}: the tone for {what}')
         time.sleep(0.6)
         assert n(m) == t + more, f'{m.name}: {n(m) - t} tones for {what}'
@@ -1173,11 +1172,26 @@ def tones(port):
     a.tap(SPACE)
     wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 5, 'B: the countdown')
     tb = n(b)
-    b.tap(SPACE)                                           # nothing (the count's lines come meanwhile)
+    b.tap(SPACE); time.sleep(0.3)                          # nothing (the count's lines come meanwhile)
+    assert n(b) == tb, f'B: {n(b) - tb} tones for SPACE in the countdown'
     b.brk(True); time.sleep(0.15); b.brk(False)
     wait(lambda: b.has('YOU SIT OUT THIS MATCH'), 5, 'B: sitting out')
     wait(lambda: a.has('NOT ENOUGH PLAYERS'), 10, 'A: the start cancelled')
     assert (n(a), n(b)) == (ta + 1, tb + 1), f'tones for the start {n(a) - ta}, for SPACE and BREAK {n(b) - tb}'
+    wait(lambda: b.has('MACHINE 1 STARTS'), 5, 'B: the lobby again')
+    b.tap(UP)                                              # silent, then BREAK at once: the next room gives no
+    b.brk(True); time.sleep(0.15); b.brk(False)            # tone for it as it opens
+    wait(b.menu, 5, 'B: left for the title')
+    b.setv('menu_net', 2); time.sleep(0.2)
+    b.tap(SPACE)
+    wait(lambda: b.has('TYPE THE ROOM CODE'), 5, 'B: the code entry')
+    b.cmd(f'type {code}')
+    wait(lambda: b.has('SPACE JOIN'), 5, 'B: the code typed')
+    time.sleep(0.3); tb = n(b)
+    b.tap(SPACE)
+    wait(lambda: b.has('MACHINE 1 STARTS'), 10, "B back in A's room")
+    time.sleep(0.6)
+    assert n(b) == tb, f'B: {n(b) - tb} tones as the room opened (a press from before the leave)'
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,

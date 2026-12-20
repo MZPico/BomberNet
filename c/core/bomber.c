@@ -534,7 +534,7 @@ static uint8_t lb_held;               /* keys down since the lobby began: not pr
                                          that confirmed the code must not pick a room from the list) */
 static uint8_t lb_ack;                /* lobby frames left for the relay to answer a press with the menu's tone:
                                          a highlighted row's LINE, the rows a key changes (the cursor, the
-                                         mode, LISTED, REMOVE, this machine's row: AWAY, SITS OUT; the list's
+                                         mode, LISTED, REMOVE, a joiner's own row: AWAY, SITS OUT; the list's
                                          room; the room picked, as it opens: kept across the join), or FLAGS
                                          changed (the countdown's start and end). A key the relay does nothing
                                          with is silent: a joiner's arrows, UP on the list's first room, SPACE
@@ -736,7 +736,7 @@ static uint8_t lobby(void) {
   static net_status_t st;
   uint8_t len, from, k, r;
   uint16_t seed, start;
-  lb_setup = lb_brk = 0;
+  lb_setup = lb_brk = lb_ack = 0;     /* (a press before a match or a leave is no press here) */
   lb_held = lb_latch = 0xff;
   memset(input_held, 0, sizeof input_held);   /* pressed before: no press here (as a key held into the lobby) */
   kbd_alt_fire = 0;                   /* the lobby listens to SPACE */
