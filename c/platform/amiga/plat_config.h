@@ -11,4 +11,6 @@ extern volatile uint32_t amiga_ticks;
 #define PLAT_CLOCK16 amiga_ticks   /* +1 every TV frame (plat_amiga.c): the match's silence (core/netplay.c) */
 extern uint8_t ntsc;            /* 60 Hz (plat_amiga.c) */
 #define PLAT_CLOCK16_10S (ntsc ? 600 : 500)
+extern volatile uint16_t amiga_tone_q;   /* plat_amiga.c: the tone's frames left (one channel, a new tone cuts) */
+#define PLAT_TONE_BUSY (amiga_tone_q != 0)
 #endif

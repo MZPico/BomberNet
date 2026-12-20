@@ -10,5 +10,7 @@
 #define NET_PLATFORM "pc-dos"   /* the relay's statistics: &pf= (docs/net-protocol.md) */
 uint32_t pc_ms(void);           /* milliseconds (plat_pc.c): the match's silence (core/netplay.c) */
 #define PLAT_CLOCK16 pc_ms()
+extern volatile uint16_t pc_tone_ms;   /* plat_pc.c: one tone generator (the speaker, or one FM voice), a new tone cuts */
+#define PLAT_TONE_BUSY (pc_tone_ms != 0)
 #define PLAT_CLOCK16_10S 10000
 #endif

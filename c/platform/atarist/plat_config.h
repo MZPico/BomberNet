@@ -10,4 +10,6 @@
 #define PLAT_CLOCK16 (*(volatile uint32_t *)0x466)   /* frclock, TV frames: the match's silence (core/netplay.c) */
 extern uint8_t hz60;            /* 60 Hz (plat_st.c) */
 #define PLAT_CLOCK16_10S (hz60 ? 600 : 500)
+extern volatile uint16_t st_tone_q;   /* plat_st.c: the tone's frames left (one channel, a new tone cuts) */
+#define PLAT_TONE_BUSY (st_tone_q != 0)
 #endif

@@ -387,11 +387,15 @@ hr_done:
  * figure still is, the figure drawn at the guess, its groups marked, its drop
  * pose colour dropped; a bonus picked up in the frame not put back (not on
  * the run-ahead build: no room). pp_v: 0-1 the player's pred_owed, 2 keys, 3 x, 4 y,
- * 6 anim (a player record's places), 7 the ring column, 8 the steps taken, 9-10 the
- * under pointer, 11 the bit. */
+ * 5 the beat (2: the animation bit turns after this frame), 6 anim (a player record's
+ * places), 7 the ring column, 8 the steps taken, 9-10 the under pointer, 11 the bit,
+ * 12 the newest step's animation (its pitch). */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
-static uint8_t pp_v[12];
+static uint8_t pp_v[13];
 extern uint8_t pred_owed[MAX_PLAYERS];        /* (core/player.c: the steps sounded ahead) */
+#ifdef PLAT_TONE_BUSY_AT
+extern uint8_t PLAT_TONE_BUSY_VAR;            /* (the platform's: a tone now would not be heard, or cut one) */
+#endif
 #ifdef PLAT_RUNAHEAD
 uint8_t move_player(player_t *p) ASM_ARGS;
 #endif
@@ -511,6 +515,9 @@ pp_one:
     ld   c,a
     xor  a
     ld   (_pp_v+8),a                           ; the steps taken
+    ld   a,(_tmr_player_anim)                  ; 1: the next frame beats (players_anim_step)
+    add  a,a
+    ld   (_pp_v+5),a
 #ifdef PLAT_RUNAHEAD
 pp_step:
     push bc
@@ -520,9 +527,20 @@ pp_step:
     push hl
     call _move_player                          ; -> L: 1 when it stepped
     pop  af
-    ld   a,l
+    dec  l
+    jr   nz,pp_beat
     ld   hl,_pp_v+8
-    add  a,(hl)
+    inc  (hl)
+    ld   a,(_pp_v+6)
+    ld   (_pp_v+12),a
+pp_beat:
+    ld   hl,_pp_v+5                            ; the animation bit turns on the beat
+    ld   a,(hl)
+    xor  2
+    ld   (hl),a
+    xor  2
+    inc  hl
+    xor  (hl)
     ld   (hl),a
     pop  bc
     inc  c
@@ -571,6 +589,8 @@ pp_go:
     pop  af
     ld   hl,_pp_v+6
     set  0,(hl)
+    ld   a,(hl)
+    ld   (_pp_v+12),a                          ; its pitch
     inc  hl
     inc  hl
     inc  (hl)                                  ; pp_v+8: a step
@@ -578,6 +598,14 @@ pp_go:
 pp_stay:
     pop  de
 pp_cont:
+    ld   hl,_pp_v+5                            ; the animation bit turns on the beat
+    ld   a,(hl)
+    xor  2
+    ld   (hl),a
+    xor  2
+    inc  hl
+    xor  (hl)
+    ld   (hl),a
     inc  c
     djnz pp_step
     ld   (_pp_v+3),de
@@ -587,8 +615,14 @@ pp_cont:
     cp   (hl)
     jr   z,pp_heard
     jr   c,pp_fewer
+#ifdef PLAT_TONE_BUSY_AT
+    ld   a,(PLAT_TONE_BUSY_AT)                 ; the sound not free: the step waits (player.c)
+    or   a
+    jr   nz,pp_heard
+#endif
     inc  (hl)
-    ld   l,(ix+6)
+    ld   a,(_pp_v+12)
+    ld   l,a
     call _step_tone
     jr   pp_heard
 pp_fewer:

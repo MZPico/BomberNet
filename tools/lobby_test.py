@@ -1157,7 +1157,8 @@ def stepsound(port):
     """the own-player prediction's step sound: a lockstep machine (B) and a run-ahead one (A), both walking;
     each sounds its own player's steps when the prediction takes them, about the delay earlier than the agreed
     frames (netsim's steps, its own players': core/player.c host_step), and the other's when they are made;
-    every sound a step's, none twice"""
+    every sound a step's, none twice; under the ZX 48K's rule (the first tone of a game frame heard only, which
+    the host keeps: the step ahead waits for a frame with none) as many own steps heard as before at least"""
     build_ra()
     r = Relay(port + 70, RELAY_COUNTDOWN_S=2, RELAY_DELAY=3)
     try:
@@ -1172,14 +1173,22 @@ def stepsound(port):
         time.sleep(1.0)
         mine = []
         for m in (a, b):
-            shown, early, heard, lead, late, extra, sounds = (v - w for v, w in zip((int(v) for v in m.get('steps').split(',')), steps0[m]))
+            shown, early, heard, lead, late, extra, sounds, audible, before = \
+                (v - w for v, w in zip((int(v) for v in m.get('steps').split(',')), steps0[m]))
             d = int(m.get('delay'))
             print(f'  {m.name}: {shown} steps shown, {early} sounded ahead ({heard} came, {lead / max(heard, 1):.2f} frames '
-                  f'early), {late} when made, {extra} that did not come; {sounds} sounds; delay {d}', flush=True)
+                  f'early), {late} when made, {extra} that did not come; {sounds} sounds; heard by the 48K\'s rule {audible}, '
+                  f'with 0.4.0-rc3 {before}; delay {d}', flush=True)
+            assert audible >= before, f'{m.name}: {audible} own steps heard, {before} before'
+            assert audible >= early, f'{m.name}: a step sounded ahead not heard'   # (it waits for a free frame)
             assert shown >= 20, f'{m.name}: only {shown} steps'
             mine.append((shown, sounds - early - late))
-            assert late <= 2 and extra <= 2 and heard >= shown - 2, f'{m.name}: its steps not sounded ahead'
-            assert 0.8 <= lead / heard <= 3, f'{m.name}: the sounds {lead / heard:.2f} frames early (delay {d}, the room 3)'
+            if m is b:                                      # lockstep: every step ahead but a stage's first
+                assert late <= 2 and extra <= 2 and heard >= shown - 2, f'{m.name}: its steps not sounded ahead'
+                assert 0.8 <= lead / heard <= 3, f'{m.name}: the sounds {lead / heard:.2f} frames early (delay {d}, the room 3)'
+            else:                                           # run-ahead: a frame shown that its lead guessed as far as
+                assert late <= shown // 5 and extra <= 2, f'{m.name}: its steps not sounded ahead'   # was sent sounds when made
+                assert 0.4 <= lead / heard <= 3, f'{m.name}: the sounds {lead / heard:.2f} frames early (delay {d}, the room 3)'
         for (shown, others), m, o in zip(mine, (a, b), (b, a)):   # the others' sounds: the other machine's steps, as
             n = mine[o is b][0]                                     # made (A: as shown, the run-ahead's guesses theirs)
             assert abs(others - n) <= (1 if m is b else n // 10), f'{m.name}: {others} sounds for {o.name}\'s {n} steps'

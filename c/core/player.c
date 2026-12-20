@@ -36,21 +36,28 @@ NOINLINE static void step_tone(uint8_t anim) { plat_tone(((uint16_t)((anim >> 1)
 #define STEP_QUIET 0
 #endif
 #ifdef HOST
-/* the local players' steps' sounds counted (sim.c SIM_PREDICT, netsim.c): every step shown; those the prediction sounded and
- * the agreed frame made later (the frames between summed), those sounded when the agreed frame made
- * them, those the prediction sounded that never came */
-unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead;
+/* The local players' steps' sounds counted (sim.c SIM_PREDICT, netsim.c): every step shown; those
+ * the prediction sounded and the agreed frame made later (the frames between summed), those sounded
+ * when the agreed frame made them, those the prediction sounded that never came. And those heard
+ * under the ZX 48K's rule, which the host platforms keep (host_tone_played: the first tone of a game
+ * frame only; plat_config.h's PLAT_TONE_BUSY): now, and as they were with 0.4.0-rc3
+ * (every step sounded when made: heard when no tone came before it in its frame). */
+uint8_t host_tone_played, host_old_played;    /* a tone in this game frame so far: now; before (the host's plat_tone and
+                                                 frame sync keep both) */
+unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead,
+              host_steps_audible, host_steps_audible_before;
 static uint16_t host_heard[MAX_PLAYERS][PRED_WIN + 1];   /* frame_no of each step owed, oldest first */
-static void host_step(uint8_t i, uint8_t heard) {
+static void host_step(uint8_t i, uint8_t heard) {        /* a step shown (before its sound, if any) */
   if (net_active && net_table[i] >> 2 != net_slot) return;   /* (another machine's player: its sound as it was) */
   host_steps++;
-  if (!heard) { host_steps_late++; return; }
+  host_steps_audible_before += !host_old_played; host_old_played = 1;
+  if (!heard) { host_steps_late++; host_steps_audible += !host_tone_played; return; }
   host_steps_heard++;
   host_steps_lead += (uint16_t)(frame_no - host_heard[i][0]);
   memmove(host_heard[i], host_heard[i] + 1, sizeof host_heard[i] - sizeof host_heard[i][0]);
 }
-static void host_owed(uint8_t i, uint8_t was) {          /* after pred_owed[i] changed from was */
-  if (pred_owed[i] > was) { host_steps_early++; host_heard[i][was] = frame_no; }
+static void host_owed(uint8_t i, uint8_t was) {          /* pred_owed[i] changed from was (before the sound, if one) */
+  if (pred_owed[i] > was) { host_steps_early++; host_steps_audible += !host_tone_played; host_heard[i][was] = frame_no; }
   else host_steps_extra += was - pred_owed[i];
 }
 #define HOST_STEP(i, heard) host_step(i, heard)
@@ -280,7 +287,7 @@ static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (
 }
 
 void predict_players(void) {
-  static uint8_t i, k, t, n, bit, *u;
+  static uint8_t i, k, t, n, bit, beat, pitch, *u;
   static player_t *p;
   if (!pred_n) return;                    /* nothing ahead (a run-ahead machine showing all it sent): the steps
                                              owed kept, as the assembly keeps them */
@@ -290,17 +297,30 @@ void predict_players(void) {
     t = net_table[i];
     if ((t >> 2) != net_slot || p->state >= P_DYING) continue;
     pred_q.x = p->x; pred_q.y = p->y; pred_q.anim = p->anim;
+    beat = tmr_player_anim.counter ? 2 : 0;   /* the next frame's beat (players_anim_step: every second frame) */
     for (n = 0, k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
       pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
-      n += move_player(&pred_q);
+      if (move_player(&pred_q)) { n++; pitch = pred_q.anim; }   /* (the step's pitch: its frame's animation bit) */
+      pred_q.anim ^= beat; beat ^= 2;
     }
+    if (n > pred_owed[i]) {               /* a step more than sounded: the newest (one a frame: a delay raised by two
+                                             catches up in the next), if the sound is free; else it waits a frame, or
+                                             sounds when made */
+      if (!PLAT_TONE_BUSY) {
 #ifdef HOST
-    k = pred_owed[i];
+        k = pred_owed[i];
 #endif
-    if (n > pred_owed[i]) { pred_owed[i]++; step_tone(p->anim); }   /* a step more than sounded: the newest (one a frame:
-                                                                 a delay raised by two catches up in the next) */
-    else pred_owed[i] = n;                /* fewer: those past n will not come (a wrong guess), no sound again */
-    HOST_OWED(i, k);
+        pred_owed[i]++;
+        HOST_OWED(i, k);
+        step_tone(pitch);
+      }
+    } else {                              /* fewer: those past n will not come (a wrong guess), no sound again */
+#ifdef HOST
+      k = pred_owed[i];
+#endif
+      pred_owed[i] = n;
+      HOST_OWED(i, k);
+    }
 #ifdef HOST
     pred_sx[i] = pred_q.x; pred_sy[i] = pred_q.y; pred_seen[i] = 1;
 #endif
@@ -332,8 +352,9 @@ void players_anim_step(void) {
     if (p->state < P_DYING && move_player(p) && !STEP_QUIET) {   /* the walking sound (the original lost the direction
                                                                    here), but for a step the prediction has sounded */
       o = &pred_owed[i];
-      if (*o) { --*o; HOST_STEP(i, 1); }
-      else { step_tone(p->anim); HOST_STEP(i, 0); }
+      HOST_STEP(i, *o != 0);
+      if (*o) --*o;
+      else step_tone(p->anim);
     }
 #else
     if (p->state < P_DYING) move_player(p);

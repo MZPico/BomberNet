@@ -60,7 +60,7 @@ static uint8_t old_mode;
 static void (__interrupt __far *old_int8)(void);
 static volatile uint32_t ticks;           /* timer interrupts since the start, ~1 ms each */
 static volatile uint16_t bios_acc;        /* the BIOS's tick owed: 65536 counts of the timer's input */
-static volatile uint16_t tone_ms;         /* the tone's time left */
+volatile uint16_t pc_tone_ms;             /* the tone's time left (plat_config.h PLAT_TONE_BUSY) */
 static uint16_t opl;                      /* an AdLib / Sound Blaster FM chip's port (388h); 0: the speaker */
 static uint8_t opl_b0;                    /* the tone's B0h register (its octave, the frequency's top bits) */
 static void opl_write(uint8_t reg, uint8_t v);
@@ -70,7 +70,7 @@ static volatile uint8_t keydown[128];
 
 static void __interrupt __far timer_isr(void) {
   ticks++;
-  if (tone_ms && !--tone_ms) {
+  if (pc_tone_ms && !--pc_tone_ms) {
     if (opl) opl_write(0xb0, opl_b0);     /* the key off */
     else outp(0x61, inp(0x61) & 0xfc);    /* the speaker off */
   }
@@ -574,7 +574,7 @@ void plat_tone(uint16_t ratio, uint8_t len) {
     opl_write(0xb0, opl_b0);              /* the key off first: the envelope starts again */
     opl_write(0xa0, (uint8_t)fn);
     opl_write(0xb0, (uint8_t)(opl_b0 | 0x20));
-    tone_ms = (uint16_t)(((uint16_t)len * 238) >> 8) + 1;
+    pc_tone_ms = (uint16_t)(((uint16_t)len * 238) >> 8) + 1;
     _enable();
     return;
   }
@@ -584,7 +584,7 @@ void plat_tone(uint16_t ratio, uint8_t len) {
   outp(0x43, 0xb6);                             /* channel 2, both bytes, square wave */
   outp(0x42, (uint8_t)d); outp(0x42, (uint8_t)(d >> 8));
   outp(0x61, inp(0x61) | 3);                     /* its gate and the speaker on */
-  tone_ms = (uint16_t)(((uint16_t)len * 238) >> 8) + 1;
+  pc_tone_ms = (uint16_t)(((uint16_t)len * 238) >> 8) + 1;
   _enable();
 }
 

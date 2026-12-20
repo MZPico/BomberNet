@@ -816,7 +816,9 @@ while min(done.values()) < N and a.z.now() < end:
                 a.wr('_under', [0x0a, 0x0b, 0x1a, 0x1b] * 4)   # bonus, picked up in the frame (the assembly's rare branch)
                 a.wr('_bonus_present', [pd_n & 2])          # or not (bonus_present is put back after the call: it is hashed)
             hdr = bytes([1 if a.ra else 0, a.r8('_net_abort'), dr, fr, n, a.r8('_net_slot')]) + a.rd('_net_table', 4) \
-                + a.rd('_players', 64) + ring + a.rd('_under', 16) + a.rd('_bonus_present', 1)
+                + a.rd('_players', 64) + ring + a.rd('_under', 16) + a.rd('_bonus_present', 1) \
+                + (a.rd('_tone_played', 1) if re.search(r'^_tone_played\s', open(a.map).read(), re.M) else b'\xff')   # (the 48K: a tone this
+                                                                                    # frame; ff: a 128K, no such rule)
             pd_open = (a.z.read16(a.z.sp), a.z.sp, hdr + pd_state(a)); a.z.set_breakpoint(pd_open[0])
         elif PDF and m is a and pd_open is not None and pc == pd_open[0] and a.z.sp == pd_open[1] + 2:
             PDF.write(pd_open[2] + pd_state(a)); pd_n += 1; pd_open = None

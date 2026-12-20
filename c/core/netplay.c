@@ -302,13 +302,15 @@ PRED_VIS uint8_t ra_dropped;
 #endif
 uint8_t own_keys[OWN_WIN][NET_BYTES];
 static uint8_t lead_max, ra_hold;
+static uint8_t ra_heard;                      /* the frame after the one shown was played aloud already (a guess of it
+                                                 dropped at the round's end): played again quiet, no sound twice */
 static uint8_t draw_keep[SCREEN_CELLS];       /* the picture before a guessed frame, kept when that frame is dropped */
 
 static void ra_start(void) {
   sent_to = (uint16_t)(net_delay - 1);
 
   shown = 0xffff;
-  lead_max = ra_hold = 0;
+  lead_max = ra_hold = ra_heard = 0;
   memset(own_keys, 0, sizeof(own_keys));
   sim_quiet = sim_guessed = 0;
 }
@@ -361,7 +363,7 @@ uint8_t net_runahead_step(void) {
         else if (i < w_min2) w_min2 = i;
       }
       deal(keys, 1);                              /* (an agreed frame: the gone marker counts) */
-      sim_quiet = (net_frame != target);
+      sim_quiet = (net_frame != target) | ra_heard;
       sim_frame_begin();
       frame_logic(0);
 #ifdef HOST
@@ -393,12 +395,13 @@ uint8_t net_runahead_step(void) {
       memcpy(keys + net_slot * NET_BYTES, own_keys[f & (OWN_WIN - 1)], NET_BYTES);
       memcpy(draw_keep, draw_buf, SCREEN_CELLS);
       deal(keys, 0);                              /* (a guess: no gone marker from it) */
-      sim_quiet = (f != target);
+      sim_quiet = (f != target) | ra_heard;
       sim_frame_begin();
       frame_logic(1);
       if (frame_ends()) {                         /* not from a guess: the agreed state back, the previous picture kept */
         snap_restore(); sim_guessed = 0;
         memcpy(draw_buf, draw_keep, SCREEN_CELLS);
+        ra_heard = 1;                             /* (its sounds played: the frame shown later is quiet) */
 #ifdef OWN_PREDICT
         ra_dropped = 1;                           /* (draw_player's cells are the dropped frame's: no prediction
                                                      on this picture; net_predict clears it) */
@@ -412,6 +415,7 @@ uint8_t net_runahead_step(void) {
     }
     sim_quiet = 0;
   }
+  if (shown != target) ra_heard = 0;              /* (a frame shown past the dropped one) */
   shown = target;
   return 1;
 }
