@@ -392,6 +392,9 @@ static void draw_title_box(void) {
 
 static uint8_t title_ticks;
 
+/* the menu's tone for a key that acts (one call: llvm-mos copies plat_tone into every caller) */
+NOINLINE static void key_tone(void) { plat_tone(0x030a, 14); }
+
 static void menu_row(uint8_t row, const char *label, uint8_t digit, const char *value, uint8_t selected) {
   uint8_t *p = draw_at(MENU_X + 2, MENU_Y + 1 + row);
   p[0] = selected ? T_ARR_RIGHT : C_SPACE;
@@ -432,8 +435,8 @@ static void title_menu(void) {
     if (menu_item == 1 && net_device != NETDEV_NET) menu_item = 2;
     plat_tone(0x020a, 14);
   }
-  if (edge & KEY_LEFT) { menu_change(-1); plat_tone(0x030a, 14); }
-  if (edge & KEY_RIGHT) { menu_change(1); plat_tone(0x030a, 14); }
+  if (edge & KEY_LEFT) { menu_change(-1); key_tone(); }
+  if (edge & KEY_RIGHT) { menu_change(1); key_tone(); }
   if (menu_item >= rows) menu_item = rows - 1;
   if (menu_item == 1 && net_device != NETDEV_NET) menu_item = 2;
 
@@ -529,6 +532,16 @@ static uint8_t lb_brk;                /* BREAK counts: released since entering t
                                          acted (an act zeroes it, as entering does) */
 static uint8_t lb_held;               /* keys down since the lobby began: not pressed until released (the SPACE
                                          that confirmed the code must not pick a room from the list) */
+static uint8_t lb_ack;                /* lobby frames left for the relay to answer a press with the menu's tone:
+                                         a highlighted row's LINE, the rows a key changes (the cursor, the
+                                         mode, LISTED, REMOVE, this machine's row: AWAY, SITS OUT; the list's
+                                         room; the room picked, as it opens: kept across the join), or FLAGS
+                                         changed (the countdown's start and end). A key the relay does nothing
+                                         with is silent: a joiner's arrows, UP on the list's first room, SPACE
+                                         in the countdown (its lines are not highlighted). (lb_keys is kept
+                                         across a join too: the list's SPACE held into the room is no press) */
+static uint8_t lb_ans;                /* a press answered: the messages just read */
+#define LB_ACK 16                     /* (1 s: the slowest link's round trip and more) */
 static uint8_t lb_chosen[4];          /* the host's chosen code for HELLO; zeros: a random one */
 static uint8_t lb_msg[32];            /* a message in or out (static: off the stack) */
 
@@ -649,7 +662,7 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
         if (q) {
           buf[pos] = (char)key;
           if (pos < len - 1) pos++;
-          plat_tone(0x030a, 14);
+          key_tone();
         } else plat_tone(0x0a0a, 14);     /* I, O and digits are not used in codes */
         continue;
       }
@@ -662,7 +675,7 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
       if (edge & KEY_UP) i = i >= size - 1 ? 0 : i + 1;
       else i = (uint8_t)(i - 1) >= size - 1 ? size - 1 : i - 1;
       buf[pos] = alpha[i];
-      plat_tone(0x030a, 14);
+      key_tone();
     }
     if ((edge & KEY_RIGHT) && pos < len - 1) pos++;
     if ((edge & KEY_LEFT) && pos > 0) pos--;
@@ -692,7 +705,7 @@ static uint8_t lobby_join(const char *code) {
   r = code ? net_join(BUILD_ID, code, &net_slot, &net_slots, settings, &len)
            : net_create(BUILD_ID, NET_SLOTS, settings, 0, net_code, &net_slot);
   if (r) { lobby_error(r); return r; }
-  lb_count = lb_acked = lb_keys = lb_quiet = lb_wait = lb_heard = lb_flags = lb_go = lb_deaf = 0;
+  lb_count = lb_acked = lb_quiet = lb_wait = lb_heard = lb_flags = lb_go = lb_deaf = 0;
   lb_msg[0] = UP_HELLO; lb_msg[1] = 1; lb_msg[2] = menu_local; lb_msg[3] = menu_mode;   /* version 1 */
   memcpy(lb_msg + 4, lb_chosen, 4);
   memcpy(lb_msg + 8, menu_name, NAME_LEN);          /* the name: ends at its first '-' */
@@ -740,7 +753,8 @@ static uint8_t lobby(void) {
         r = lb_msg[1] & 7;
         len -= 2; if (len > LB_COLS) len = LB_COLS;
         memcpy(lobby_lines[r], lb_msg + 2, len); lobby_lines[r][len] = 0;
-        if (lb_msg[1] & 0x80) lobby_hl |= (uint8_t)(1 << r); else lobby_hl &= (uint8_t)~(1 << r);
+        if (lb_msg[1] & 0x80) { lobby_hl |= (uint8_t)(1 << r); lb_ans = 1; }   /* (a highlighted row: answers) */
+        else lobby_hl &= (uint8_t)~(1 << r);
         break;
       case DN_SETUP:                  /* mode, total players, the seat table, the delay */
         if (len < 8) break;
@@ -757,11 +771,15 @@ static uint8_t lobby(void) {
         break;
       case DN_FLAGS:
         if (len < 2 || lb_msg[1] == lb_flags) break;
-        lb_flags = lb_msg[1];         /* (BREAK needs no release here: one down at the last read has acted or
+        lb_flags = lb_msg[1]; lb_ans = 1; /* (BREAK needs no release here: one down at the last read has acted or
                                          was held from before, lb_brk 0 either way; one going down as FLAGS
                                          comes, the Spectrum's CAPS SHIFT a frame after SPACE, acts) */
         break;
       }
+    }
+    if (lb_ans) {                     /* a press answered: its tone */
+      if (lb_ack) key_tone();
+      lb_ack = lb_ans = 0;
     }
     if (lb_go) {                      /* leave the list, join the room; full meanwhile: the list again */
       lobby_leave();
@@ -806,6 +824,8 @@ static uint8_t lobby(void) {
         lb_brk = 0;
       }
     } else lb_brk = 1;
+    if (k & (uint8_t)~lb_keys) lb_ack = LB_ACK;   /* a press going up */
+    else if (lb_ack) lb_ack--;
     if (k != lb_keys || lb_count != lb_acked) {
       lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys = k; lb_msg[2] = lb_acked = lb_count;
       net_msg_send(RELAY, lb_msg, 3);

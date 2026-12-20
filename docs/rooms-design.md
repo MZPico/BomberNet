@@ -246,6 +246,20 @@ Another member's BREAK during the countdown sits that member out. BREAK at
 any other time is handled locally: in the lobby it leaves the room. In the
 list room, UP and DOWN move and LEFT and RIGHT page.
 
+**The key's tone.** The machine plays the title menu's tone when the relay
+answers a press, not when the key goes down: a press arms it for 16 lobby
+frames (about 1 s), and the next highlighted row's LINE or FLAGS change
+plays it. Every key the relay acts on changes one of them (the cursor bar,
+MODE, LISTED, REMOVE, this machine's own row as AWAY goes or SITS OUT
+comes, the list's highlighted room, the room picked as it opens; the
+countdown's start and cancel are FLAGS), so a key that does nothing is
+silent: a joiner's arrows, UP on the list's first room, SPACE in the
+countdown, whose changing lines are not highlighted. No protocol change:
+the relay already sends only the rows that changed. The tone comes a round
+trip after the press, and a highlighted row or FLAGS changed by someone
+else in that second (a machine going AWAY under the host's cursor, the
+host starting the countdown) gives it too.
+
 **A held BREAK.** `plat_key_char()` and `plat_break()` read the key's level
 on the ZX and the MZ, and a held ESC repeats on the PC. If one press of
 BREAK lasted across a change of meaning, it would act twice. Three cases

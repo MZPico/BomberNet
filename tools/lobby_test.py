@@ -8,7 +8,7 @@ reference relay of its own, with short time limits.
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
-four, full, mismatch, idle, old_relay, and the gone marker's: gone_cut,
+four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
@@ -1139,6 +1139,47 @@ def delay8(port):
         r.close()
 
 
+def tones(port):
+    """the menu's tone for a key the relay acts on in the lobby and the list (its next line answers the press),
+    none for one it does not: UP on the list's first room, a joiner's arrows, SPACE in the countdown"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a)
+    join(b, None, expect='OPEN ROOMS')
+    wait(lambda: b.has('DM  1P'), 10, "B: A's room listed")
+    n = lambda m: int(m.get('tones'))
+    def tone(m, k, what, more=1):
+        t = n(m)
+        if k == 'brk': m.brk(True); time.sleep(0.15); m.brk(False); time.sleep(0.15)
+        else: m.tap(k)
+        if more: wait(lambda: n(m) == t + 1, 3, f'{m.name}: the tone for {what}')
+        time.sleep(0.6)
+        assert n(m) == t + more, f'{m.name}: {n(m) - t} tones for {what}'
+    tone(b, UP, 'UP on the first room', 0)
+    tone(b, DOWN, 'DOWN on the list')
+    tone(b, UP, 'UP on the list')
+    tone(b, DOWN, 'DOWN on the list')
+    tone(b, DOWN, 'DOWN to A\'s room')
+    tone(b, SPACE, 'SPACE: the room picked')
+    wait(lambda: b.has('MACHINE 1 STARTS') and b.get('code') == code, 10, "B in A's room")
+    time.sleep(0.5)
+    for k, what in ((UP, 'UP'), (DOWN, 'DOWN'), (LEFT, 'LEFT'), (SPACE, 'SPACE')):
+        tone(b, k, f"a joiner's {what}", 0)
+    wait(lambda: a.has('SPACE START'), 5, 'A: SPACE START')
+    tone(a, DOWN, "DOWN to B's row")
+    tone(a, LEFT, 'LEFT: the removal armed')
+    tone(a, UP, 'UP: disarmed, on MODE')
+    tone(a, RIGHT, 'RIGHT: the mode')
+    ta = n(a)                                              # (the countdown is 2 s: no waits between)
+    a.tap(SPACE)
+    wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 5, 'B: the countdown')
+    tb = n(b)
+    b.tap(SPACE)                                           # nothing (the count's lines come meanwhile)
+    b.brk(True); time.sleep(0.15); b.brk(False)
+    wait(lambda: b.has('YOU SIT OUT THIS MATCH'), 5, 'B: sitting out')
+    wait(lambda: a.has('NOT ENOUGH PLAYERS'), 10, 'A: the start cancelled')
+    assert (n(a), n(b)) == (ta + 1, tb + 1), f'tones for the start {n(a) - ta}, for SPACE and BREAK {n(b) - tb}'
+
+
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
              'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
@@ -1146,7 +1187,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8}
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones}
 
 # ---------------- the title's and the entries' keys ----------------
 
