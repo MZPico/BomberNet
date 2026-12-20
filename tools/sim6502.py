@@ -43,7 +43,7 @@ r = subprocess.run([f'{SDK}/bin/mos-sim', *(['--profile'] if prof else []), binf
 o = r.stdout
 print(f'{os.path.basename(rec)} {" ".join(flags)}: program {size} bytes')
 for l in o.splitlines():
-    if l.startswith(('RESULT', 'CYCLES', 'OVER', 'MISMATCH', 'SIM_NET')): print(' ', l)
+    if l.startswith(('RESULT', 'CYCLES', 'OVER', 'MISMATCH', 'SIM_NET', 'PREDICT')): print(' ', l)
 m = re.search(r'CYCLES median (\d+) p90 (\d+) p99 (\d+) max (\d+)', o)
 if m:
     med, p90, p99, mx = map(int, m.groups())
