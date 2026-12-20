@@ -314,6 +314,30 @@ uint8_t net_runahead_lead(void);              /* frames the screen is ahead of t
 #define TONE plat_tone
 #endif
 
+/* ---- own-player prediction (player.c, netplay.c): a lockstep machine draws
+ * its own players' figures where its sent keys will take them (display only).
+ * A machine with the run-ahead predicts past the frame it shows, from the
+ * run-ahead's own keys; PLAT_NO_PREDICT: none. */
+#if !defined(PLAT_NO_PREDICT) && !defined(OWN_PREDICT)
+#define OWN_PREDICT 1
+#endif
+#ifdef OWN_PREDICT
+#ifdef PLAT_RUNAHEAD
+#define PRED_WIN 16                           /* netplay.c's own_keys */
+#define pred_ring own_keys
+#else
+#define PRED_WIN 8                            /* NET_DELAY_MAX frames ahead at most */
+#endif
+extern uint8_t pred_ring[PRED_WIN][4];        /* our keys sent, by frame & (PRED_WIN - 1) (NET_BYTES each) */
+extern uint8_t pred_from, pred_n;            /* predict_players: the frames to apply, from pred_from (its low byte) */
+void predict_players(void);                   /* the local figures after pred_n more frames */
+#ifdef PLAT_ASM_PREDICT
+#define net_predict predict_players           /* (the assembly one takes the frames from netplay.c itself) */
+#else
+void net_predict(void);                       /* after a network frame's logic: predict_players over what is sent */
+#endif
+#endif
+
 /* ---- map.c ---- */
 void map_walls(void);                          /* outer wall + pillars into map_layer */
 void generate_map(void);                       /* also places the active players */

@@ -17,6 +17,7 @@
 #define PLAT_ASM_HOLD 1         /* input_hold in cpu/z80/loops.c */
 #define PLAT_HOLD_BREAK 1       /* ... which drops the SPACE of BREAK (CAPS SHIFT + SPACE) */
 #define PLAT_ASM_MARK 1         /* mark_tile, mark_blast, mark_rows in cpu/z80/loops.c */
+#define PLAT_ASM_PREDICT 1      /* predict_players in cpu/z80/loops.c */
 #ifdef ZX128                    /* the relay's statistics: &pf= (docs/net-protocol.md) */
 #define NET_PLATFORM_AT 0x5daa  /* bank 6 writes "&pf=element-zx-128k" or "&pf=zx-spectrum-next" there */
 #define PLAT_RUNAHEAD 1         /* a frame ahead of the agreed one in a match (docs/rollback-plan.md): only on a

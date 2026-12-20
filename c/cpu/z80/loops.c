@@ -377,6 +377,292 @@ hr_done:
   __endasm;
 }
 
+#if defined(OWN_PREDICT) && defined(PLAT_ASM_PREDICT) && defined(PLAT_ASM_MARK)
+/* predict_players (core/player.c has it in C, the reference): each local
+ * player stepped on a copy over the keys sent (pred_ring from pred_from,
+ * pred_n of them) as move_player steps (a run-ahead build calls it, on pp_v
+ * as a player record, quiet); a figure that ends elsewhere is moved there in
+ * the picture: the agreed cells get back what was under them where the
+ * figure still is, the figure drawn at the guess, its groups marked, its drop
+ * pose colour dropped. pp_v: 2 keys, 3 x, 4 y, 6 anim (a player record's
+ * places), 7 the ring column, 9-10 the under pointer, 11 the bit. */
+extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
+static uint8_t pp_v[12];
+#ifdef PLAT_RUNAHEAD
+void move_player(player_t *p) ASM_ARGS;
+#endif
+#ifdef PLAT_RUNAHEAD
+extern uint16_t shown, sent_to;                /* (core/netplay.c) */
+extern uint8_t ra_dropped;
+#else
+extern uint16_t net_frame;
+extern uint8_t ahead;
+#endif
+void predict_players(void) __naked {
+  __asm
+    ld   a,(_net_abort)
+#ifdef PLAT_RUNAHEAD
+    ld   hl,_ra_dropped
+    or   (hl)
+    ret  nz
+    ld   a,(_shown)
+    ld   b,a
+    inc  a
+    ld   (_pred_from),a
+    ld   a,(_sent_to)
+    sub  b
+#else
+    or   a
+    ret  nz
+    ld   a,(_net_frame)
+    ld   (_pred_from),a
+    ld   a,(_ahead)
+    inc  a
+#endif
+    ld   (_pred_n),a
+    push ix
+    ld   ix,_players
+    ld   hl,_under
+    ld   (_pp_v+9),hl
+    ld   hl,_net_table
+    ld   a,1
+pp_loop:
+    ld   (_pp_v+11),a
+    ld   a,(ix+0)
+    or   a
+    jr   z,pp_skip
+    ld   a,(ix+8)
+    or   a
+    jr   nz,pp_skip
+    push hl
+    call pp_one
+    ld   hl,(_pp_v+9)
+    ld   de,4
+    add  hl,de
+    ld   (_pp_v+9),hl
+    pop  hl
+pp_skip:
+    inc  hl
+    ld   de,16
+    add  ix,de
+    ld   a,(_pp_v+11)
+    add  a,a
+    cp   16
+    jr   c,pp_loop
+    pop  ix
+    ret
+pp_one:
+    ld   a,(hl)
+    ld   e,a
+    rrca
+    rrca
+    and  0x3f
+    ld   hl,_net_slot
+    cp   (hl)
+    ret  nz
+    ld   a,(ix+5)
+    cp   6
+    ret  nc
+    ld   a,e
+    and  3
+    ld   (_pp_v+7),a
+    ld   e,(ix+3)
+    ld   d,(ix+4)
+    ld   (_pp_v+3),de
+    ld   a,(ix+6)
+    ld   (_pp_v+6),a
+    ld   a,(_pred_n)
+    or   a
+    ret  z
+    ld   b,a
+    ld   a,(_pred_from)
+    ld   c,a
+#ifdef PLAT_RUNAHEAD
+    ld   a,1
+    ld   (_sim_quiet),a
+pp_step:
+    push bc
+    call pp_key
+    ld   (_pp_v+2),a
+    ld   hl,_pp_v
+    push hl
+    call _move_player
+    pop  af
+    pop  bc
+    inc  c
+    djnz pp_step
+    xor  a
+    ld   (_sim_quiet),a
+    ld   de,(_pp_v+3)
+#else
+pp_step:
+    ld   hl,_pp_v+6
+    bit  0,(hl)
+    res  0,(hl)
+    jr   nz,pp_cont
+    push de
+    call pp_key
+    pop  de
+    push de
+    bit  1,a
+    jr   nz,pp_dn
+    bit  3,a
+    jr   nz,pp_lf
+    bit  2,a
+    jr   nz,pp_rt
+    rra
+    jr   nc,pp_stay
+    dec  d
+    jr   pp_go
+pp_dn:
+    inc  d
+    jr   pp_go
+pp_lf:
+    dec  e
+    jr   pp_go
+pp_rt:
+    inc  e
+pp_go:
+    call pp_cell
+    call pp_blk
+    jr   z,pp_stay
+    inc  hl
+    call pp_blk
+    jr   z,pp_stay
+    call pp_row
+    call pp_blk
+    jr   z,pp_stay
+    inc  hl
+    call pp_blk
+    jr   z,pp_stay
+    pop  af
+    ld   hl,_pp_v+6
+    set  0,(hl)
+    jr   pp_cont
+pp_stay:
+    pop  de
+pp_cont:
+    inc  c
+    djnz pp_step
+    ld   (_pp_v+3),de
+#endif
+    ld   l,(ix+3)
+    ld   h,(ix+4)
+    or   a
+    sbc  hl,de
+    ret  z
+    ld   a,(_pp_v+11)
+    ld   c,a
+    ld   hl,_player_flash
+    ld   a,(hl)
+    and  c
+    ld   b,(ix+12)
+    jr   nz,pp_code
+    ld   b,(ix+13)
+pp_code:
+    ld   a,c
+    cpl
+    and  (hl)
+    ld   (hl),a
+    ld   e,(ix+3)
+    ld   d,(ix+4)
+    call pp_cell
+    ld   de,(_pp_v+9)
+    call pp_four
+    ld   de,(_pp_v+3)
+    call pp_cell
+    ld   de,0
+    call pp_four
+    ld   a,(_pp_v+3)
+    call mk_tbits
+    ld   a,(_pp_v+4)
+    ld   c,2
+    jp   mk_rows
+pp_four:
+    ld   c,b
+    call pp_c1
+    inc  hl
+    inc  c
+    call pp_c1
+    ld   a,c
+    add  a,15
+    ld   c,a
+    call pp_row
+    call pp_c1
+    inc  hl
+    inc  c
+pp_c1:
+    ld   a,d
+    or   e
+    jr   z,pp_c2
+    ld   a,(hl)
+    cp   c
+    ld   a,(de)
+    inc  de
+    ret  nz
+    ld   (hl),a
+    ret
+pp_c2:
+    ld   (hl),c
+    ret
+pp_row:
+    ld   a,l
+    add  a,39
+    ld   l,a
+    ret  nc
+    inc  h
+    ret
+pp_key:
+    ld   a,c
+    and  PRED_WIN-1
+    add  a,a
+    add  a,a
+    ld   hl,_pp_v+7
+    add  a,(hl)
+    ld   l,a
+    ld   h,0
+#ifdef PLAT_RUNAHEAD
+    ld   de,_own_keys
+#else
+    ld   de,_pred_ring
+#endif
+    add  hl,de
+    ld   a,(hl)
+    ret
+pp_cell:
+    push de
+    ld   l,d
+    ld   h,0
+    add  hl,hl
+    ld   de,_row_off
+    add  hl,de
+    ld   a,(hl)
+    inc  hl
+    ld   h,(hl)
+    ld   l,a
+    ld   de,_draw_buf
+    add  hl,de
+    pop  de
+    ld   a,e
+    add  a,l
+    ld   l,a
+    ret  nc
+    inc  h
+    ret
+#ifndef PLAT_RUNAHEAD
+pp_blk:
+    ld   a,(hl)
+    cp   0x88
+    ret  z
+    cp   0x89
+    ret  z
+    cp   0x80
+    ret
+#endif
+  __endasm;
+}
+#endif
+
 #ifdef PLAT_ASM_HOLD
 /* input_hold (core/input.c): input_last[s] &= input_now(s), input_held[s] |= input_now(s) & ~input_last[s]
  * for the sources 4..1. */

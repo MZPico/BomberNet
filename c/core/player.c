@@ -54,8 +54,16 @@ void players_stage_reset(void) {
 }
 
 /* write one player char; an enemy or fire under it starts dying */
+#ifdef OWN_PREDICT
+uint8_t under[MAX_PLAYERS * 4];           /* per player drawn, in order: the four cells its figure covers, as they
+                                             were before it (put_player_char's order; for predict_players) */
+static uint8_t *under_p;                  /* the next one */
+#endif
 static void put_player_char(player_t *p, uint8_t *c, uint8_t code) {
   uint8_t old = *c;
+#ifdef OWN_PREDICT
+  *under_p++ = old;
+#endif
   *c = code;
   if (old >= C_ENEMY_BASE && p->state < P_DYING) {
     p->state = P_DYING;
@@ -77,7 +85,8 @@ void player_killed(player_t *p) {
   players[k].score += 10;
 }
 
-static uint8_t player_flash, draw_bit;    /* bit per player: its drop pose is in the picture (not hashed: a picture's matter); the bit of the player being drawn */
+uint8_t player_flash;                     /* bit per player: its drop pose is in the picture (not hashed: a picture's matter) */
+static uint8_t draw_bit;                  /* the bit of the player being drawn */
 
 /* state 0/1 standing, 6..13 dying. A bomb just dropped: the drop pose
  * (frame A) for one frame, and the player in the bomb's colour for it
@@ -129,6 +138,9 @@ void players_colours(void) {
 
 void draw_players(void) {
   uint8_t i;
+#ifdef OWN_PREDICT
+  under_p = under;
+#endif
   for (i = 0, draw_bit = 1; i < MAX_PLAYERS; i++, draw_bit <<= 1)
     if (players[i].active && !players[i].life_lost) draw_player(&players[i]);
 }
@@ -140,27 +152,100 @@ void draw_players(void) {
  * (bit 0 of anim, P_STEPPED: it rests this frame). A press therefore moves
  * the player in the frame it arrives, not up to a frame later on a fixed
  * beat. */
-static void move_player(player_t *p) {
+#if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
+static player_t pred_q;                   /* the prediction's copy of a player (its x, y, anim, keys) */
+#define MOVED uint8_t
+#define MOVE_NO return 0
+#else
+#define MOVED void
+#define MOVE_NO return
+#endif
+#if defined(PLAT_ASM_PREDICT) && defined(PLAT_RUNAHEAD)
+#define MOVE_SCOPE
+void move_player(player_t *p) ASM_ARGS;   /* (also the assembly predict_players', quiet) */
+#else
+#define MOVE_SCOPE static
+#endif
+MOVE_SCOPE MOVED move_player(player_t *p) ASM_ARGS {
   static uint8_t k, d, x, y;              /* static: smaller code on the Z80 (sccz80 above all) */
   static const uint8_t *c;
-  if (p->anim & P_STEPPED) { p->anim ^= P_STEPPED; return; }   /* stepped last frame: rests in this one */
+  if (p->anim & P_STEPPED) { p->anim ^= P_STEPPED; MOVE_NO; }   /* stepped last frame: rests in this one */
   k = p->keys;
   if (k & KEY_DOWN) d = 0;
   else if (k & KEY_LEFT) d = 1;
   else if (k & KEY_RIGHT) d = 2;
   else if (k & KEY_UP) d = 3;
-  else return;
+  else MOVE_NO;
   x = p->x + move_deltas[d][0];
   y = p->y + move_deltas[d][1];
   c = draw_at(x, y);
   #define BLOCKS(v) ((v) == C_WALL || (v) == C_PILLAR || (v) == C_BRICK)
-  if (BLOCKS(c[0]) || BLOCKS(c[1]) || BLOCKS(c[SCREEN_W]) || BLOCKS(c[SCREEN_W + 1])) return;
+  if (BLOCKS(c[0]) || BLOCKS(c[1]) || BLOCKS(c[SCREEN_W]) || BLOCKS(c[SCREEN_W + 1])) MOVE_NO;
   p->x = x;
   p->y = y;
   p->anim |= P_STEPPED;
+#if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
+  return 1;                               /* (the step's sound: players_anim_step's, not the prediction's) */
+#else
   /* hook for walking animation (the original lost the direction here) */
   TONE(((uint16_t)((p->anim >> 1) + 2) << 8) | 0x0a, 14);
+#endif
 }
+
+#ifdef OWN_PREDICT
+/* Own-player prediction (display only; docs/net-timing.md): after a network
+ * frame's logic, each local player alive is stepped on a copy of its
+ * position and rhythm (pred_q, through move_player) over the pred_n frames
+ * from pred_from whose keys this machine has sent and the others have not
+ * agreed yet (pred_ring), against the walls as they are now; enemies, the
+ * other players and the coming bombs left out. When it ends elsewhere, only
+ * the picture changes: the agreed figure's cells get back what was under them
+ * (put_player_char kept it) where the figure still is, the figure is drawn at
+ * the guess and its tile marked (the next frame's composite_frame restores
+ * the map in both), and its drop pose loses its colour (it would go to the
+ * agreed cells). A wrong guess shows as a jump when the agreed frames arrive.
+ * The Z80 has it in assembly (cpu/z80/loops.c, PLAT_ASM_PREDICT). */
+#ifdef HOST
+uint8_t pred_sx[MAX_PLAYERS], pred_sy[MAX_PLAYERS], pred_seen[MAX_PLAYERS];
+#endif
+uint8_t pred_from, pred_n;
+#ifndef PLAT_ASM_PREDICT
+static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (u 0), or back what was under it
+                                             where the figure still is (not where a player drawn later covers it) */
+  static uint8_t k;
+  static const uint8_t off[4] = {0, 1, SCREEN_W, SCREEN_W + 1}, add[4] = {0, 1, 16, 17};
+  for (k = 0; k < 4; k++) {
+    if (!u) c[off[k]] = (uint8_t)(code + add[k]);
+    else if (c[off[k]] == (uint8_t)(code + add[k])) c[off[k]] = u[k];
+  }
+}
+
+void predict_players(void) {
+  static uint8_t i, k, t, bit, *u;
+  static player_t *p;
+  for (i = 0, bit = 1, p = players, u = under; i < MAX_PLAYERS; i++, bit <<= 1, p++) {
+    if (!p->active || p->life_lost) continue;
+    u += 4;                               /* (this one's are u - 4: draw_players' order) */
+    t = net_table[i];
+    if ((t >> 2) != net_slot || p->state >= P_DYING) continue;
+    pred_q.x = p->x; pred_q.y = p->y; pred_q.anim = p->anim;
+    for (k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
+      pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
+      move_player(&pred_q);
+    }
+#ifdef HOST
+    pred_sx[i] = pred_q.x; pred_sy[i] = pred_q.y; pred_seen[i] = 1;
+#endif
+    if (pred_q.x == p->x && pred_q.y == p->y) continue;
+    t = (player_flash & bit) ? p->tile_a : p->tile_b;   /* the code draw_player drew */
+    player_flash &= (uint8_t)~bit;        /* (the drop pose's colour would go to the agreed cells: none) */
+    put4(draw_at(p->x, p->y), t, u - 4);  /* (the agreed tile: marked by draw_player) */
+    put4(draw_at(pred_q.x, pred_q.y), t, 0);
+    mark_tile(pred_q.x, pred_q.y);
+  }
+}
+#endif
+#endif
 
 /* Every frame: alive -> move (move_player keeps each player's rhythm).
  * Every 2nd frame: toggle the animation frame; dying -> step the death
@@ -172,7 +257,12 @@ void players_anim_step(void) {
   for (i = 0; i < MAX_PLAYERS; i++) {
     p = &players[i];
     if (!p->active) continue;
+#if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
+    if (p->state < P_DYING && move_player(p))   /* the walking sound (the original lost the direction here) */
+      TONE(((uint16_t)((p->anim >> 1) + 2) << 8) | 0x0a, 14);
+#else
     if (p->state < P_DYING) move_player(p);
+#endif
     if (!beat) continue;
     p->anim ^= 2;
     if (p->state < P_DYING) continue;
