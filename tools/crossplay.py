@@ -193,7 +193,8 @@ class Commodore:
     def wr(self, n, bs): self.v.poke(n.lstrip('_'), bytes(bs))
     def tv_frame(self): self.v.run(0.02)
     def press(self, k): self.v.key(self.keys.get(k, k), 1)
-    def release(self, k): self.v.key(self.keys.get(k, k), 0)
+    def release(self, k):                                         # (left and up have no key of their own here:
+        if k in self.keys: self.v.key(self.keys[k], 0)            # a match's end lets go of every seat's wall key)
     def close(self): self.v.close()
 
     def gap(self, secs, *others):
