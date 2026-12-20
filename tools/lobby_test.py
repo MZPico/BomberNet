@@ -9,7 +9,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -954,6 +954,17 @@ def build_ra():
         subprocess.run([os.path.join(HERE, 'build_netsim.sh'), '-DPLAT_RUNAHEAD', '-o', 'build/netsim_ra'], check=True)
 
 
+def predspan(port):
+    """the own-player prediction on a run-ahead machine: the frames it predicts past the one shown
+    (core/netplay.c pred_span) never wrap when the picture is past what was sent (a guess ahead, then
+    the delay lowered: 255 steps before), and stay within the key ring"""
+    build_ra()
+    r = subprocess.run([NETSIM_RA], env=dict(os.environ, NETSIM_PREDSPAN='1', ASAN_OPTIONS='detect_leaks=0'),
+                       capture_output=True, text=True, timeout=30)
+    print('  ' + r.stdout.strip(), flush=True)
+    assert r.returncode == 0 and '0 wrong' in r.stdout, r.stdout + r.stderr
+
+
 def gone_ra(port):
     """a run-ahead machine (the browser's and the PC's way) and a lockstep one survive a third, run-ahead,
     machine's death: its player goes in the same agreed frame on both, and their hashes agree"""
@@ -1212,7 +1223,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones}
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan}
 
 # ---------------- the title's and the entries' keys ----------------
 

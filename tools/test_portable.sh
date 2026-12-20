@@ -39,4 +39,7 @@ for r in tests/recordings/*.bnr; do
     printf '%-36s d=%u   %s\n' "$r" $d "${out:-no result}"
   done
 done
+out=$(SIM_PREDSPAN=1 build/portable/sim_native)                 # the prediction's span at its edges (core/netplay.c)
+case "$out" in *" 0 wrong"*) ;; *) fail=1 ;; esac
+echo "$out"
 [ $fail = 0 ] && echo "all recordings replay alike, little- and big-endian, and with the prediction" || { echo "FAILED"; exit 1; }

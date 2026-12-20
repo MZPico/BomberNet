@@ -268,8 +268,11 @@ static void bot_fill_keys(void) {
     if (hold[i] == 0) {
       uint8_t r = rand() & 15;
       static int hmax = -1;
-      if (hmax < 0) hmax = getenv("SIM_BOT_HOLD") ? atoi(getenv("SIM_BOT_HOLD")) : 0;   /* 1..n frames held (default 4..35) */
-      hold[i] = hmax ? (uint8_t)(rand() % hmax) : 4 + (rand() & 31);
+      if (hmax < 0) {                     /* SIM_BOT_HOLD=n: 1..n frames held (default 4..35) */
+        hmax = getenv("SIM_BOT_HOLD") ? atoi(getenv("SIM_BOT_HOLD")) : 0;
+        if (hmax < 0 || hmax > 255) hmax = 0;
+      }
+      hold[i] = hmax ? (uint8_t)(1 + rand() % hmax) : 4 + (rand() & 31);
       cur[i] = (r < 4) ? (KEY_UP << r) : (r < 6 ? KEY_SPACE : 0);
       if (r >= 6 && r < 10) cur[i] = KEY_UP << (r - 6);
     }
@@ -327,6 +330,7 @@ static void record_replay_step(void) {
 static uint8_t *all_keys;
 static unsigned long all_n;
 static FILE *pred_log;
+#ifdef OWN_PREDICT                       /* (a build with -DPLAT_NO_PREDICT has none of it) */
 extern uint8_t pred_sx[MAX_PLAYERS], pred_sy[MAX_PLAYERS], pred_seen[MAX_PLAYERS];
 void host_agreed_frame(void) {
   unsigned f, i;
@@ -397,12 +401,16 @@ static void pred_line(void) {
     pred_hist[pred_j & 15][i].ax = p->x;
     pred_hist[pred_j & 15][i].ay = p->y;
     pred_hist[pred_j & 15][i].frame = frame_no;
-    if (i == 0) memcpy(pred_map[pred_j & 15], draw_buf, SCREEN_CELLS);
     pred_seen[i] = 0;
   }
+  memcpy(pred_map[pred_j & 15], draw_buf, SCREEN_CELLS);   /* (after every player's check: with d = 16 the same entry) */
   pred_j++;
   if (pred_log) fputc('\n', pred_log);
 }
+
+#else
+static void pred_line(void) {}
+#endif
 
 void game_main(void);
 
@@ -416,6 +424,8 @@ static void setup_from_env(void) {
   if ((v = getenv("SIM_NET_HOST"))) { stub_net = 1; menu_net = NET_HOST; menu_local = menu_players; }   /* all seats local: the stub has no joiners */
   if (menu_players > 2) joy_type = JOY_800;
 }
+
+#ifdef OWN_PREDICT
 
 /* SIM_PREDCHECK=file: the C predict_players against a Z80 build's assembly one, call by call: each
  * record the machine's state as the assembly took it and the picture, marks and drop poses it left
@@ -461,10 +471,15 @@ static int predcheck(const char *path) {
   return n && !bad ? 0 : 1;
 }
 
+#endif
+
 int nettest(void);
 int main(int argc, char **argv) {
   const char *v;
+#ifdef OWN_PREDICT
   if ((v = getenv("SIM_PREDCHECK"))) return predcheck(v);
+  if (getenv("SIM_PREDSPAN")) return host_predspan_test();
+#endif
   if (getenv("SIM_NETTEST")) { stub_net = 1; return nettest(); }
   if (argc > 1) budget = strtoul(argv[1], 0, 10);
   scenario = getenv("SIM_DM") != 0;
@@ -488,6 +503,7 @@ int main(int argc, char **argv) {
     memcpy(menu_inputs, hdr + 8, 4); hash_period = hdr[12];
     if (menu_players > 2) joy_type = JOY_800;
     replay_active = 1;
+#ifdef OWN_PREDICT
     if ((v = getenv("SIM_PREDICT"))) {      /* the whole file's keys, to look ahead */
       long at = ftell(rec_in);
       pred_d = (unsigned)atoi(v);
@@ -500,6 +516,7 @@ int main(int argc, char **argv) {
       fseek(rec_in, at, SEEK_SET);
       if ((v = getenv("SIM_PRED_LOG"))) pred_log = fopen(v, "w");
     }
+#endif
     if ((v = getenv("SIM_REHASH"))) {     /* a new recording: this one's header and keys, the hashes of this build */
       rehash_out = fopen(v, "wb");
       if (!rehash_out) { perror(v); return 2; }
