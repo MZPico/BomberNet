@@ -94,7 +94,7 @@ c/platform/   one directory per machine: mz, zx, host (the PC simulator)
 | `c/platform/zx/` | ZX Spectrum 48K: keys and joysticks, frame sync on the ROM's frame counter, beeper, the 6 x 8 pixel screen routine in assembly; `tcp_spectranet.c` is `tcp.h` over the Spectranet socket calls |
 | `c/platform/zx/bank6.c`, `tcp_bank6.c`, `tcp_esp01*.c` | the 128K build (`PLATFORM=zx128`, `port-zx128-esp01.md`): the network driver in RAM bank 6 (the ESP-01's, by Milan Stava, or the Spectranet's), the game's `tcp.h` pages it in; the same build on a ZX Spectrum Next (`port-zx-next.md`) |
 | `c/platform/cpc/` | Amstrad CPC (port in progress, `port-amstrad-cpc.md`): Mode 1 in four inks, cells rendered in advance from the MZ characters (`tools/make_cpc_tables.py`), keyboard and joysticks through the PPI, AY tones |
-| `c/platform/host/` | the PC: `sim.c` (the whole game with a key bot, recording, replay and a stub network card), `tcp_posix.c` and `softnet_test.c` (the software network device on a PC) |
+| `c/platform/host/` | the PC: `sim.c` (the whole game with a key bot, recording, replay and a stub network card), `tcp_posix.c` and `softnet_test.c` (the software network device on a PC), `fresh_test.c` (a match as on a fresh machine after other matches: `tools/fresh_test.sh`) |
 | `c/platform/*/tables.c/.h` | generated: logical cell codes to the machine's characters and colours (`tools/make_zx_tables.py` for the Spectrum) |
 | `c/platform/*/plat_config.h` | the platform's constants: text rows, joystick kinds, which assembly versions exist |
 
@@ -182,6 +182,7 @@ measurements and the reasoning behind the delay rule: `net-timing.md`.
 | `tools/web_test.py`, `tools/web_match.py`, `tools/webpage.py` | the browser build: every recording replayed in Node.js, two browser tabs in a match (Chromium over its DevTools port), the tab driver |
 | `tools/fusex_match.py` | two FuseX with the real Spectranet firmware (`tools/fusex.py` drives FuseX through its GDB server) |
 | `tools/softnet_test.sh` | the software network device on a PC: two processes in one room |
+| `tools/fresh_test.sh` | a match does not depend on what the machine played before (`c/platform/host/fresh_test.c`; in CI's host job): each match fresh, then after other matches (deaths, later stages, rounds, a machine gone), with the same hashes; `tools/host_sources.sh` is the core's file list it shares with `tools/build_host.sh` |
 | `tools/lobby_test.py` | lasting rooms with networked machines on the PC (`c/platform/host/netsim.c`; `netsim_ra` runs ahead as the browser does) through a relay of its own: the lobby, and the gone marker (a machine killed, stopped or forfeiting; a co-op stage clear at different speeds, or with a delay switch in flight, marks nobody; a run-ahead and a lockstep survivor; CONNECTION LOST with player 1 gone), and the run-ahead's guess of a machine 90 ms further away (`guess_ra`: never off the agreed path) |
 | `tools/set_relay.py` | not a test: points a release file (Spectrum, CPC, Atari, C64, Amiga, ST, PC) at another relay; `release.yml` sets a pre-release's to staging |
 | `tools/amiga_test.py`, `tools/amiga_play.py`, `tools/amiga_match.py`, `tools/amiga_icon_test.py` | the Amiga build in FS-UAE: a recording replayed (from `DH0:` or the ADF), the inputs played, two Amigas in a match, the icons and a start from Workbench |
