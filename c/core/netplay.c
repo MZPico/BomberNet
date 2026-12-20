@@ -306,6 +306,7 @@ static uint8_t draw_keep[SCREEN_CELLS];       /* the picture before a guessed fr
 
 static void ra_start(void) {
   sent_to = (uint16_t)(net_delay - 1);
+
   shown = 0xffff;
   lead_max = ra_hold = 0;
   memset(own_keys, 0, sizeof(own_keys));
@@ -347,9 +348,6 @@ uint8_t net_runahead_step(void) {
   target = (uint16_t)(shown + 1);
   if (sim_guessed) { snap_restore(); sim_guessed = 0; }
   tries = 0; noted = 0;
-#ifdef OWN_PREDICT
-  ra_dropped = 0;
-#endif
   WAIT_START();
   cap = lead_max < net_runahead_cap ? lead_max : net_runahead_cap;
   if (cap > net_delay) cap = net_delay;
@@ -402,7 +400,8 @@ uint8_t net_runahead_step(void) {
         snap_restore(); sim_guessed = 0;
         memcpy(draw_buf, draw_keep, SCREEN_CELLS);
 #ifdef OWN_PREDICT
-        ra_dropped = 1;                           /* (draw_player's cells are the dropped frame's) */
+        ra_dropped = 1;                           /* (draw_player's cells are the dropped frame's: no prediction
+                                                     on this picture; net_predict clears it) */
 #endif
         target = (uint16_t)(net_frame - 1);
         break;
@@ -421,7 +420,9 @@ uint8_t net_runahead_step(void) {
 #if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
 #ifdef PLAT_RUNAHEAD
 void net_predict(void) {                          /* past the frame shown, what we sent */
-  if (net_abort || ra_dropped) return;
+  uint8_t d = ra_dropped;
+  ra_dropped = 0;
+  if (net_abort || d) return;
   pred_from = (uint8_t)(shown + 1); pred_n = (uint8_t)(sent_to - shown);
   predict_players();
 }
