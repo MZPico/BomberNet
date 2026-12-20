@@ -40,6 +40,15 @@ its keys act d - L frames after being read, down to plain lockstep at L =
 negotiate. The lead never exceeds d, and a machine whose authoritative
 frame falls more than d behind waits, as the lockstep does.
 
+**As built (0.3.0 on), the lead is not this.** The code shows D = shown + 1
+every step and guesses only the frames whose keys have not arrived: the
+lead counts late frames, it is 0 while the others' keys come in time (a
+good link, most of the time), and the run-ahead hides jitter instead of
+waiting; it does not take the own keys' d frames away. That is done since
+0.4.0 by the own-player prediction (#102, docs/net-timing.md): our figure is
+drawn where the keys sent past the frame shown take it, on every machine,
+the run-ahead ones included.
+
 ## What the player sees
 
 - Their own character: as standalone.
@@ -83,8 +92,8 @@ rule is the same everywhere and needs no detection: the lead is allowed
 while the step's work fits. At the match's start the lead is 0; each step
 whose work (measured by the platform's clock, as the test builds do) leaves
 room for one more logic step raises it by one, up to d; a step that ran
-late lowers it by one. A 286 reaches d within a few frames; an XT never
-leaves 0. The PC's `/NOROLLBACK` pins it at 0 for comparisons, the page's
+late lowers it by one (the cap a 286 reaches within a few frames, an XT
+never; the lead itself is the late frames only, see above). The PC's `/NOROLLBACK` pins it at 0 for comparisons, the page's
 `?runahead=0`.
 
 Memory: one snapshot of the simulation state, about 1.5 KB (the map's 1000
