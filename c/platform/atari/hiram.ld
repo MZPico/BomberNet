@@ -31,3 +31,10 @@ SECTIONS {
     .lowbss (NOLOAD) : { *hi_ws.o(.bss .bss.*) *(.bss.lowfree) *hi_netdev_soft.o(.bss.outbuf .bss.path) } >lowfree
     .hibss (NOLOAD) : { *hi_netdev_soft.o(.bss .bss.*) } >pmggap
 } INSERT BEFORE .text;
+/* The three TCP calls are placed by their section names: if a rename (or
+   LTO's clone with a suffix) left the pattern matching nothing, they would
+   drop back into the program unnoticed. (The plain build has none of
+   them: DEFINED.) */
+ASSERT(!DEFINED(tcp_open) || tcp_open >= 0xd800, "tcp_open is not under the ROM: see hiram.ld's .hitext");
+ASSERT(!DEFINED(tcp_send) || tcp_send >= 0xd800, "tcp_send is not under the ROM: see hiram.ld's .hitext");
+ASSERT(!DEFINED(tcp_recv) || tcp_recv >= 0xd800, "tcp_recv is not under the ROM: see hiram.ld's .hitext");
