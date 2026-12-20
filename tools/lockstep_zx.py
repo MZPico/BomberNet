@@ -38,7 +38,8 @@ gone) apart; a run-ahead build's lead (the frames its picture is ahead of the ag
   STACK_MIN=100 ...                      fail when the stack watermark leaves fewer bytes unused above the program
   PREDDUMP=build/pd.bin ...              A's predict_players calls (the own-player prediction, the Z80 assembly):
                                          its state before and the picture after, for the C version to redo
-                                         (SIM_PREDCHECK=build/pd.bin c/build/sim); PREDFORCE=1: every second
+                                         (SIM_PREDCHECK=build/pd.bin c/build/sim; a run-ahead machine's with
+                                         tools/build_host.sh -DPLAT_RUNAHEAD -o build/sim_ra); PREDFORCE=1: every second
                                          call made a bonus pickup under each figure (a test only: the picture
                                          changes, not the state)
   PROF=_net_send,_ws_poll,...            A's time per game frame in each of these functions, entry to
@@ -782,7 +783,7 @@ elif E('TONELAG'):
     kl = ToneLag(a, int(E('TONELAG'))); DRIVE[a] = kl.drive
     for m in MS:
         if m is not a: DRIVE[m] = lambda m, f: set()     # (only A's player 1 steps)
-    N = 100000                                              # until the moves are timed
+if kl: N = 100000                                           # until the moves are timed (KEYLAG or TONELAG)
 IP, UB, SYNC = a.S('_input_poll'), a.S('_update_bombs'), a.S('_plat_frame_sync')
 for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
 PROF = {a.S(n): n for n in E('PROF', '').split(',') if n}
@@ -819,6 +820,7 @@ while min(done.values()) < N and a.z.now() < end:
                 + a.rd('_players', 64) + ring + a.rd('_under', 16) + a.rd('_bonus_present', 1) \
                 + (a.rd('_tone_played', 1) if re.search(r'^_tone_played\s', open(a.map).read(), re.M) else b'\xff')   # (the 48K: a tone this
                                                                                     # frame; ff: a 128K, no such rule)
+            hdr += a.rd('_heard_to', 2) if a.ra else b'\0\0'      # (the run-ahead: the newest frame played aloud)
             pd_open = (a.z.read16(a.z.sp), a.z.sp, hdr + pd_state(a)); a.z.set_breakpoint(pd_open[0])
         elif PDF and m is a and pd_open is not None and pc == pd_open[0] and a.z.sp == pd_open[1] + 2:
             PDF.write(pd_open[2] + pd_state(a)); pd_n += 1; pd_open = None

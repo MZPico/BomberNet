@@ -75,6 +75,9 @@ uint8_t plat_keys_a(void) {
 uint8_t plat_keys_b(void) { return (scenario || menu_net) ? 0 : (uint8_t)(rand() & 0x1f); }
 uint8_t plat_key_char(void) { return 0; }
 uint8_t plat_break(void) { return 0; }
+#ifdef PLAT_RUNAHEAD
+uint8_t plat_frame_idle = 20;             /* (a run-ahead build, -DPLAT_RUNAHEAD: for SIM_PREDCHECK of a run-ahead dump) */
+#endif
 static unsigned long step_tones;          /* the steps' (player.c step_tone) in a game frame */
 extern uint8_t host_tone_played, host_old_played;   /* (core/player.c: the 48K's first tone of a frame, now and before) */
 static uint8_t tone_rule_off;                       /* SIM_PREDCHECK of a 128K: no such rule */
@@ -309,7 +312,8 @@ static void record_replay_step(void) {
       if (pred_d) {
         printf("predict: delay %u, %lu shown frames checked, %lu differ (deaths, round ends, the map opened), %lu unexplained\n",
                pred_d, pred_checked, pred_wrong, pred_unexplained);
-        {                                 /* the steps' sounds: see pred_steps_line */
+#ifdef OWN_PREDICT
+        {                                 /* the local steps' sounds (core/player.c host_step) */
           extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra,
                                host_steps_lead, host_steps_audible, host_steps_audible_before, host_steps_double;
           printf("steps: %lu shown, %lu sounded ahead (%lu came, %.2f frames early on average; %lu did not), "
@@ -328,6 +332,7 @@ static void record_replay_step(void) {
             printf("steps: WRONG\n"); exit(3);
           }
         }
+#endif
         if (pred_unexplained) exit(3);
       }
       if (rehash_out) {                   /* (the old hashes' mismatches are expected: only a failed write fails) */
@@ -461,17 +466,18 @@ static void setup_from_env(void) {
  * record the machine's state as the assembly took it and the picture, marks and drop poses it left
  * (tools/lockstep_zx.py PREDDUMP: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
  * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, bonus_present 1, the 48K's
- * tone_played 1 (PLAT_TONE_BUSY: its step sound waits; FFh: a 128K, none), then the draw
+ * tone_played 1 (PLAT_TONE_BUSY: its step sound waits; FFh: a 128K, none), heard_to 2 (a run-ahead build's: the newest
+ * frame played aloud), then the draw
  * buffer 1000, dirty 96, player_flash 1, pred_owed 4 before and after: the steps sounded ahead). Exit status 1
  * on a difference. */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash, pred_owed[MAX_PLAYERS];
 static int predcheck(const char *path) {
-  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 * (1000 + 96 + 1 + 4)];
-  unsigned long n = 0, bad = 0, moved = 0, sounded = 0, skipped = 0;
+  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 + 2 * (1000 + 96 + 1 + 4)];
+  unsigned long n = 0, bad = 0, moved = 0, sounded = 0, skipped = 0, skipped_heard = 0;
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); return 2; }
   while (fread(r, 1, sizeof r, f) == sizeof r) {
-    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1 + 1, *post = pre + 1101;
+    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1 + 1 + 2, *post = pre + 1101;
     unsigned k;
     net_slot = r[5];
     memcpy(net_table, r + 6, 4);
@@ -483,6 +489,12 @@ static int predcheck(const char *path) {
     memcpy(under, r + 138, 16);
     bonus_present = r[154];
     tone_rule_off = r[155] == 0xff; host_tone_played = r[155] == 1;
+#ifdef PLAT_RUNAHEAD
+    { extern uint16_t heard_to; heard_to = (uint16_t)(r[156] | r[157] << 8); }
+#else
+    if (r[0] && (uint8_t)(r[156] - r[3]) < 0x80) skipped_heard++;   /* (a run-ahead dump in a lockstep build: frames up to
+                                                                        heard_to among the predicted ones, which it cannot leave out) */
+#endif
     memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096]; memcpy(pred_owed, pre + 1097, 4);
     if (r[4] > PRED_WIN) { skipped++; continue; }   /* (a run-ahead build at delay 8, lead 0: 9 frames, past this ring) */
     if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }
@@ -507,6 +519,8 @@ static int predcheck(const char *path) {
   }
   printf("predcheck: %lu calls, %lu that changed the picture, %lu the steps owed, %lu differ, %lu past the host's ring skipped\n",
          n, moved, sounded, bad, skipped);
+  if (skipped_heard)                      /* (build it with -DPLAT_RUNAHEAD for a run-ahead machine's dump) */
+    printf("predcheck: %lu calls with frames played aloud already among those predicted: this build has no heard_to\n", skipped_heard);
   return n && !bad ? 0 : 1;
 }
 

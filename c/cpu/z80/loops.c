@@ -400,7 +400,7 @@ extern uint8_t PLAT_TONE_BUSY_VAR;            /* (the platform's: a tone now wou
 uint8_t move_player(player_t *p) ASM_ARGS;
 #endif
 #ifdef PLAT_RUNAHEAD
-extern uint16_t shown, sent_to;                /* (core/netplay.c) */
+extern uint16_t shown, sent_to, heard_to;      /* (core/netplay.c) */
 extern uint8_t ra_dropped;
 #else
 extern uint16_t net_frame;
@@ -529,6 +529,13 @@ pp_step:
     pop  af
     dec  l
     jr   nz,pp_beat
+    pop  bc
+    push bc
+    ld   a,c                                   ; the frame (its low byte), past heard_to (netplay.c: one
+    ld   hl,_heard_to                          ; played aloud already, shown again after a dropped guess,
+    sub  (hl)                                  ; is not counted)
+    jr   z,pp_beat
+    jp   m,pp_beat
     ld   hl,_pp_v+8
     inc  (hl)
     ld   a,(_pp_v+6)

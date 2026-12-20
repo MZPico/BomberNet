@@ -189,11 +189,11 @@ def seats(m):
     return [(i, b & 3) for i, b in enumerate(t[:int(m.get('total'))]) if b != 0xFF and b >> 2 == slot]
 
 
-def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH', tick=None):
+def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH', tick=None, walk=None):
     """a deathmatch to its end: every player but the winner drops bombs where it stands (its fire also leaves
     the round's box), the winner (the last seated, or the given player) pushes into its corner's wall now and
-    then; or the winner is the idle machine's player, and it presses nothing (AWAY). In co-op everybody drops
-    bombs, to the game over. Until every machine is back in the lobby."""
+    then (walk: the winner's keys from walk(n) instead); or the winner is the idle machine's player, and it presses
+    nothing (AWAY). In co-op everybody drops bombs, to the game over. Until every machine is back in the lobby."""
     t, n = time.monotonic(), 0
     wait(lambda: all(m.get('total') for m in players), 5, 'the seats')
     if winner is None: winner = seats(idle)[0][0] if idle else int(players[0].get('total')) - 1
@@ -210,8 +210,8 @@ def end_match(players, secs=120, idle=None, winner=None, result='WINS THE MATCH'
             if m.title() or m is idle: continue
             k = [0, 0]
             for i, local in seats(m):
-                if local < 2: k[local] = (WALL[i] if n % 40 < 2 else 0) if i == winner and m.get('mode') == '1' \
-                                         else (SPACE if n % 6 < 2 else 0)
+                if local < 2: k[local] = (walk(n) if walk else WALL[i] if n % 40 < 2 else 0) \
+                                         if i == winner and m.get('mode') == '1' else (SPACE if n % 6 < 2 else 0)
             m.cmd(f'mkeys {k[0]:x}'); m.cmd(f'mkeysb {k[1]:x}')   # (a match's keys only: netsim drops them in the lobby)
         time.sleep(0.05)
     raise AssertionError('the match did not end')
@@ -1213,7 +1213,9 @@ def ra_roundend(port):
     """a run-ahead machine (A) at a round's end with a lead of 2 frames or more (B, lockstep, stopped now and then:
     it runs on behind, A guesses its keys): the guess that ends the round is dropped and the picture goes back to the
     agreed frame, as many frames as the lead; those frames shown again are quiet, none played aloud twice (netplay.c
-    heard_to; netsim's ra_reloud, ra_deep)"""
+    heard_to; netsim's ra_reloud, ra_deep). A's player walks to and fro meanwhile: a step of a frame shown again is
+    not predicted and sounded once more (netsim's doubles, by the steps' frames; the prediction counts no step of
+    a frame up to heard_to)"""
     build_ra()
     r = Relay(port + 80, RELAY_COUNTDOWN_S=2, RELAY_DELAY=8)
     try:
@@ -1225,12 +1227,16 @@ def ra_roundend(port):
             n[0] += 1
             if n[0] % 30 == 0:
                 os.kill(b.p.pid, signal.SIGSTOP); time.sleep(0.15); os.kill(b.p.pid, signal.SIGCONT)
-        end_match((a, b), tick=tick)
+        wa = seats(a)[0][0]
+        end_match((a, b), tick=tick, winner=wa, walk=lambda n: (LEFT, RIGHT)[n // 6 % 2])
         reloud, deep = int(a.get('ra_reloud')), int(a.get('ra_deep'))
-        print(f'  A: the lead up to {a.lead}; {deep} guesses dropped 2 frames back or more, {reloud} frames played aloud twice',
-              flush=True)
+        st = [int(v) for v in a.get('steps').split(',')]
+        print(f'  A: the lead up to {a.lead}; {deep} guesses dropped 2 frames back or more, {reloud} frames played aloud twice; '
+              f'its steps: {st[0]} shown, {st[1] + st[4]} sounds, {st[9]} twice', flush=True)
         assert deep >= 1, 'no guess dropped 2 frames back (the lead too low)'
         assert reloud == 0, f'{reloud} frames played aloud twice'
+        assert st[0] >= 20, f'A: only {st[0]} steps'
+        assert st[9] == 0, f'A: {st[9]} own steps sounded twice'
         compare((a, b), 'the match')
     finally:
         try: os.kill(b.p.pid, signal.SIGCONT)
