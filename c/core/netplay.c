@@ -308,9 +308,10 @@ PRED_VIS uint8_t ra_dropped;
 #endif
 uint8_t own_keys[OWN_WIN][NET_BYTES];
 static uint8_t lead_max, ra_hold;
-static uint16_t heard_to;                     /* the newest frame played aloud: a frame up to it is played again quiet,
+uint16_t heard_to;                            /* the newest frame played aloud: a frame up to it is played again quiet,
                                                  no sound twice (a guess dropped at the round's end takes the picture
-                                                 back to the agreed frame, as many frames as the lead was) */
+                                                 back to the agreed frame, as many frames as the lead was); the
+                                                 prediction counts no step of a frame up to it (core/player.c) */
 #ifdef HOST
 unsigned long host_ra_reloud, host_ra_deep_drops;   /* (netsim.c's S line) frames played aloud again; drops of 2 frames or more */
 static uint16_t host_loud_to;

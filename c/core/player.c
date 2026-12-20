@@ -14,6 +14,12 @@ static const uint8_t player_tiles[MAX_PLAYERS][2] = {
   {C_PLAYER_A, C_PLAYER_B}, {0xa0, 0xa2}, {0xa4, 0xa6}, {0xa8, 0xaa},
 };
 
+#ifdef HOST                                   /* (the host platforms keep these, with the prediction or without) */
+uint8_t host_tone_played, host_old_played;    /* a tone in this game frame so far: now; before (the host's plat_tone and
+                                                 frame sync keep both: the 48K's rule, below) */
+uint16_t host_syncs;                          /* the frames shown (the host's frame sync counts): the time the lead is in */
+uint16_t host_sim_frame;                      /* the frame whose logic runs (netplay.c, sim.c set it): a step sound's name */
+#endif
 #ifdef OWN_PREDICT
 /* The step's sound (the original lost the direction here). A local player's
  * in a network match comes from the prediction (predict_players) when its
@@ -32,8 +38,13 @@ NOINLINE static void step_tone(uint8_t anim) { plat_tone(((uint16_t)((anim >> 1)
 #endif
 #ifdef PLAT_RUNAHEAD
 #define STEP_QUIET sim_quiet              /* (a frame simulated again or not shown: no sound, nothing owed paid) */
+extern uint16_t heard_to;                 /* (netplay.c) the newest frame played aloud: a step of a frame up to it
+                                             sounded, or was paid, then (a guess dropped at a round's end shows such
+                                             frames again, quiet): the prediction counts it no more */
+#define PRED_UNHEARD(k) ((int8_t)(uint8_t)((k) - (uint8_t)heard_to) > 0)
 #else
 #define STEP_QUIET 0
+#define PRED_UNHEARD(k) 1
 #endif
 #ifdef HOST
 /* The local players' steps' sounds counted (sim.c SIM_PREDICT, netsim.c): every step shown; those
@@ -42,23 +53,21 @@ NOINLINE static void step_tone(uint8_t anim) { plat_tone(((uint16_t)((anim >> 1)
  * under the ZX 48K's rule, which the host platforms keep (host_tone_played: the first tone of a game
  * frame only; plat_config.h's PLAT_TONE_BUSY): now, and as they were with 0.4.0-rc3
  * (every step sounded when made: heard when no tone came before it in its frame). */
-uint8_t host_tone_played, host_old_played;    /* a tone in this game frame so far: now; before (the host's plat_tone and
-                                                 frame sync keep both) */
-uint16_t host_syncs;                          /* the frames shown (the host's frame sync counts): the time the lead is in */
 unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead,
               host_steps_audible, host_steps_audible_before;
 static uint16_t host_heard[MAX_PLAYERS][PRED_WIN + 1];   /* host_syncs at each step owed, oldest first */
 /* Doubles counted directly: each own step sound names its step's frame (the frame the
  * prediction steps in, past the one simulated, or the frame shown that makes it: host_sim_frame, which netplay.c and sim.c
  * set before a frame's logic); a frame named twice for the same player is a step sounded twice. */
-uint16_t host_sim_frame;
 unsigned long host_steps_double;
 static uint16_t host_named[MAX_PLAYERS][16];
-static uint8_t host_named_n[MAX_PLAYERS], host_pk;
+static uint8_t host_named_n[MAX_PLAYERS], host_named_at[MAX_PLAYERS], host_pk;   /* names kept (at most 16); the next place */
 static void host_name(uint8_t i, uint16_t f) {
-  uint8_t j, n = host_named_n[i] < 16 ? host_named_n[i] : 16;
-  for (j = 0; j < n; j++) if (host_named[i][j] == f) { host_steps_double++; break; }
-  host_named[i][host_named_n[i]++ & 15] = f;
+  uint8_t j;
+  for (j = 0; j < host_named_n[i]; j++) if (host_named[i][j] == f) { host_steps_double++; break; }
+  host_named[i][host_named_at[i]] = f;
+  host_named_at[i] = (uint8_t)((host_named_at[i] + 1) & 15);
+  if (host_named_n[i] < 16) host_named_n[i]++;
 }
 static void host_step(uint8_t i, uint8_t heard) {        /* a step shown (before its sound, if any) */
   if (net_active && net_table[i] >> 2 != net_slot) return;   /* (another machine's player: its sound as it was) */
@@ -317,7 +326,7 @@ void predict_players(void) {
     beat = tmr_player_anim.counter ? 2 : 0;   /* the next frame's beat (players_anim_step: every second frame) */
     for (n = 0, k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
       pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
-      if (move_player(&pred_q)) {
+      if (move_player(&pred_q) && PRED_UNHEARD(k)) {
         n++; pitch = pred_q.anim;         /* (the step's pitch: its frame's animation bit) */
 #ifdef HOST
         if (n == pred_owed[i] + 1) host_pk = k;

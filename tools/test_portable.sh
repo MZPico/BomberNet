@@ -20,7 +20,17 @@ mkdir -p build/portable
 (cd c && cc -O1 $INC $SRC -o ../build/portable/sim_native)
 (cd c && ../build/venv/bin/python -m ziglang cc -target powerpc-linux-musleabi -O1 -static $INC -DPLAT_HASH_PORTABLE \
      $SRC -o ../build/portable/sim_ppc)
+# without the prediction (-DPLAT_NO_PREDICT, -O0: nothing left out for being unused): the simulator, and the
+# network one plain and with the run-ahead, still build and link (the host's own counters too)
+NETSRC="platform/host/netsim.c common/netdev_soft.c common/ws.c platform/host/tcp_posix.c core/video.c core/data.c
+        core/game.c core/map.c core/enemy.c core/bomb.c core/player.c core/bomber.c core/input.c core/netplay.c"
+(cd c && cc -O0 $INC -DPLAT_NO_PREDICT $SRC -o ../build/portable/sim_nopredict)
+(cd c && cc -O0 $INC -DPLAT_NO_PREDICT -DNET_PLATFORM='"pc-dos"' $NETSRC -o ../build/portable/netsim_nopredict)
+(cd c && cc -O0 $INC -DPLAT_NO_PREDICT -DPLAT_RUNAHEAD -DNET_PLATFORM='"pc-dos"' $NETSRC -o ../build/portable/netsim_ra_nopredict)
 fail=0
+out=$(SIM_REPLAY=tests/recordings/dm4.bnr build/portable/sim_nopredict 2>&1 | grep -E "replay: end" | tail -1)
+case "$out" in *" 0 mismatches"*) ;; *) fail=1 ;; esac
+printf '%-36s %-6s %s\n' "tests/recordings/dm4.bnr" "nopred" "${out:-no result}"
 for r in tests/recordings/*.bnr; do
   for b in native ppc; do
     run=""; [ $b = ppc ] && run=qemu-ppc-static
