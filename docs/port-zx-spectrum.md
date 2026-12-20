@@ -362,6 +362,21 @@ local relay, `uvicorn --app-dir relay relay:app --port 8765`. `RELAY=real`
 plays through production; `TRACE_NET=1` prints the last Spectranet calls with
 their results.
 
+The RECV race (December 2026: a 48K in FuseX on Windows dropped from
+staging matches as "stall zx-spectrum-48k"). The ROM's `F_recv` clears
+Sn_IR.RECV, then `F_copyrxbuf` reads RX_RSR and loops while it is 0. Data
+that FuseX's I/O thread adds between the two is taken by that RECV, and the
+RECV bit stays set with nothing left (FuseX's RECV command only ever sets
+it). POLLFD then reports data, and the next RECV spins in the ROM until more
+comes. When the others wait for this machine's input, nothing more comes,
+and after 6 s the relay drops it. `tcp_recv` therefore reads RX_RSR itself
+(through page A, as `F_gethwsock` does) and calls RECV only when it is not
+0. The FuseX patch also clears the bit in that case. To reproduce:
+`FUSEX_W5100_STALE_IR=1 FUSEX_W5100_RACE_US=200 tools/fusex_match.py 20000`.
+Without the check the game froze within a minute, with the PC at
+02F2h-02F9h (the loop). With the check there were no stalls, and 1914
+frames had equal hashes.
+
 Still to do for step 7: a real Spectranext (or Spectranet) on a 48K.
 
 ## Frame time and key lag (December 2026, issues #34 and #35)

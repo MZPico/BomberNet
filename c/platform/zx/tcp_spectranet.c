@@ -122,19 +122,56 @@ uint8_t tcp_send(const uint8_t *buf, uint16_t n) TCP_ARGS {
   return 0;
 }
 
+/* Is the socket's RX_RSR (the W5100's received size) non-zero? Called by
+ * IXCALL with A = fd, so it runs with the Spectranet paged in; it does what
+ * the ROM's F_gethwsock and F_copyrxbuf do: the fd map at 3Fxxh gives the
+ * socket's register page MSB (14h-17h; POLLFD has checked it), page A
+ * (1000h-1FFFh) takes the W5100's registers (40h), the sysvar v_pga
+ * (3F06h) follows the page as F_setpageA keeps it. -> NZ = data. */
+static void rx_size(void) __naked {
+  __asm
+    ld   h,0x3f
+    ld   l,a
+    ld   h,(hl)             ; the socket's registers: H = 14h..17h
+    ld   a,(0x3f06)         ; page A now
+    ld   e,a
+    ld   a,0x40             ; the W5100's registers
+    ld   bc,0x003b
+    ld   (0x3f06),a
+    out  (c),a
+    ld   l,0x26             ; Sn_RX_RSR
+    ld   a,(hl)
+    inc  l
+    or   (hl)
+    ld   a,e                ; page A back (ld and out keep the flags)
+    ld   (0x3f06),a
+    out  (c),a
+    ret
+  __endasm;
+}
+
+/* POLLFD reports data by Sn_IR's RECV bit, and the ROM's RECV waits, in a
+ * loop, until RX_RSR is non-zero. The bit can be set with nothing to read:
+ * data that comes after RECV has cleared it and before it reads RX_RSR is
+ * taken by that RECV, and the bit stays (FuseX's emulated W5100 does that).
+ * The next RECV would wait until more data comes: for ever when every other
+ * machine waits for this one's input (a stall of the 48K in FuseX, seen on
+ * the relay). So RECV only with RX_RSR non-zero. */
 int16_t tcp_recv(uint8_t *buf, uint16_t max) TCP_ARGS {
-  uint8_t f;
+  uint8_t f, why;
   if (fd == 0xff) return -1;
   sn_a = fd;
   f = sn_call(SN_POLLFD);
   if (CARRY(f)) return -1;
   if (ZERO(f)) return 0;                           /* nothing to read */
-  if (sn_bc & 0x04) {                              /* data waiting */
+  why = (uint8_t)sn_bc;
+  sn_a = fd;
+  if ((why & 0x04) && !ZERO(sn_call((uint16_t)rx_size))) {   /* data waiting */
     sn_a = fd; sn_de = (uint16_t)buf; sn_bc = max;
     if (CARRY(sn_call(SN_RECV))) return -1;
     return (int16_t)sn_bc;
   }
-  return (sn_bc & 0x02) ? -1 : 0;                  /* closed by the peer */
+  return (why & 0x02) ? -1 : 0;                    /* closed by the peer */
 }
 
 void tcp_close(void) {

@@ -1,7 +1,9 @@
 FuseX patches for BomberNet's scripted tests, against github.com/speccytools/fusex
 commit cb198d3 (later upstream commits conflict):
 the GDB server (accepting, the stop reply, TCP_NODELAY, a "tstates" command)
-and the emulated W5100 (TCP_NODELAY, FUSEX_W5100_TRACE). In the FuseX tree:
+and the emulated W5100 (TCP_NODELAY, FUSEX_W5100_TRACE; a RECV that leaves
+nothing clears Sn_IR.RECV, FUSEX_W5100_STALE_IR=1 and FUSEX_W5100_RACE_US
+for the race test). In the FuseX tree:
 git apply tools/fusex-bombernet.patch (docs/port-zx-spectrum.md).
 
 diff --git a/debugger/gdbserver.c b/debugger/gdbserver.c
@@ -104,7 +106,7 @@ index c8cc4fb..4b7356e 100644
  static void
  spectrum_reset( int hard_reset )
 diff --git a/peripherals/nic/w5100_socket.c b/peripherals/nic/w5100_socket.c
-index ff98129..3d56045 100644
+index ff981298..2a604da3 100644
 --- a/peripherals/nic/w5100_socket.c
 +++ b/peripherals/nic/w5100_socket.c
 @@ -37,6 +37,7 @@
@@ -115,7 +117,7 @@ index ff98129..3d56045 100644
  #include <sys/socket.h>
  #endif
  
-@@ -50,6 +51,20 @@
+@@ -50,6 +51,27 @@
  
  static int g_active_ssh_socket = -1;
  
@@ -133,10 +135,17 @@ index ff98129..3d56045 100644
 +  fprintf( stderr, "W5100TRACE %ld.%06ld %s s%d n=%d rsr=%d\n", (long)tv.tv_sec, (long)tv.tv_usec, what, id, n, rsr );
 +}
 +
++static int
++w5100_env_flag( const char *name )
++{
++  const char *v = getenv( name );
++  return v && v[0] && v[0] != '0';
++}
++
  static void w5100_socket_acquire_lock( nic_w5100_socket_t *socket );
  static void w5100_socket_release_lock( nic_w5100_socket_t *socket );
  
-@@ -259,6 +274,14 @@ w5100_socket_open( nic_w5100_socket_t *socket_obj )
+@@ -259,6 +281,14 @@ w5100_socket_open( nic_w5100_socket_t *socket_obj )
      }
  #endif
  
@@ -151,7 +160,7 @@ index ff98129..3d56045 100644
      socket_obj->state = final_state;
  
      nic_w5100_debug( "w5100: opened %s fd %d for socket %d\n", description, socket_obj->fd, socket_obj->id );
-@@ -505,6 +528,7 @@ w5100_socket_recv( nic_w5100_t *self, nic_w5100_socket_t *socket )
+@@ -505,10 +535,18 @@ w5100_socket_recv( nic_w5100_t *self, nic_w5100_socket_t *socket )
  {
    if( socket->state == W5100_SOCKET_STATE_UDP ||
      socket->state == W5100_SOCKET_STATE_ESTABLISHED ) {
@@ -159,7 +168,18 @@ index ff98129..3d56045 100644
      socket->rx_rsr -= socket->rx_rd - socket->old_rx_rd;
      socket->old_rx_rd = socket->rx_rd;
      if( socket->rx_rsr != 0 )
-@@ -623,6 +647,11 @@ nic_w5100_socket_read( nic_w5100_t *self, libspectrum_word reg )
+       socket->ir |= 1 << 2;
++    else if( !w5100_env_flag( "FUSEX_W5100_STALE_IR" ) )
++      /* Nothing left: the RECV interrupt goes too. The I/O thread may set it
++       * between the Spectranet ROM's clear of Sn_IR.RECV (F_recv) and its
++       * read of RX_RSR; the ROM then takes those bytes as well, and a bit
++       * left set with RSR 0 makes the next F_recv spin in F_copyrxbuf until
++       * more data comes, for ever when the peers wait for this machine. */
++      socket->ir &= ~( 1 << 2 );
+     compat_socket_selfpipe_wake( self->selfpipe );
+   }
+ }
+@@ -623,6 +661,11 @@ nic_w5100_socket_read( nic_w5100_t *self, libspectrum_word reg )
        break;
    }
  
@@ -171,7 +191,35 @@ index ff98129..3d56045 100644
    w5100_socket_release_lock( socket );
  
    return b;
-@@ -833,6 +862,7 @@ w5100_socket_process_read( nic_w5100_t *self, nic_w5100_socket_t *socket )
+@@ -633,6 +676,7 @@ nic_w5100_socket_write( nic_w5100_t *self, libspectrum_word reg, libspectrum_byt
+ {
+   nic_w5100_socket_t *socket = &self->socket[(reg >> 8) - 4];
+   int socket_reg = reg & 0xff;
++  int race_us = 0;
+ 
+   w5100_socket_acquire_lock( socket );
+ 
+@@ -646,6 +690,8 @@ nic_w5100_socket_write( nic_w5100_t *self, libspectrum_word reg, libspectrum_byt
+     case W5100_SOCKET_IR:
+       nic_w5100_debug( "w5100: writing 0x%02x to S%d_IR\n", b, socket->id );
+       socket->ir &= ~b;
++      if( ( b & ( 1 << 2 ) ) && getenv( "FUSEX_W5100_RACE_US" ) )
++        race_us = atoi( getenv( "FUSEX_W5100_RACE_US" ) );
+       break;
+     case W5100_SOCKET_PORT0: case W5100_SOCKET_PORT1:
+       w5100_write_socket_port( self, socket, socket_reg - W5100_SOCKET_PORT0, b );
+@@ -683,6 +729,10 @@ nic_w5100_socket_write( nic_w5100_t *self, libspectrum_word reg, libspectrum_byt
+     socket->bind_count = 0;
+ 
+   w5100_socket_release_lock( socket );
++
++  /* Test knob: widen the gap between the ROM's clear of Sn_IR.RECV and its
++   * read of RX_RSR, so that the I/O thread lands in it. */
++  if( race_us > 0 ) usleep( race_us );
+ }
+ 
+ libspectrum_byte
+@@ -833,6 +883,7 @@ w5100_socket_process_read( nic_w5100_t *self, nic_w5100_socket_t *socket )
  
      socket->rx_rsr += bytes_read;
      socket->ir |= 1 << 2;
