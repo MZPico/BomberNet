@@ -327,11 +327,64 @@ plus d x 60 ms. What is left:
   together. Host 1, joiner 2 fits 130 ms, and one player gets 60 ms, the
   other 120: unfair unless the seats rotate.
 - **Rollback**, local prediction: the only way below the round trip.
+  Done for our own figure in 0.4.0 (below).
 
 Outside the common code: a device's own latency (a card's firmware loop, a
 modem), the relay's location, and a server that holds small segments
 against a client's delayed ACK (the PC's is 70 ms): worth a packet trace if
 a machine sees every other input line late.
+
+## Our own figure ahead of the lockstep (0.4.0)
+
+In a match our key reached our own screen d frames late: it is sent for
+frame N + d and drawn when every machine's input for that frame is in.
+Since 0.4.0 every machine draws its own players' figures where the keys it
+has already sent will take them (`predict_players`, core/player.c, and its
+Z80 assembly in cpu/z80/loops.c): after an agreed frame's logic, each local
+player alive is stepped on a copy of its position and step rhythm over the
+keys sent and not yet agreed (frames N + 1 .. N + d), with `move_player`'s
+rules against the walls as they are; enemies, the other players and the
+bombs to come are left out. Only the picture changes: the figure's cells at
+the agreed position get back what was under them (kept by
+`put_player_char`), the figure is drawn at the guess and its tile marked.
+The simulation, the hash and every machine's state are untouched, so a
+machine with it plays one without it. Bombs and pickups stay on the agreed
+timeline: a bomb appears where fire was pressed, d frames later. A machine
+with the run-ahead (PC, browser, Amiga, ST, a Next or an eLeMeNt at turbo)
+predicts from the frame it shows over what it has sent beyond it (its lead
+is the guessed frames only: 0 when the others' keys are in time).
+
+Key down to our figure's new cell written (median; the ZX 48K in
+`tools/zxemu.py` through a local relay; the PC in DOSBox-X, the PC's own
+count from the flush the key went down after to the flush that shows it):
+
+| delay | ZX 48K before | ZX 48K now | PC 20000 cycles before | now | PC XT (300 cycles) before | now |
+|---|---|---|---|---|---|---|
+| 1 | 132 ms | 83 ms | | | | |
+| 3 | 224 ms | 48 ms | 241 ms | 60 ms | 1096 ms | 277 ms |
+| 5 | 343 ms | 49 ms | | | | |
+| 8 | 520 ms | 49 ms | | | | |
+
+(The XT runs about 4 frames a second in DOSBox-X at 300 cycles; its lead
+stays 0, so without the prediction its figure waited d + 1 of its slow
+frames.)
+
+A guess is wrong only when something the prediction leaves out happens:
+the player dies (about 90 % of the cases: the figure walked on and goes back
+to where it died), the frames ahead have no logic (a round's or a stage's
+end, about 10 %), or fire opens a brick in the way. In the simulator, every
+player of the recordings taken as local (350,000 player frames, bots):
+wrong in 0.02 % of the frames at d = 1, 0.18 % at 3, 0.4 % at 5, 0.8 % at 8;
+a visible jump of two cells or more in 0.1 to 0.2 % of the frames.
+`tools/test_portable.sh` replays every recording with it at d = 1, 3 and 8
+and fails on a difference not explained so.
+
+Its cost a frame, for one local player and the Spectrum's for two: about
+0.4 ms at d = 3 and 0.6 at d = 8 on the Spectrums (two players), 0.6 / 1.2
+ms on the CPC, about 3.6 ms on a C64 (C, d = 3: the frame's work 44.5 ->
+48.0 ms in VICE with the WiC64); program size: MZ-800, ZX 48K +519 bytes,
+ZX 128K +398, CPC +452 (file), C64 +844 (NETTIME +1100: a page), Atari XL
++904.
 
 ## Not changed
 
