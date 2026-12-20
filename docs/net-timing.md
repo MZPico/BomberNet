@@ -384,8 +384,8 @@ Its cost a frame (measured in the emulators at d = 3 / 8): the ZX 48K 0.47 /
 through `move_player`, for room), the CPC 0.6 / 1.2 with one; the C64 (C)
 about 3.5 ms with one at d = 3 (the frame's work in VICE with the WiC64 44.5
 -> 48.0 ms), sim6502 1.6 / 2.4 ms on a C64 and 1.0 / 1.5 on an Atari XL with
-two. Program size: MZ-800 and ZX 48K +519 bytes, ZX 128K +397, CPC +452 (the
-file), C64 +844 (NETTIME +1100: the variables a page further), Atari XL +904.
+two. Program size: MZ-800 and ZX 48K +537 bytes, ZX 128K +397, CPC +470 (the
+file), C64 +844 (NETTIME +1100: the variables a page further), Atari XL +968.
 
 ## Not changed
 
