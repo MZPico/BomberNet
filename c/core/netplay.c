@@ -9,7 +9,12 @@ uint8_t menu_net = NET_OFF;
 uint8_t net_active, net_slot, net_slots, net_waiting, net_abort, net_brk_ok;
 uint8_t net_delay = NET_DELAY_START;
 char net_code[5] = "----";
-static uint16_t net_frame;
+#ifdef PLAT_ASM_PREDICT
+#define PRED_VIS                              /* (read by the assembly predict_players: cpu/z80/loops.c) */
+#else
+#define PRED_VIS static
+#endif
+PRED_VIS uint16_t net_frame;
 uint8_t net_table[MAX_PLAYERS] = {0, 4, 8, 12};   /* default: one player per device */
 uint8_t net_total = 2;
 
@@ -65,9 +70,12 @@ void host_ra_frame(uint16_t frame, uint8_t guessed) __attribute__((weak));   /* 
 #ifdef PLAT_RUNAHEAD
 static void ra_start(void);
 static void ra_send(const uint8_t *local);
-static uint16_t shown;
+PRED_VIS uint16_t shown;
 #endif
-static uint8_t ahead;                 /* our keys went out up to net_frame + ahead (8-bit: small code on the Z80) */
+#if defined(OWN_PREDICT) && !defined(PLAT_RUNAHEAD)
+uint8_t pred_ring[PRED_WIN][NET_BYTES];
+#endif
+PRED_VIS uint8_t ahead;                 /* our keys went out up to net_frame + ahead (8-bit: small code on the Z80) */
 static uint8_t w_min, w_min2, w_waits;   /* this window: the smallest margin + 1, the second smallest, the frames waited in */
 static uint8_t report;                /* our ADAPT_BYTE */
 static uint8_t low_windows, hold;     /* host: windows running with room to go down; windows left before it may */
@@ -166,6 +174,9 @@ void net_match_start(void) {
   net_abort = 0;
   net_active = 1;
   for (f = 0; f < net_delay; f++) net_send(f, none);   /* nobody moves in the first steps */
+#if defined(OWN_PREDICT) && !defined(PLAT_RUNAHEAD)
+  memset(pred_ring, 0, sizeof(pred_ring));
+#endif
   ahead = (uint8_t)(net_delay - 1);
   w_min = w_min2 = 7; w_waits = 0; low_windows = 0; hold = 1;   /* the first window is the start's */
 #ifndef PLAT_NET_NO_ADAPT
@@ -223,6 +234,9 @@ void net_lockstep_poll(void) {
 #else
   while (ahead < net_delay) {                     /* one frame, two going up, none going down */
     ahead++;                                      /* (not net_frame + ++ahead: the sccz80 build reads that as net_frame++ + ahead) */
+#ifdef OWN_PREDICT
+    memcpy(pred_ring[(uint8_t)(net_frame + ahead) & (PRED_WIN - 1)], local, NET_BYTES);
+#endif
     if (net_send(net_frame + ahead, local) != 0) { net_fail(); break; }
   }
 #endif
@@ -282,8 +296,11 @@ uint8_t net_runahead_cap = NET_DELAY_MAX;
 #define RUNAHEAD_IDLE_MIN 12
 #define RUNAHEAD_HOLD 32
 #define OWN_WIN 16                            /* our input lines kept by frame & 15 (the device gives a frame back only complete) */
-static uint16_t sent_to;
-static uint8_t own_keys[OWN_WIN][NET_BYTES];
+PRED_VIS uint16_t sent_to;
+#ifdef OWN_PREDICT
+PRED_VIS uint8_t ra_dropped;
+#endif
+uint8_t own_keys[OWN_WIN][NET_BYTES];
 static uint8_t lead_max, ra_hold;
 static uint8_t draw_keep[SCREEN_CELLS];       /* the picture before a guessed frame, kept when that frame is dropped */
 
@@ -330,6 +347,9 @@ uint8_t net_runahead_step(void) {
   target = (uint16_t)(shown + 1);
   if (sim_guessed) { snap_restore(); sim_guessed = 0; }
   tries = 0; noted = 0;
+#ifdef OWN_PREDICT
+  ra_dropped = 0;
+#endif
   WAIT_START();
   cap = lead_max < net_runahead_cap ? lead_max : net_runahead_cap;
   if (cap > net_delay) cap = net_delay;
@@ -381,6 +401,9 @@ uint8_t net_runahead_step(void) {
       if (frame_ends()) {                         /* not from a guess: the agreed state back, the previous picture kept */
         snap_restore(); sim_guessed = 0;
         memcpy(draw_buf, draw_keep, SCREEN_CELLS);
+#ifdef OWN_PREDICT
+        ra_dropped = 1;                           /* (draw_player's cells are the dropped frame's) */
+#endif
         target = (uint16_t)(net_frame - 1);
         break;
       }
@@ -394,3 +417,20 @@ uint8_t net_runahead_step(void) {
   return 1;
 }
 #endif
+
+#if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
+#ifdef PLAT_RUNAHEAD
+void net_predict(void) {                          /* past the frame shown, what we sent */
+  if (net_abort || ra_dropped) return;
+  pred_from = (uint8_t)(shown + 1); pred_n = (uint8_t)(sent_to - shown);
+  predict_players();
+}
+#else
+void net_predict(void) {                          /* net_frame .. net_frame + ahead: sent, not agreed */
+  if (net_abort) return;
+  pred_from = (uint8_t)net_frame; pred_n = (uint8_t)(ahead + 1);
+  predict_players();
+}
+#endif
+#endif
+
