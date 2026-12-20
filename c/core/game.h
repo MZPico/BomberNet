@@ -317,6 +317,7 @@ uint8_t net_runahead_lead(void);              /* frames the screen is ahead of t
 /* ---- map.c ---- */
 void map_walls(void);                          /* outer wall + pillars into map_layer */
 void generate_map(void);                       /* also places the active players */
+void map_match_start(void);          /* every match: the stage generator's player cells as on a fresh machine */
 void cell_to_screen(uint8_t *gx, uint8_t *gy);
 
 /* ---- enemy.c ---- */

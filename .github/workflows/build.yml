@@ -62,6 +62,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/build_host.sh
+      - name: a match does not depend on what the machine played before
+        run: tools/fresh_test.sh
 
   z80:
     needs: changes
