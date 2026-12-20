@@ -92,6 +92,7 @@ uint8_t plat_key_char(void) {
 }
 static unsigned long step_tones;                 /* the steps' (core/player.c step_tone) in a match */
 extern uint8_t host_tone_played, host_old_played;
+extern uint16_t host_syncs;
 void plat_tone(uint16_t ratio, uint8_t len) {
   if (ratio == 0x0a0a) tones++;
   else if (title_mode) oktones++;                /* (a match's sounds apart) */
@@ -231,6 +232,7 @@ void plat_frame_sync(void) {                     /* the frame's pace, then the c
   else next = now;                               /* late: no catching up */
   if (typing[type_pos] && ++type_tick == 4) { type_tick = 0; type_pos++; }
   host_tone_played = host_old_played = 0;        /* a game frame: a tone heard again (the 48K's rule) */
+  host_syncs++;
   read_commands();
 }
 

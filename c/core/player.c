@@ -44,20 +44,21 @@ NOINLINE static void step_tone(uint8_t anim) { plat_tone(((uint16_t)((anim >> 1)
  * (every step sounded when made: heard when no tone came before it in its frame). */
 uint8_t host_tone_played, host_old_played;    /* a tone in this game frame so far: now; before (the host's plat_tone and
                                                  frame sync keep both) */
+uint16_t host_syncs;                          /* the frames shown (the host's frame sync counts): the time the lead is in */
 unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead,
               host_steps_audible, host_steps_audible_before;
-static uint16_t host_heard[MAX_PLAYERS][PRED_WIN + 1];   /* frame_no of each step owed, oldest first */
+static uint16_t host_heard[MAX_PLAYERS][PRED_WIN + 1];   /* host_syncs at each step owed, oldest first */
 static void host_step(uint8_t i, uint8_t heard) {        /* a step shown (before its sound, if any) */
   if (net_active && net_table[i] >> 2 != net_slot) return;   /* (another machine's player: its sound as it was) */
   host_steps++;
   host_steps_audible_before += !host_old_played; host_old_played = 1;
   if (!heard) { host_steps_late++; host_steps_audible += !host_tone_played; return; }
   host_steps_heard++;
-  host_steps_lead += (uint16_t)(frame_no - host_heard[i][0]);
+  host_steps_lead += (uint16_t)(host_syncs - host_heard[i][0]);
   memmove(host_heard[i], host_heard[i] + 1, sizeof host_heard[i] - sizeof host_heard[i][0]);
 }
 static void host_owed(uint8_t i, uint8_t was) {          /* pred_owed[i] changed from was (before the sound, if one) */
-  if (pred_owed[i] > was) { host_steps_early++; host_steps_audible += !host_tone_played; host_heard[i][was] = frame_no; }
+  if (pred_owed[i] > was) { host_steps_early++; host_steps_audible += !host_tone_played; host_heard[i][was] = host_syncs; }
   else host_steps_extra += was - pred_owed[i];
 }
 #define HOST_STEP(i, heard) host_step(i, heard)

@@ -87,7 +87,8 @@ void plat_tone(uint16_t ratio, uint8_t len) {
 }
 void plat_delay(void) {}
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
-void plat_frame_sync(void) { host_tone_played = host_old_played = 0; }   /* a game frame: a tone heard again */
+extern uint16_t host_syncs;
+void plat_frame_sync(void) { host_tone_played = host_old_played = 0; host_syncs++; }   /* a game frame: a tone heard again */
 void plat_init(void) {}
 const char *const plat_joy_names[PLAT_JOY_TYPES] = {"NONE   ", "MZ-800 ", "MZ-1X03"};
 static const char *const input_names[6] = {"", "CURSOR AND SPACE", "WASD AND E      ", "JOYSTICK 1      ", "JOYSTICK 2      ", ""};
