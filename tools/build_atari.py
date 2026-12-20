@@ -4,10 +4,10 @@
   tools/build_atari.py [--net | --bench] [--test recording.bnr [--frames n]] [-O2|-Os]
 
 --net: the network over FujiNet (netdev_soft.c, ws.c, tcp_fujinet.c). The
-network device and WebSocket code live in the RAM under the OS ROM
-(c/platform/atari/ld/link.ld): this script appends them to the .xex as
-segments of at most 4 KB that load into a buffer and are copied up by
-atari_hicopy (atari.s) through INITAD.
+network device and WebSocket code, and tcp_fujinet.c's tcp_open, tcp_send
+and tcp_recv, live in the RAM under the OS ROM (c/platform/atari/hiram.ld):
+this script appends them to the .xex as segments of at most 4 KB that load
+into a buffer and are copied up by atari_hicopy (atari.s) through INITAD.
 --bench: the SIO timing benchmark (c/platform/atari/sio_bench.c), for
 Altirra with tools/atari/fakefn.atdevice.
 

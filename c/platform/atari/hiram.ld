@@ -3,7 +3,10 @@
    ours, and the RAM above MEMTOP:
      0xc000-0xcfff  the four fonts (1 KB each, as ANTIC wants them)
      0xd800-0xfff9  code and constants of the objects named hi_*.o (the
-                    network code); the CPU's vectors above
+                    network code), and tcp_fujinet.c's tcp_open, tcp_send
+                    and tcp_recv (by their sections: that file is in the
+                    LTO build, whole it does not fit); the CPU's vectors
+                    above
      0xb800-0xbaff  sprite memory's unused first 0x300 bytes: the variables
                     of hi_netdev_soft.o (zeroed by plat_init, before any
                     network call), but for its outbuf and path, which do not
@@ -23,7 +26,8 @@ MEMORY {
 SECTIONS {
     .hifont : { *(.rodata.atari_field_font) *(.rodata.atari_text_font)
                 *(.rodata.atari_title_font) *(.rodata.atari_logo_font) } >hifont
-    .hitext : { *hi_*.o(.text .text.* .rodata .rodata.*) } >hiram
+    .hitext : { *hi_*.o(.text .text.* .rodata .rodata.*)
+                *(.text.tcp_open .text.tcp_send .text.tcp_recv) } >hiram
     .lowbss (NOLOAD) : { *hi_ws.o(.bss .bss.*) *(.bss.lowfree) *hi_netdev_soft.o(.bss.outbuf .bss.path) } >lowfree
     .hibss (NOLOAD) : { *hi_netdev_soft.o(.bss .bss.*) } >pmggap
 } INSERT BEFORE .text;
