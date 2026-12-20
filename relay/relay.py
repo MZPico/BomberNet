@@ -120,7 +120,9 @@ PLATFORMS = {"browser", "mz-800", "zx-spectrum-48k", "element-zx-128k", "zx-spec
 # build on a Next or an eLeMeNt at turbo runs ahead too, which the relay cannot see: listed as lockstep)
 RUNAHEAD = {"browser", "pc-dos", "amiga", "atari-st"}
 DESYNC_WAIT_S = 1.0                             # a desync: the other machines' hashes of that frame awaited this
-                                                # long at most, so that the report can name the odd one out
+                                                # long at most, so that the report can name the odd one out (a
+                                                # silent machine's wait ends at the next event or tick: up to
+                                                # DESYNC_WAIT_S + RELAY_TICK_S, about 1-2 s here)
 
 
 def ua_family(ua: str) -> str:
@@ -1427,9 +1429,12 @@ class LastingRoom:
             h = f"{hs[e.slot]:04x}" if e.slot in hs else "----"
             p = f" (prev {prev}: {ph[e.slot]:04x})" if e.slot in ph else ""
             parts.append(f'slot {e.slot} {c.platform} "{c.ua}" {mode}{" gone" if e.gone else ""} {h}{p}')
-        odd = desync_odd(hs)
+        live = [e for e in self.roster if not e.gone and e.member.in_match]
+        missing = sum(e.slot not in hs for e in live)
+        odd = desync_odd(hs) if not missing else None    # (named only with every machine's hash in)
         oe = next((e for e in self.roster if e.slot == odd), None)
-        tail = f"odd slot {odd} {oe.member.conn.platform}" if oe else "odd slot none"
+        tail = (f"odd slot {odd} {oe.member.conn.platform}" if oe
+                else f"odd slot none ({missing} missing)" if missing else "odd slot none")
         return (f"room {self.code}: DESYNC match {self.matches} frame {frame} delay {self.host_delay} (lobby {self.delay}) | "
                 + " | ".join(parts) + f" | {tail}")
 
@@ -1501,6 +1506,9 @@ class LastingRoom:
                 self.lose(e, now, "stall")
 
     def finish(self, now: float):
+        if self.desync is not None:              # (never scored while a desync waits: it ends as the desync)
+            self.desync_check(now, force=True)
+            return
         if not any(e.seated and not e.gone for e in self.roster):
             self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID")   # a watcher's END alone scores nothing
             return
@@ -1568,7 +1576,11 @@ class LastingRoom:
                 self.lose(e, now, "stall", "start")
             self.send_start(now)
         if self.state in (RUNNING, ENDING) and self.desync is not None:
-            self.desync_check(now)
+            # a desync waits for its hashes: nothing else ends the match meanwhile (an END's deadline, which
+            # would lose the silent machines and score it, ends it as the desync now)
+            self.desync_check(now, force=self.state == ENDING and now >= self.end_by)
+            if self.desync is not None:
+                return
         if self.state in (RUNNING, ENDING):
             if not any(e.seated and not e.gone for e in self.roster):
                 self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID")

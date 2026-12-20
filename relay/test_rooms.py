@@ -2317,6 +2317,15 @@ async def t_desync():
     await a.up(end_msg(frame=18))
     check(await a.wait(lambda: len(a.ops("desync")) > 2) and await a.wait(lambda: "DESYNC - MATCH VOID" in a.rows[5]),
           "an END while a desync waits: the desync, not a result")
+    await start_match([a, b, c])
+    await play([a, b, c], range(20))
+    n0 = len(a.ops("room"))
+    await a.up(end_msg(frame=18))                # ENDING: its deadline falls inside the desync's wait
+    await asyncio.sleep(END_S - 0.5)
+    await a.send({"op": "hash", "frame": 16, "hash": 1}); await b.send({"op": "hash", "frame": 16, "hash": 2})
+    ok = await a.wait(lambda: len(a.ops("desync")) > 3 and "DESYNC - MATCH VOID" in a.rows[5], END_S + 4)
+    check(ok and len(a.ops("room")) > n0 and "WINS" not in a.rows[5],
+          f"the END's deadline while a desync waits: the desync, not a result ({a.rows[5].strip()})")
     await close_all([a, b, c])
     if URL_IS_LOCAL:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
