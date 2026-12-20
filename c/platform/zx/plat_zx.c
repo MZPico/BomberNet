@@ -206,7 +206,7 @@ static void tones_due(void);
 #define TONE_FRAME()
 #else
 #define TONES_DUE()
-static uint8_t tone_played;
+uint8_t tone_played;                              /* (plat_config.h PLAT_TONE_BUSY_AT) */
 #define TONE_FRAME() (tone_played = 0)             /* a new game frame: one tone again (during play) */
 #endif
 

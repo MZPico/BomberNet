@@ -6,7 +6,8 @@ broke a port before. Comments and strings are left out. Exit 1 on a find.
    docs/net-timing.md).
  - A function declared ASM_ARGS or TCP_ARGS (the calling convention its
    assembly or bank 6 expects; c/cpu/z80/cpu.h, c/common/tcp.h) carries the
-   marker on every definition too: zsdcc drops __smallc without a word when
+   marker on every definition too (and __z88dk_fastcall: the one argument in HL,
+   which a definition without it would take from the stack): zsdcc drops __smallc without a word when
    only the prototype has it, and the definition and the callers in its file
    then pass the arguments the other way round. Assembly that calls a C
    function with arguments needs that function ASM_ARGS too, and a __naked
@@ -22,7 +23,7 @@ fails = 0
 MARKERS = ('ASM_ARGS', 'TCP_ARGS')
 HEADERS = [f for p in ('core', 'common', 'cpu/z80', 'platform/zx', 'platform/mz', 'platform/cpc')
            for f in sorted(glob.glob(os.path.join(ROOT, 'c', p, '*.h')))]
-PROTO = re.compile(r'\b(\w+)\s*\([^;{}()]*\)[^;{}()]*?\b(ASM_ARGS|TCP_ARGS)\b[^;{}()]*;')
+PROTO = re.compile(r'\b(\w+)\s*\([^;{}()]*\)[^;{}()]*?\b(ASM_ARGS|TCP_ARGS|__z88dk_fastcall)\b[^;{}()]*;')
 DEF = re.compile(r'^[ \t]*(?:static\s+)?[A-Za-z_][\w \t\*]*?\b(\w+)\s*\(([^;{}()]*)\)([^;{}()]*)\{', re.M)
 blank = lambda src: CODE.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), src)
 marked = {}
@@ -32,10 +33,12 @@ for f in FILES:
     code = blank(open(f, encoding='latin-1').read())
     for m in DEF.finditer(code):
         name, after = m.group(1), m.group(3)
+        if marked.get(name) == '__z88dk_fastcall' and re.search(r'\bstatic\b', m.group(0).split('(')[0]):
+            continue                                          # (a C one for the builds without the assembly: its own)
         if name in marked and marked[name] not in after:
             line = code.count('\n', 0, m.start(1)) + 1
             print(f'{os.path.relpath(f, ROOT)}:{line}: {name} is declared {marked[name]}: its definition needs it too '
-                  f'(zsdcc would drop __smallc and swap the arguments)')
+                  f'(zsdcc would drop __smallc and swap the arguments; or take a fastcall one from the stack)')
             fails += 1
 # a __naked function with arguments reads them from the stack in assembly: it must say how they come
 # (ASM_ARGS / TCP_ARGS, or __z88dk_fastcall: the one argument in HL)

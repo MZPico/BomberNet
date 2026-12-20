@@ -60,6 +60,10 @@ void input_hold(void);                         /* (core/input.c) the keys newly 
                                                   kept for the next input_read in input_held (game.h), which
                                                   present_frame clears */
 void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS;   /* short tone; ratio as the MZ monitor's divider */
+#ifndef PLAT_TONE_BUSY          /* a tone now would cut one still sounding (one tone generator) or not be heard (the
+                                   48K's first tone of a game frame only): the prediction's step sound waits (core/player.c) */
+#define PLAT_TONE_BUSY 0
+#endif
 void plat_delay(void);
 
 /* ---- screen ---- */

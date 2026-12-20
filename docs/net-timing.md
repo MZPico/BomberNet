@@ -375,12 +375,24 @@ does, d frames later (`step_tone` and `pred_owed`, core/player.c; the
 assembly does the same). Each player counts the steps it has sounded that the
 frames shown have not made yet; such a step makes no sound when it is made.
 When the prediction has fewer steps than were sounded (a wrong guess) the
-ones past it are forgotten, never sounded again; a step it did not see coming
-(the map opened) sounds when made. A run-ahead machine counts the frame it
-shows, once, as it plays that frame's other sounds. The other players' steps
-and every other sound (bombs, fire, deaths, pickups) stay where they were;
-the tones are the same, as many and as long (the 48K's beeper blocks the CPU
-for each: 13 ms a step), only earlier. Key down to the step's sound
+ones past it are forgotten, never sounded again. Its pitch is the step's
+frame's (the animation bit turns every second frame), as before. The step
+waits while the sound is not free (`PLAT_TONE_BUSY`): on the 48K, whose
+beeper plays only the first tone of a game frame, when a tone has played in
+the frame (the prediction comes after the frame's logic, whose bombs, fire
+and other players' steps would win); where one tone generator cuts the
+sounding one (MZ-800, PC, Amiga, ST) while one sounds. It then sounds in a
+later frame, or when made, as before; the host tests keep the 48K's rule
+and check that no fewer own steps are heard than with 0.4.0-rc3. A step the
+prediction did not see coming (the map opened) sounds when made on a
+lockstep machine; on a run-ahead machine only if the frame shown makes it (a
+step made only when a frame is simulated again, quiet, never sounded, before
+this either). A run-ahead machine counts the frame it shows, once, as it
+plays that frame's other sounds; a guessed frame dropped at a round's end
+and shown again is quiet the second time (its sounds had played). The
+other players' steps and every other sound (bombs, fire, deaths, pickups)
+stay where they were; the tones are the same, as long, and one a step.
+Key down to the step's sound
 (`TONELAG=40 tools/lockstep_zx.py`, a local relay at `RELAY_DELAY`; one tap,
 one step, nobody else moving; median):
 
@@ -389,10 +401,12 @@ one step, nobody else moving; median):
 | 3 | 213 ms | 44 ms | 213 ms | 34 ms |
 | 8 | 509 ms | 45 ms | | |
 
-In the simulator's replays (`SIM_PREDICT`, every player local) a step
-sounds the delay early in 97 % of the cases; the rest sound when made (a
-stage's first frame, before any prediction) or, a few, ahead for a step that
-does not come (a death).
+In the simulator's replays (`SIM_PREDICT`, every player local, the 48K's
+one tone a frame; d = 3) 92 % of the steps sound ahead; the rest sound when
+made (a stage's first frame, before any prediction; a step whose sound found
+no free frame) or, a few, ahead for a step that does not come (a death). Of
+the 526 steps, 506 are heard (469 with 0.4.0-rc3, every step's sound in its
+agreed frame, where the frame's other tones came first).
 
 A guess is wrong only when something the prediction leaves out happens:
 the player dies (about 90 % of the cases: the figure walked on and goes back

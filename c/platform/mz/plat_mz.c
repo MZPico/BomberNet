@@ -466,6 +466,7 @@ j13_sw:
  * passed. It is called while the frame limiter waits and in plat_delay, so
  * a tone ends within the frame it was due in. A new tone replaces one still
  * sounding (one tone generator). */
+uint8_t mz_tone_on;                       /* a tone sounding (plat_config.h PLAT_TONE_BUSY_AT) */
 void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS __naked {
   __asm
     push iy
@@ -495,7 +496,7 @@ void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS __naked {
     call tone_now
     ld   (tone_start),de
     ld   a,1
-    ld   (tone_on),a
+    ld   (_mz_tone_on),a
     pop  iy
     ret
 ; DE = counter 1 now (a down counter)
@@ -509,7 +510,7 @@ tone_now:
     ret
 ; the tone sounding long enough: MSTP
 mz_tones_due:
-    ld   a,(tone_on)
+    ld   a,(_mz_tone_on)
     or   a
     ret  z
     call tone_now
@@ -521,9 +522,8 @@ mz_tones_due:
     sbc  hl,bc
     ret  c
     xor  a
-    ld   (tone_on),a
+    ld   (_mz_tone_on),a
     jp   0x0047             ; MSTP
-tone_on:    defb 0
 tone_start: defw 0
 tone_len:   defw 0
   __endasm;

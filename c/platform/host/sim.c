@@ -76,10 +76,18 @@ uint8_t plat_keys_b(void) { return (scenario || menu_net) ? 0 : (uint8_t)(rand()
 uint8_t plat_key_char(void) { return 0; }
 uint8_t plat_break(void) { return 0; }
 static unsigned long step_tones;          /* the steps' (player.c step_tone) in a game frame */
-void plat_tone(uint16_t ratio, uint8_t len) { tones++; if (len == 14 && (ratio & 0xff) == 0x0a && !title_mode) step_tones++; }
+extern uint8_t host_tone_played, host_old_played;   /* (core/player.c: the 48K's first tone of a frame, now and before) */
+static uint8_t tone_rule_off;                       /* SIM_PREDCHECK of a 128K: no such rule */
+void plat_tone(uint16_t ratio, uint8_t len) {
+  tones++;
+  if (title_mode) return;
+  if (len == 14 && (ratio & 0xff) == 0x0a) step_tones++;
+  if (!tone_rule_off) host_tone_played = 1;
+  host_old_played = 1;
+}
 void plat_delay(void) {}
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
-void plat_frame_sync(void) {}
+void plat_frame_sync(void) { host_tone_played = host_old_played = 0; }   /* a game frame: a tone heard again */
 void plat_init(void) {}
 const char *const plat_joy_names[PLAT_JOY_TYPES] = {"NONE   ", "MZ-800 ", "MZ-1X03"};
 static const char *const input_names[6] = {"", "CURSOR AND SPACE", "WASD AND E      ", "JOYSTICK 1      ", "JOYSTICK 2      ", ""};
@@ -302,16 +310,20 @@ static void record_replay_step(void) {
                pred_d, pred_checked, pred_wrong, pred_unexplained);
         {                                 /* the steps' sounds: see pred_steps_line */
           extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra,
-                               host_steps_lead;
+                               host_steps_lead, host_steps_audible, host_steps_audible_before;
           printf("steps: %lu shown, %lu sounded ahead (%lu came, %.2f frames early on average; %lu did not), "
-                 "%lu when made, %lu sounds in all\n", host_steps, host_steps_early, host_steps_heard,
+                 "%lu when made, %lu sounds in all; heard (the 48K's first tone of a frame) %lu, with 0.4.0-rc3 %lu\n",
+                 host_steps, host_steps_early, host_steps_heard,
                  host_steps_heard ? (double)host_steps_lead / host_steps_heard : 0.0, host_steps_extra,
-                 host_steps_late, step_tones);
-          /* every sound a step's, ahead or when made; one ahead that did not come is a figure shown
-           * where the agreed game never took it (counted in pred_wrong); those that came d frames
-           * early (less for one caught up a frame late, after a delay raised by two) */
+                 host_steps_late, step_tones, host_steps_audible, host_steps_audible_before);
+          /* every sound a step's, ahead or when made; as many of them heard as before at least (the
+           * prediction's waits for a frame whose sound is free); one ahead that did not come is a figure shown
+           * where the agreed game never took it (counted in pred_wrong); those that came at least d / 2
+           * frames early on average (d but for one waiting for a frame with no other sound: here every
+           * player is local, and the 48K hears one tone a frame) */
           if (step_tones != host_steps_early + host_steps_late || host_steps_extra > pred_wrong ||
-              (host_steps_heard && host_steps_lead < host_steps_heard * (pred_d - 1))) {
+              host_steps_audible < host_steps_audible_before ||
+              (host_steps_heard && 2 * host_steps_lead < host_steps_heard * pred_d)) {
             printf("steps: WRONG\n"); exit(3);
           }
         }
@@ -446,17 +458,18 @@ static void setup_from_env(void) {
 /* SIM_PREDCHECK=file: the C predict_players against a Z80 build's assembly one, call by call: each
  * record the machine's state as the assembly took it and the picture, marks and drop poses it left
  * (tools/lockstep_zx.py PREDDUMP: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
- * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, bonus_present 1, then the draw
+ * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, bonus_present 1, the 48K's
+ * tone_played 1 (PLAT_TONE_BUSY: its step sound waits; FFh: a 128K, none), then the draw
  * buffer 1000, dirty 96, player_flash 1, pred_owed 4 before and after: the steps sounded ahead). Exit status 1
  * on a difference. */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash, pred_owed[MAX_PLAYERS];
 static int predcheck(const char *path) {
-  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 2 * (1000 + 96 + 1 + 4)];
+  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 * (1000 + 96 + 1 + 4)];
   unsigned long n = 0, bad = 0, moved = 0, sounded = 0, skipped = 0;
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); return 2; }
   while (fread(r, 1, sizeof r, f) == sizeof r) {
-    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1, *post = pre + 1101;
+    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1 + 1, *post = pre + 1101;
     unsigned k;
     net_slot = r[5];
     memcpy(net_table, r + 6, 4);
@@ -467,6 +480,7 @@ static int predcheck(const char *path) {
     }
     memcpy(under, r + 138, 16);
     bonus_present = r[154];
+    tone_rule_off = r[155] == 0xff; host_tone_played = r[155] == 1;
     memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096]; memcpy(pred_owed, pre + 1097, 4);
     if (r[4] > PRED_WIN) { skipped++; continue; }   /* (a run-ahead build at delay 8, lead 0: 9 frames, past this ring) */
     if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }

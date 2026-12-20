@@ -91,10 +91,14 @@ uint8_t plat_key_char(void) {
   return 0;
 }
 static unsigned long step_tones;                 /* the steps' (core/player.c step_tone) in a match */
+extern uint8_t host_tone_played, host_old_played;
 void plat_tone(uint16_t ratio, uint8_t len) {
   if (ratio == 0x0a0a) tones++;
   else if (title_mode) oktones++;                /* (a match's sounds apart) */
-  else if (len == 14 && (ratio & 0xff) == 0x0a) step_tones++;
+  else {
+    if (len == 14 && (ratio & 0xff) == 0x0a) step_tones++;
+    host_tone_played = host_old_played = 1;       /* (core/player.c: the 48K's first tone of a frame, now and before) */
+  }
 }
 void plat_delay(void) { usleep(20000); }
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
@@ -179,10 +183,13 @@ static void report(void) {
 #ifdef OWN_PREDICT
   {                                              /* the steps' sounds (core/player.c host_step): shown, sounded ahead,
                                                     of those come, the frames early summed, sounded when made, the
-                                                    ahead ones that did not come; the sounds */
-    extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead;
-    snprintf(s + strlen(s), sizeof(s) - strlen(s), " steps %lu,%lu,%lu,%lu,%lu,%lu,%lu", host_steps, host_steps_early,
-             host_steps_heard, host_steps_lead, host_steps_late, host_steps_extra, step_tones);
+                                                    ahead ones that did not come; the sounds; the own steps heard
+                                                    under the 48K's rule, now and with 0.4.0-rc3 */
+    extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead,
+                         host_steps_audible, host_steps_audible_before;
+    snprintf(s + strlen(s), sizeof(s) - strlen(s), " steps %lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu", host_steps, host_steps_early,
+             host_steps_heard, host_steps_lead, host_steps_late, host_steps_extra, step_tones, host_steps_audible,
+             host_steps_audible_before);
   }
 #endif
 #ifdef PLAT_RUNAHEAD
@@ -223,6 +230,7 @@ void plat_frame_sync(void) {                     /* the frame's pace, then the c
     clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, 0);
   else next = now;                               /* late: no catching up */
   if (typing[type_pos] && ++type_tick == 4) { type_tick = 0; type_pos++; }
+  host_tone_played = host_old_played = 0;        /* a game frame: a tone heard again (the 48K's rule) */
   read_commands();
 }
 
