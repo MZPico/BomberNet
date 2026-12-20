@@ -6,14 +6,20 @@ go between the matches. Please break it before the players do.
 
 ## Where to get it
 
-- **GitHub:** the pre-release *BomberNet 0.4.0-rc3 (test build)* on the
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc4 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
 - **The browser version** on the BomberNet page of
   [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
   the test build when the test build is published.
 
-The title screen shows `0.4.0-RC3` at the bottom right.
+The title screen shows `0.4.0-RC4` at the bottom right.
+
+**New in rc4:** your own player's step sounds as soon as your figure moves
+(in rc3 it came after the input delay); the ZX Spectrum 128K, the Next and
+the eLeMeNt keep the run-ahead's saved game in a spare RAM bank, which
+leaves room for what comes. **rc4 plays with rc3** (the same build):
+update when you like.
 
 **New in rc3:** in a network match your own figure now moves as soon as
 you press a key, on every machine (before, it waited for the input delay);
@@ -111,12 +117,14 @@ Please try:
     How does it feel? When your figure dies, or a round ends while you
     walk, it may jump back a cell or two: tell us how often you see such a
     jump back, and whether it bothers you.
+    From rc4 on its step sounds when the figure moves, too: does any step
+    sound twice, or a step you never made?
 
 ## Tell us how it went
 
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
-whether it worked or not. As the version write `0.4.0-RC3` and the file
+whether it worked or not. As the version write `0.4.0-RC4` and the file
 you loaded, and choose the relay you actually used: "The staging relay", or
 "My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.
