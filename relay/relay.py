@@ -265,6 +265,10 @@ TCP_HOST = os.environ.get("RELAY_TCP_HOST", "127.0.0.1")
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ"
 ROOM_TTL = 600.0     # idle rooms only; a room whose members all leave is removed at once
 HISTORY = 256
+# A desync's replay record (desync_replay): every slot's input bytes as the relay passed them on (markers
+# included) for the match's first REPLAY_FRAMES frames, with the seed, the SETUP and the gone events, so that
+# tools/desync_replay.py can run the match offline and say which machine's hash is the right one.
+REPLAY_FRAMES = 128
 
 E_BUILD, E_ROOM, E_NOROOM, E_NOLINK, E_PARAM, E_FULL = 6, 7, 8, 9, 10, 11
 
@@ -882,6 +886,9 @@ class LastingRoom:
         self.hash_high = -1
         self.matches = 0                             # matches started in this room (a desync report's number)
         self.desync: tuple[int, float] | None = None   # a desync seen: (its frame, when); the others' hashes awaited
+        self.replay: list[dict[int, str]] = []       # frames 0 .. REPLAY_FRAMES - 1: slot -> input hex (desync_replay)
+        self.gone_events: list[tuple[int, int, str]] = []   # (slot, first marker frame, why), in order
+        self.setup_hex = ""                          # the match's SETUP, as sent
         self.last_input = now
         self.end_by = 0.0
         self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
@@ -1267,6 +1274,8 @@ class LastingRoom:
         self.hash_high = -1
         self.matches += 1
         self.desync = None
+        self.replay, self.gone_events = [], []
+        self.setup_hex = self.module.setup(self).hex()
         self.last_input = now
         for e in self.roster:
             e.last_seen = now
@@ -1285,6 +1294,10 @@ class LastingRoom:
 
     def send_input(self, slot: int, frame: int, data: str, exclude: Entry | None = None):
         text = json.dumps({"op": "input", "frame": frame, "slot": slot, "data": data})
+        if frame < REPLAY_FRAMES:                # (each frame once per slot: a repeat never gets here)
+            while len(self.replay) <= frame:
+                self.replay.append({})
+            self.replay[frame][slot] = data
         blob = bytes([slot, frame & 0xFF, (frame >> 8) & 0xFF]) + bytes.fromhex(data)
         for e in self.roster:
             if e is exclude or e.gone or not e.member.in_match:
@@ -1410,6 +1423,7 @@ class LastingRoom:
         if not force and now - at < DESYNC_WAIT_S and not all(e.slot in hs for e in live):
             return
         print(self.desync_report(frame), flush=True)   # (always, not only with RELAY_TRACE: which machine, when)
+        print(f"room {self.code}: DESYNC replay {json.dumps(self.desync_replay(frame), separators=(',', ':'))}", flush=True)
         for x in live:
             x.member.post({"op": "desync", "frame": frame})
         self.back_to_lobby(now, "DESYNC - MATCH VOID")
@@ -1437,6 +1451,20 @@ class LastingRoom:
                 else f"odd slot none ({missing} missing)" if missing else "odd slot none")
         return (f"room {self.code}: DESYNC match {self.matches} frame {frame} delay {self.host_delay} (lobby {self.delay}) | "
                 + " | ".join(parts) + f" | {tail}")
+
+    def desync_replay(self, frame: int) -> dict:
+        """what replays the match up to the desync offline (tools/desync_replay.py): the seed, the SETUP (hex),
+        the slots in the match, each frame's input as one hex string, the slots in order (a slot not passed on
+        for that frame: "-" for each hex digit), for frames 0 .. min(frame, REPLAY_FRAMES - 1), the gone events
+        [slot, first marker frame, why] and every machine's hash per hashed frame up to the desync's"""
+        w = 2 * self.nbytes
+        slots = sorted(e.slot for e in self.roster)
+        n = min(frame + 1, REPLAY_FRAMES, len(self.replay))
+        inputs = ["".join(self.replay[f].get(s, "-" * w) for s in slots) for f in range(n)]
+        hashes = {str(f): {str(s): h for s, h in sorted(hs.items())} for f, hs in sorted(self.hashes.items()) if f <= frame}
+        return {"game": self.game, "build": self.build, "seed": self.seed, "setup": self.setup_hex, "bytes": self.nbytes,
+                "slots": slots, "frame": frame, "inputs": inputs, "truncated": frame + 1 > n,
+                "gone": [list(g) for g in self.gone_events], "hashes": hashes}
 
     def on_end(self, m: LMember, b: bytes, now: float):
         if self.desync is not None:              # (a desync waits for the hashes: it ends the match, no END counts)
@@ -1473,6 +1501,7 @@ class LastingRoom:
         relay's tally, net-problem "player lost: <why>"), how when not given"""
         e.gone = True
         e.first_marker = e.next_marker = e.highest + 1
+        self.gone_events.append((e.slot, e.first_marker, why or how))
         for x in self.roster:
             x.last_seen = now
         m = e.member
