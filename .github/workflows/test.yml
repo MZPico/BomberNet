@@ -152,6 +152,8 @@ jobs:
           for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
       - name: replays, Spectrum
         run: for r in tests/recordings/*.bnr; do echo "== $r"; build/venv/bin/python tools/replay_zx.py "$r" | tail -1; done
+      - name: Spectrum 128K, the run-ahead's snapshot in bank 4 on its own (parts on the buffer's edges)
+        run: build/venv/bin/python tools/zx128_snap_test.py build/zx128
       - name: replays, CPC
         run: for r in tests/recordings/*.bnr; do echo "== $r"; build/venv/bin/python tools/replay_cpc.py "$r" | tail -1; done
       - name: Spectrum match, 2 players
