@@ -92,7 +92,7 @@ Please try:
     Names take digits, except on the Spectrum.
 11. **Mixed machines.** Any machines in one room, as many different ones as
     you have.
-12. **Your own player moves at once in a match.** Your figure now moves
+12. **Your own player moves at once in a match** (from 0.4.0-rc3 on). Your figure now moves
     as soon as you press, as in a game on your own, instead of a moment
     later. The others' figures and all bombs still come a moment later.
     How does it feel? When your figure dies, or a round ends while you
