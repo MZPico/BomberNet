@@ -379,12 +379,13 @@ a visible jump of two cells or more in 0.1 to 0.2 % of the frames.
 `tools/test_portable.sh` replays every recording with it at d = 1, 3 and 8
 and fails on a difference not explained so.
 
-Its cost a frame, for one local player and the Spectrum's for two: about
-0.4 ms at d = 3 and 0.6 at d = 8 on the Spectrums (two players), 0.6 / 1.2
-ms on the CPC, about 3.6 ms on a C64 (C, d = 3: the frame's work 44.5 ->
-48.0 ms in VICE with the WiC64); program size: MZ-800, ZX 48K +519 bytes,
-ZX 128K +398, CPC +452 (file), C64 +844 (NETTIME +1100: a page), Atari XL
-+904.
+Its cost a frame (measured in the emulators at d = 3 / 8): the ZX 48K 0.47 /
+0.71 ms with two local players, the 128K at 3.5 MHz 0.64 / 1.19 (it steps
+through `move_player`, for room), the CPC 0.6 / 1.2 with one; the C64 (C)
+about 3.5 ms with one at d = 3 (the frame's work in VICE with the WiC64 44.5
+-> 48.0 ms), sim6502 1.6 / 2.4 ms on a C64 and 1.0 / 1.5 on an Atari XL with
+two. Program size: MZ-800 and ZX 48K +519 bytes, ZX 128K +398, CPC +452 (the
+file), C64 +844 (NETTIME +1100: the variables a page further), Atari XL +904.
 
 ## Not changed
 
