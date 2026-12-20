@@ -29,6 +29,9 @@ static unsigned long frames, budget = 20000, tones, vram_writes;
 static FILE *rec_out, *rec_in;
 static unsigned long rec_frames, mismatches;
 static void record_replay_step(void);
+static void pred_line(void);
+static unsigned pred_d;                   /* SIM_PREDICT (below) */
+static unsigned long pred_checked, pred_wrong, pred_unexplained;
 static uint8_t vram[SCREEN_CELLS], vattr[SCREEN_CELLS];
 static unsigned max_stage, deaths, exits, cleared, kills, bricks_burnt;
 static uint8_t last_lives, last_stage, last_enemies;
@@ -143,6 +146,7 @@ void flush_screen(void) {
    * only the groups marked in dirty[] can differ from the screen (checked
    * first); the status row is compared and cleared */
   if (!title_mode) dirty_check_flush();
+  pred_line();
   for (i = 0; i < SCREEN_CELLS; i++) {
     uint8_t a = draw_buf[i];
     const uint8_t *t;
@@ -263,7 +267,9 @@ static void bot_fill_keys(void) {
     if (!players[i].active) { replay_keys[i] = 0; continue; }
     if (hold[i] == 0) {
       uint8_t r = rand() & 15;
-      hold[i] = 4 + (rand() & 31);
+      static int hmax = -1;
+      if (hmax < 0) hmax = getenv("SIM_BOT_HOLD") ? atoi(getenv("SIM_BOT_HOLD")) : 0;   /* 1..n frames held (default 4..35) */
+      hold[i] = hmax ? (uint8_t)(rand() % hmax) : 4 + (rand() & 31);
       cur[i] = (r < 4) ? (KEY_UP << r) : (r < 6 ? KEY_SPACE : 0);
       if (r >= 6 && r < 10) cur[i] = KEY_UP << (r - 6);
     }
@@ -287,6 +293,11 @@ static void record_replay_step(void) {
     uint16_t h;
     if (fread(rec, 1, 6, rec_in) != 6) {
       printf("replay: end of file after %lu frames, %lu mismatches\n", rec_frames, mismatches);
+      if (pred_d) {
+        printf("predict: delay %u, %lu shown frames checked, %lu differ (deaths, round ends, the map opened), %lu unexplained\n",
+               pred_d, pred_checked, pred_wrong, pred_unexplained);
+        if (pred_unexplained) exit(3);
+      }
       if (rehash_out) {                   /* (the old hashes' mismatches are expected: only a failed write fails) */
         if (fclose(rehash_out) != 0 || rehash_err) { fprintf(stderr, "SIM_REHASH: the new recording was not written\n"); exit(2); }
         exit(0);
@@ -310,6 +321,74 @@ static void record_replay_step(void) {
 }
 
 
+/* ---- own-player prediction statistics (SIM_REPLAY=file SIM_PREDICT=d SIM_PRED_LOG=out): every
+ * player taken as local, its keys of the next d records as the keys sent and not agreed yet; a line
+ * per game flush as netsim.c's NETSIM_PRED_LOG ---- */
+static uint8_t *all_keys;
+static unsigned long all_n;
+static FILE *pred_log;
+extern uint8_t pred_sx[MAX_PLAYERS], pred_sy[MAX_PLAYERS], pred_seen[MAX_PLAYERS];
+void host_agreed_frame(void) {
+  unsigned f, i;
+  if (!pred_d) return;
+  net_slot = 0;
+  for (i = 0; i < MAX_PLAYERS; i++) net_table[i] = (uint8_t)i;
+  for (f = 0; f < pred_d; f++) {
+    unsigned long k = rec_frames + f;
+    for (i = 0; i < MAX_PLAYERS; i++) pred_ring[k & (PRED_WIN - 1)][i] = k < all_n ? all_keys[k * 6 + i] : 0;
+  }
+  pred_from = (uint8_t)rec_frames; pred_n = (uint8_t)pred_d;
+  predict_players();
+}
+/* SIM_PREDICT also checks the prediction: the figure shown at a flush must stand where the agreed game
+ * has the player d flushes later, unless the player died meanwhile, the frames between had no logic
+ * (a round's or a stage's end, a box), the stage started anew, or the guess fell short where the map
+ * opened (a brick burnt away: the prediction only knows the walls as they are). Any other difference
+ * fails the replay (exit status 3). */
+static struct { uint8_t seen, x, y, ax, ay; uint16_t frame; } pred_hist[16][MAX_PLAYERS];
+static unsigned long pred_j;
+static unsigned mdist(int x0, int y0, int x1, int y1) { return (unsigned)(abs(x0 - x1) + abs(y0 - y1)); }
+static void pred_line(void) {
+  unsigned i;
+  if (!pred_d || title_mode) return;
+  if (pred_log) fprintf(pred_log, "F %u %u 0", frame_no, pred_d);
+  for (i = 0; i < MAX_PLAYERS; i++) {
+    const player_t *p = &players[i];
+    uint8_t seen = pred_seen[i];
+    if (pred_log)
+      fprintf(pred_log, " %u,%u,1,%u,%u,%u,%u,%u,%u", p->active && !p->life_lost, p->state, p->x, p->y, seen,
+              seen ? pred_sx[i] : p->x, seen ? pred_sy[i] : p->y, p->keys);
+    if (pred_j >= pred_d) {
+      unsigned o = (unsigned)((pred_j - pred_d) & 15);
+      if (pred_hist[o][i].seen) {
+        pred_checked++;
+        if (pred_hist[o][i].x != p->x || pred_hist[o][i].y != p->y) {
+          int ax = pred_hist[o][i].ax, ay = pred_hist[o][i].ay, sx = pred_hist[o][i].x, sy = pred_hist[o][i].y;
+          pred_wrong++;
+          if (!(p->state >= P_DYING || !p->active || p->life_lost ||
+                (uint16_t)(frame_no - pred_hist[o][i].frame) < pred_d ||
+                mdist(ax, ay, p->x, p->y) > pred_d ||
+                mdist(ax, ay, sx, sy) + mdist(sx, sy, p->x, p->y) == mdist(ax, ay, p->x, p->y))) {
+            if (pred_unexplained < 5)
+              printf("predict: player %u at frame %u shown at %u,%u, the agreed game %u flushes later at %u,%u\n",
+                     i + 1, pred_hist[o][i].frame, sx, sy, pred_d, p->x, p->y);
+            pred_unexplained++;
+          }
+        }
+      }
+    }
+    pred_hist[pred_j & 15][i].seen = seen;
+    pred_hist[pred_j & 15][i].x = seen ? pred_sx[i] : p->x;
+    pred_hist[pred_j & 15][i].y = seen ? pred_sy[i] : p->y;
+    pred_hist[pred_j & 15][i].ax = p->x;
+    pred_hist[pred_j & 15][i].ay = p->y;
+    pred_hist[pred_j & 15][i].frame = frame_no;
+    pred_seen[i] = 0;
+  }
+  pred_j++;
+  if (pred_log) fputc('\n', pred_log);
+}
+
 void game_main(void);
 
 static void setup_from_env(void) {
@@ -323,9 +402,52 @@ static void setup_from_env(void) {
   if (menu_players > 2) joy_type = JOY_800;
 }
 
+/* SIM_PREDCHECK=file: the C predict_players against a Z80 build's assembly one, call by call: each
+ * record the machine's state as the assembly took it and the picture, marks and drop poses it left
+ * (a test tool's dump: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
+ * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, then the draw
+ * buffer 1000, dirty 96, player_flash 1 before and after). Exit status 1 on a difference. */
+extern uint8_t under[MAX_PLAYERS * 4], player_flash;
+static int predcheck(const char *path) {
+  static uint8_t r[6 + 4 + 64 + 64 + 16 + 2 * (1000 + 96 + 1)];
+  unsigned long n = 0, bad = 0, moved = 0;
+  FILE *f = fopen(path, "rb");
+  if (!f) { perror(path); return 2; }
+  while (fread(r, 1, sizeof r, f) == sizeof r) {
+    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16, *post = pre + 1097;
+    unsigned k;
+    net_slot = r[5];
+    memcpy(net_table, r + 6, 4);
+    memcpy(players, r + 10, 64);
+    for (k = 0; k < r[4] && k < PRED_WIN; k++) {
+      uint8_t fr = (uint8_t)(r[3] + k);
+      memcpy(pred_ring[fr & (PRED_WIN - 1)], r + 74 + (fr & (r[0] ? 15 : 7)) * 4, 4);
+    }
+    memcpy(under, r + 138, 16);
+    memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096];
+    if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }
+    if (memcmp(pre, post, 1097)) moved++;
+    if (memcmp(draw_buf, post, 1000) || memcmp(dirty, post + 1000, 96) || player_flash != post[1096]) {
+      if (bad < 5) {
+        unsigned i;
+        printf("predcheck: call %lu differs (from %u, n %u):", n, r[3], r[4]);
+        for (i = 0; i < 1000; i++) if (draw_buf[i] != post[i]) printf(" cell %u,%u C %02x asm %02x", i % 40, i / 40, draw_buf[i], post[i]);
+        if (memcmp(dirty, post + 1000, 96)) printf(" (marks)");
+        if (player_flash != post[1096]) printf(" (flash C %02x asm %02x)", player_flash, post[1096]);
+        printf("\n");
+      }
+      bad++;
+    }
+    n++;
+  }
+  printf("predcheck: %lu calls, %lu that changed the picture, %lu differ\n", n, moved, bad);
+  return n && !bad ? 0 : 1;
+}
+
 int nettest(void);
 int main(int argc, char **argv) {
   const char *v;
+  if ((v = getenv("SIM_PREDCHECK"))) return predcheck(v);
   if (getenv("SIM_NETTEST")) { stub_net = 1; return nettest(); }
   if (argc > 1) budget = strtoul(argv[1], 0, 10);
   scenario = getenv("SIM_DM") != 0;
@@ -349,6 +471,17 @@ int main(int argc, char **argv) {
     memcpy(menu_inputs, hdr + 8, 4); hash_period = hdr[12];
     if (menu_players > 2) joy_type = JOY_800;
     replay_active = 1;
+    if ((v = getenv("SIM_PREDICT"))) {      /* the whole file's keys, to look ahead */
+      long at = ftell(rec_in);
+      pred_d = (unsigned)atoi(v);
+      fseek(rec_in, 0, SEEK_END);
+      all_n = (unsigned long)(ftell(rec_in) - at) / 6;
+      all_keys = malloc(all_n * 6 + 6);
+      fseek(rec_in, at, SEEK_SET);
+      if (fread(all_keys, 6, all_n, rec_in) != all_n) return 2;
+      fseek(rec_in, at, SEEK_SET);
+      if ((v = getenv("SIM_PRED_LOG"))) pred_log = fopen(v, "w");
+    }
     if ((v = getenv("SIM_REHASH"))) {     /* a new recording: this one's header and keys, the hashes of this build */
       rehash_out = fopen(v, "wb");
       if (!rehash_out) { perror(v); return 2; }

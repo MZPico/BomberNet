@@ -7,6 +7,8 @@
 # after a score changes (tests/recordings/coop2-score.bnr), which shows that
 # the check would notice.
 #
+# Then the native build replays them with the own-player prediction at delays 1, 3 and 8.
+#
 # Needs: cc, qemu-ppc-static (qemu-user-static), and Zig as a cross compiler:
 #   build/venv/bin/pip install ziglang
 set -e
@@ -27,4 +29,14 @@ for r in tests/recordings/*.bnr; do
     printf '%-36s %-6s %s\n' "$r" "$b" "${out:-no result}"
   done
 done
-[ $fail = 0 ] && echo "all recordings replay alike, little- and big-endian" || { echo "FAILED"; exit 1; }
+# the own-player prediction (core/player.c), every player taken as local: the hashes unchanged with the
+# figures drawn ahead, and every figure shown where the agreed game has it the delay later, but for
+# deaths, round ends and the map opened (c/platform/host/sim.c, SIM_PREDICT)
+for r in tests/recordings/*.bnr; do
+  for d in 1 3 8; do
+    out=$(SIM_REPLAY=$r SIM_PREDICT=$d build/portable/sim_native 2>&1 | grep -E "replay: end|predict: delay" | tr '\n' ' ')
+    case "$out" in *" 0 mismatches"*" 0 unexplained"*) ;; *) fail=1 ;; esac
+    printf '%-36s d=%u   %s\n' "$r" $d "${out:-no result}"
+  done
+done
+[ $fail = 0 ] && echo "all recordings replay alike, little- and big-endian, and with the prediction" || { echo "FAILED"; exit 1; }
