@@ -116,6 +116,31 @@ PLATFORMS = {"browser", "mz-800", "zx-spectrum-48k", "element-zx-128k", "zx-spec
              "atari-xl", "c64", "amiga", "atari-st", "pc-dos"}
 
 
+# the platforms whose builds run a frame ahead (docs/rollback-plan.md); a desync report says so. (The 128K
+# build on a Next or an eLeMeNt at turbo runs ahead too, which the relay cannot see: listed as lockstep)
+RUNAHEAD = {"browser", "pc-dos", "amiga", "atari-st"}
+DESYNC_WAIT_S = 1.0                             # a desync: the other machines' hashes of that frame awaited this
+                                                # long at most, so that the report can name the odd one out
+
+
+def ua_family(ua: str) -> str:
+    """a User-Agent in short for the reports: its first product's name, and a netq/<n> token
+    ("MZPico netq/1", "MZPico", "BomberNet", "Mozilla"); "-" for none"""
+    t = ua.split()
+    if not t:
+        return "-"
+    return " ".join([t[0].split("/")[0][:16]] + [x for x in t if re.fullmatch(r"netq/[0-9]{1,3}", x)][:1])
+
+
+def desync_odd(hs: dict) -> int | None:
+    """the slot whose hash is the only one of its value, all the others agreeing (three hashes or more)"""
+    vals = list(hs.values())
+    if len(vals) < 3 or len(set(vals)) != 2:
+        return None
+    odd = [s for s, h in hs.items() if vals.count(h) == 1]
+    return odd[0] if len(odd) == 1 else None
+
+
 def keeps_up(ua: str) -> bool:
     """an MZPico card that stores what arrives without its Z80: a User-Agent token netq/<n>, n 1..999"""
     return ua.startswith("MZPico") and any(re.fullmatch(r"netq/[0-9]{1,3}", t) and int(t[5:]) >= 1 for t in ua.split())
@@ -134,6 +159,7 @@ class Conn:
         self.closed = False
         self.platform, self.ip = "mz-800", ""        # TCP: the native mz800emu or the Unicard, an MZ-800
         self.keeps_up = False                        # an MZPico card that needs no pacing (keeps_up)
+        self.ua = "tcp"                              # its User-Agent in short (ua_family: a desync report)
         if ws:
             said, ua = ws.query_params.get("pf"), ws.headers.get("user-agent", "")
             if said in PLATFORMS: self.platform = said
@@ -141,6 +167,7 @@ class Conn:
             elif ua.startswith("Mozilla"): self.platform = "browser" if self.binary else "mz-800-emulator"
             else: self.platform = "other"
             self.keeps_up = keeps_up(ua)
+            self.ua = ua_family(ua)
             # behind a proxy, uvicorn has put the client's address here already: it believes
             # X-Forwarded-For only from --forwarded-allow-ips (default 127.0.0.1), and takes
             # the header's rightmost address that is not such a proxy
@@ -851,6 +878,8 @@ class LastingRoom:
         self.host_delay, self.pace_ahead = 3, 9
         self.hashes: dict[int, dict[int, int]] = {}   # frame -> slot -> hash, the last HISTORY frames
         self.hash_high = -1
+        self.matches = 0                             # matches started in this room (a desync report's number)
+        self.desync: tuple[int, float] | None = None   # a desync seen: (its frame, when); the others' hashes awaited
         self.last_input = now
         self.end_by = 0.0
         self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
@@ -1234,6 +1263,8 @@ class LastingRoom:
         self.pace_ahead = max(1, PACE_LINES // max(1, len(self.roster) - 1))   # 2 machines: 9, 3: 4, 4: 3
         self.hashes.clear()
         self.hash_high = -1
+        self.matches += 1
+        self.desync = None
         self.last_input = now
         for e in self.roster:
             e.last_seen = now
@@ -1363,13 +1394,49 @@ class LastingRoom:
             self.hash_high = frame
             for f in [f for f in self.hashes if f < frame - HISTORY]:
                 del self.hashes[f]
-        if len(set(hs.values())) > 1:
-            for x in self.roster:
-                if not x.gone and x.member.in_match:
-                    x.member.post({"op": "desync", "frame": frame})
-            self.back_to_lobby(now, "DESYNC - MATCH VOID")
+        if self.desync is None and len(set(hs.values())) > 1:
+            self.desync = (frame, now)
+        if self.desync is not None:
+            self.desync_check(now)
+
+    def desync_check(self, now: float, force: bool = False):
+        """a desync: once every machine still playing has sent its hash of the frame (or after DESYNC_WAIT_S,
+        or force: an END), the report (desync_report), then the match is void"""
+        frame, at = self.desync
+        hs = self.hashes.get(frame, {})
+        live = [e for e in self.roster if not e.gone and e.member.in_match]
+        if not force and now - at < DESYNC_WAIT_S and not all(e.slot in hs for e in live):
+            return
+        print(self.desync_report(frame), flush=True)   # (always, not only with RELAY_TRACE: which machine, when)
+        for x in live:
+            x.member.post({"op": "desync", "frame": frame})
+        self.back_to_lobby(now, "DESYNC - MATCH VOID")
+
+    def desync_report(self, frame: int) -> str:
+        """`room ABCD: DESYNC match 2 frame 48 delay 4 (lobby 6) | slot 0 mz-800 "MZPico netq/1" lockstep 1a2b (prev 32:
+        0c0d) | ... | odd slot 1 zx-spectrum-48k`: per slot its machine, User-Agent family, paced, run-ahead or
+        lockstep, and its hashes of the frame and of the last hashed frame before it; the odd one out: the only
+        slot whose hash differs from all the others, which agree (none with two hashes, or two groups)"""
+        hs = self.hashes.get(frame, {})
+        prev = max((f for f in self.hashes if f < frame), default=None)
+        ph = self.hashes.get(prev, {}) if prev is not None else {}
+        parts = []
+        for e in self.roster:
+            c = e.member.conn
+            mode = "paced" if e.paced else "run-ahead" if c.platform in RUNAHEAD else "lockstep"
+            h = f"{hs[e.slot]:04x}" if e.slot in hs else "----"
+            p = f" (prev {prev}: {ph[e.slot]:04x})" if e.slot in ph else ""
+            parts.append(f'slot {e.slot} {c.platform} "{c.ua}" {mode}{" gone" if e.gone else ""} {h}{p}')
+        odd = desync_odd(hs)
+        oe = next((e for e in self.roster if e.slot == odd), None)
+        tail = f"odd slot {odd} {oe.member.conn.platform}" if oe else "odd slot none"
+        return (f"room {self.code}: DESYNC match {self.matches} frame {frame} delay {self.host_delay} (lobby {self.delay}) | "
+                + " | ".join(parts) + f" | {tail}")
 
     def on_end(self, m: LMember, b: bytes, now: float):
+        if self.desync is not None:              # (a desync waits for the hashes: it ends the match, no END counts)
+            self.desync_check(now, force=True)
+            return
         if self.state == ENDING and now >= self.end_by:
             self.step(now)                       # the wait is over: a late END does not count
             return
@@ -1449,6 +1516,7 @@ class LastingRoom:
         self.back_to_lobby(now, note)
 
     def back_to_lobby(self, now: float, note: str):
+        self.desync = None
         self.delays.clear()                      # (the next match's start begins them afresh)
         for e in self.roster:
             m = e.member
@@ -1499,6 +1567,8 @@ class LastingRoom:
             for e in pending:                    # its window stayed full: lost before frame 0
                 self.lose(e, now, "stall", "start")
             self.send_start(now)
+        if self.state in (RUNNING, ENDING) and self.desync is not None:
+            self.desync_check(now)
         if self.state in (RUNNING, ENDING):
             if not any(e.seated and not e.gone for e in self.roster):
                 self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID")

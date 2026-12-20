@@ -38,6 +38,7 @@ GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S, REMOVED_S = (float(SETTIN
 PERMANENT_HOST_S, PENALTY_S, HOLD_S = (float(SETTINGS[k]) for k in (
     "RELAY_PERMANENT_HOST_S", "RELAY_PERMANENT_REMOVE_PENALTY_S", "RELAY_PERMANENT_HOLD_S"))
 URL = sys.argv[1] if len(sys.argv) > 1 else None
+URL_IS_LOCAL = URL is None                       # relay.py started here: its functions are tested in-process too
 TCP = None                      # (host, port) of the relay's JSON-lines port, when we started it
 
 UP, DOWN, RIGHT, LEFT, SPACE, BREAK = 0x01, 0x02, 0x04, 0x08, 0x10, 0x80
@@ -2283,11 +2284,56 @@ async def t_names_file():
           f"{other} is relay/names.json")
 
 
+async def t_desync():
+    print("-- desync: the others' hashes awaited, so the report names the odd machine")
+    a, b, c = await lasting_room(3)
+    await start_match([a, b, c])
+    await play([a, b, c], range(20))
+    for x, h in ((a, 0x1111), (c, 0x2222)):
+        await x.send({"op": "hash", "frame": 16, "hash": h})
+    await asyncio.sleep(0.3)
+    check(not a.ops("desync") and not c.ops("desync"), "two hashes of three disagree: the third is awaited")
+    await b.send({"op": "hash", "frame": 16, "hash": 0x1111})
+    ok = all([await x.wait_op("desync") for x in (a, b, c)])
+    check(ok and all(x.ops("desync")[0]["frame"] == 16 for x in (a, b, c)), "the third hash in: desync on every machine")
+    check(await a.wait(lambda: len(a.ops("room")) == 2 and "DESYNC - MATCH VOID" in a.rows[5]), "desync: back to the lobby")
+    await start_match([a, b, c])
+    await play([a, b, c], range(20))
+    await a.send({"op": "hash", "frame": 16, "hash": 1}); await b.send({"op": "hash", "frame": 16, "hash": 2})
+    t0 = time.monotonic()
+    await asyncio.sleep(0.3)
+    check(not a.ops("desync")[1:], "C's hash awaited")
+    for f in range(20, 40):                      # (the production relay looks again at the next message)
+        await play([a, b, c], [f])
+        await asyncio.sleep(0.1)
+        if len(a.ops("desync")) > 1:
+            break
+    ok = await a.wait(lambda: len(a.ops("desync")) > 1, 5)
+    check(ok and time.monotonic() - t0 >= 0.9, f"C silent: the desync after the wait ({time.monotonic() - t0:.1f} s)")
+    check(await c.wait(lambda: len(c.ops("desync")) > 1), "C told too")
+    await start_match([a, b, c])
+    await play([a, b, c], range(20))
+    await a.send({"op": "hash", "frame": 16, "hash": 1}); await b.send({"op": "hash", "frame": 16, "hash": 2})
+    await a.up(end_msg(frame=18))
+    check(await a.wait(lambda: len(a.ops("desync")) > 2) and await a.wait(lambda: "DESYNC - MATCH VOID" in a.rows[5]),
+          "an END while a desync waits: the desync, not a result")
+    await close_all([a, b, c])
+    if URL_IS_LOCAL:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import relay
+        check(relay.desync_odd({0: 1, 1: 2, 2: 1}) == 1 and relay.desync_odd({0: 1, 1: 2}) is None
+              and relay.desync_odd({0: 1, 1: 2, 2: 3}) is None and relay.desync_odd({0: 1, 1: 1, 2: 2, 3: 2}) is None
+              and relay.desync_odd({0: 5, 1: 5, 2: 5, 3: 6}) == 3, "the odd slot: the only one of its hash, the others agreeing")
+        check(relay.ua_family("MZPico/v0.7.0 netq/1") == "MZPico netq/1" and relay.ua_family("BomberNet") == "BomberNet"
+              and relay.ua_family("Mozilla/5.0 (X11; Linux x86_64)") == "Mozilla" and relay.ua_family("") == "-",
+              "the User-Agent families")
+
+
 async def main():
     tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_paced, t_winner_leaves, t_held_keys, t_host_menu, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
-             t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file]
+             t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file, t_desync]
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
     if unknown:
