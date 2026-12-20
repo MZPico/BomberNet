@@ -9,7 +9,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, ra_roundend
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -1157,10 +1157,11 @@ def stepsound(port):
     """the own-player prediction's step sound: a lockstep machine (B) and a run-ahead one (A), both walking, in a
     room at delay 1 and at 3 (the host lowers it as it measures); each sounds its own player's steps when the
     prediction takes them, ahead of the agreed frames (netsim's steps, its own players': core/player.c host_step;
-    the lead in frames shown), and the other's when they are made; every sound a step's, none twice (the own
-    sounds no more than the own steps but for a few that did not come: deaths); under the ZX 48K's rule (the
-    first tone of a game frame heard only, which the host keeps: the step ahead waits for a frame with none) as
-    many own steps heard as before at least"""
+    the lead in frames shown), and the other's when they are made; every sound a step's, none twice (each own
+    sound names its step's frame, and no frame is named twice: netsim's doubles; no frame played aloud twice on
+    the run-ahead machine); the own sounds no more than the own steps but for a few that did not come (deaths);
+    under the ZX 48K's rule (the first tone of a game frame heard only, which the host keeps: the step ahead
+    waits for a frame with none) as many own steps heard as before at least"""
     build_ra()
     for k, room in enumerate((1, 3)):
         r = Relay(port + 70 + 4 * k, RELAY_COUNTDOWN_S=2, RELAY_DELAY=room)
@@ -1176,21 +1177,24 @@ def stepsound(port):
             time.sleep(1.0)
             mine = []
             for m in (a, b):
-                shown, early, heard, lead, late, extra, sounds, audible, before = \
+                shown, early, heard, lead, late, extra, sounds, audible, before, double = \
                     (v - w for v, w in zip((int(v) for v in m.get('steps').split(',')), steps0[m]))
                 own = early + late                          # (netsim's sounds: the other machine's steps' too)
                 print(f'  room delay {room}, {m.name} ({"run-ahead" if m is a else "lockstep"}, delay now {m.get("delay")}): '
                       f'{shown} own steps shown, {own} own sounds: {early} ahead ({heard} came, {lead / max(heard, 1):.2f} '
-                      f'frames early; {extra} did not come), {late} when made; {sounds - own} for the other\'s steps; heard '
-                      f'by the 48K\'s rule {audible}, with 0.4.0-rc3 {before}', flush=True)
+                      f'frames early; {extra} did not come), {late} when made, {double} twice; {sounds - own} for the '
+                      f'other\'s steps; heard by the 48K\'s rule {audible}, with 0.4.0-rc3 {before}', flush=True)
                 assert shown >= 20, f'{m.name}: only {shown} steps'
                 assert own <= shown + extra and extra <= 2, f'{m.name}: {own} own sounds for {shown} steps ({extra} not come)'
+                assert double == 0, f'{m.name}: {double} own steps sounded twice'
+                if m is a: assert a.get('ra_reloud') == '0', f'A: {a.get("ra_reloud")} frames played aloud twice'
                 assert audible >= before, f'{m.name}: {audible} own steps heard, {before} before'
                 assert audible >= early, f'{m.name}: a step sounded ahead not heard'   # (it waits for a free frame)
                 mine.append((shown, sounds - own))
                 if m is b:                                  # lockstep: steps ahead but a stage's first and those whose
-                    assert heard >= shown // 2, f'{m.name}: its steps not sounded ahead'   # frames had a sound (the
-                    lo = 0.75                                                          # other's step first)
+                    if room > 1:                            # frames had a sound (the other's step first; at delay 1
+                        assert heard >= shown // 2, f'{m.name}: its steps not sounded ahead'   # often: no floor)
+                    lo = 0.75
                 else:                                       # run-ahead: a frame its lead guessed as far as was sent
                     lo = 0.4                                # sounds when shown (made: nothing past it to predict)
                 assert heard and lo <= lead / heard <= room + 1, f'{m.name}: the sounds {lead / max(heard, 1):.2f} frames early (room {room})'
@@ -1203,6 +1207,35 @@ def stepsound(port):
         finally:
             r.close()
         for m in (a, b): m.close()
+
+
+def ra_roundend(port):
+    """a run-ahead machine (A) at a round's end with a lead of 2 frames or more (B, lockstep, stopped now and then:
+    it runs on behind, A guesses its keys): the guess that ends the round is dropped and the picture goes back to the
+    agreed frame, as many frames as the lead; those frames shown again are quiet, none played aloud twice (netplay.c
+    heard_to; netsim's ra_reloud, ra_deep)"""
+    build_ra()
+    r = Relay(port + 80, RELAY_COUNTDOWN_S=2, RELAY_DELAY=8)
+    try:
+        a, b = Machine('A', port + 80, binary=NETSIM_RA), Machine('B', port + 80)
+        code = host(a); join(b, code)
+        start(a, (a, b))
+        n = [0]
+        def tick():                                         # every 1.5 s B stops for 0.15 s: about 2.5 frames behind
+            n[0] += 1
+            if n[0] % 30 == 0:
+                os.kill(b.p.pid, signal.SIGSTOP); time.sleep(0.15); os.kill(b.p.pid, signal.SIGCONT)
+        end_match((a, b), tick=tick)
+        reloud, deep = int(a.get('ra_reloud')), int(a.get('ra_deep'))
+        print(f'  A: the lead up to {a.lead}; {deep} guesses dropped 2 frames back or more, {reloud} frames played aloud twice',
+              flush=True)
+        assert deep >= 1, 'no guess dropped 2 frames back (the lead too low)'
+        assert reloud == 0, f'{reloud} frames played aloud twice'
+        compare((a, b), 'the match')
+    finally:
+        try: os.kill(b.p.pid, signal.SIGCONT)
+        except (OSError, UnboundLocalError): pass
+        r.close()
 
 
 def tones(port):
@@ -1275,7 +1308,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound}
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'ra_roundend': ra_roundend}
 
 # ---------------- the title's and the entries' keys ----------------
 

@@ -26,18 +26,21 @@ HEADERS = [f for p in ('core', 'common', 'cpu/z80', 'platform/zx', 'platform/mz'
 PROTO = re.compile(r'\b(\w+)\s*\([^;{}()]*\)[^;{}()]*?\b(ASM_ARGS|TCP_ARGS|__z88dk_fastcall)\b[^;{}()]*;')
 DEF = re.compile(r'^[ \t]*(?:static\s+)?[A-Za-z_][\w \t\*]*?\b(\w+)\s*\(([^;{}()]*)\)([^;{}()]*)\{', re.M)
 blank = lambda src: CODE.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), src)
-marked = {}
+marked = {}                                               # name -> every marker its prototypes carry
 for f in HEADERS + FILES:
-    for m in PROTO.finditer(blank(open(f, encoding='latin-1').read())): marked[m.group(1)] = m.group(2)
+    for m in PROTO.finditer(blank(open(f, encoding='latin-1').read())): marked.setdefault(m.group(1), set()).add(m.group(2))
+C_ALT = {('core/player.c', 'step_tone'), ('common/netdev_soft.c', 'fast_input')}   # the C ones of the builds without the
+                                                          # assembly (static, their own functions): no fastcall there
 for f in FILES:
     code = blank(open(f, encoding='latin-1').read())
+    rel = os.path.relpath(f, os.path.join(ROOT, 'c'))
     for m in DEF.finditer(code):
         name, after = m.group(1), m.group(3)
-        if marked.get(name) == '__z88dk_fastcall' and re.search(r'\bstatic\b', m.group(0).split('(')[0]):
-            continue                                          # (a C one for the builds without the assembly: its own)
-        if name in marked and marked[name] not in after:
+        if (rel, name) in C_ALT and re.search(r'\bstatic\b', m.group(0).split('(')[0]): continue
+        for mk in sorted(marked.get(name, ())):
+            if mk in after: continue
             line = code.count('\n', 0, m.start(1)) + 1
-            print(f'{os.path.relpath(f, ROOT)}:{line}: {name} is declared {marked[name]}: its definition needs it too '
+            print(f'{os.path.relpath(f, ROOT)}:{line}: {name} is declared {mk}: its definition needs it too '
                   f'(zsdcc would drop __smallc and swap the arguments; or take a fastcall one from the stack)')
             fails += 1
 # a __naked function with arguments reads them from the stack in assembly: it must say how they come

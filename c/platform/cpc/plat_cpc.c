@@ -198,6 +198,9 @@ static void tones_due(void) {
     }
 }
 
+/* (A channel per kind: 14, the steps, on A. The prediction's step sound,
+ * core/player.c, needs no wait (no PLAT_TONE_BUSY): it can only cut another
+ * player's step on A, which is harmless.) */
 void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS {
   static uint16_t period;
   static uint8_t ch, wait;

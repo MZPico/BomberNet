@@ -259,7 +259,10 @@ void plat_delay(void) {
  * = ratio / 10. The MZ holds a tone for len * 0.94 ms; here it ends at the
  * first look at the frame counter after that (the frame sync's wait,
  * plat_delay): within a TV frame. A channel per kind, as in his port, so
- * that sounds overlap: 14 (steps, menus) on A, 12 (bombs) on B, the rest on C. */
+ * that sounds overlap: 14 (steps, menus) on A, 12 (bombs) on B, the rest on C.
+ * The prediction's step sound (core/player.c) needs no wait here (no
+ * PLAT_TONE_BUSY): on A it can only cut another player's step, which is
+ * harmless (the same short tone). */
 static uint8_t ay_on, ay_end[3];                     /* channels sounding (bits), when each ends */
 
 /* channels whose time is up: volume 0 */

@@ -231,6 +231,9 @@ void plat_delay(void) {
  * tone lasts as long however long the frame takes. */
 extern volatile uint8_t c64_tone_q[2];
 
+/* (The steps, 14, on voice 1, the rest on voice 2. The prediction's step
+ * sound, core/player.c, needs no wait (no PLAT_TONE_BUSY): it can only cut
+ * another player's step, which is harmless.) */
 void plat_tone(uint16_t ratio, uint8_t len) {
   uint8_t v = len == 14 ? 0 : 1, q = (uint8_t)(((uint16_t)len * 3 + 8) >> 4);
   uint16_t f = ratio ? (uint16_t)(18874368UL / ratio) : 0;
