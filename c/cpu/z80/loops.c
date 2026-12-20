@@ -384,7 +384,8 @@ hr_done:
  * as a player record, quiet); a figure that ends elsewhere is moved there in
  * the picture: the agreed cells get back what was under them where the
  * figure still is, the figure drawn at the guess, its groups marked, its drop
- * pose colour dropped. pp_v: 2 keys, 3 x, 4 y, 6 anim (a player record's
+ * pose colour dropped; a bonus picked up in the frame not put back (not on
+ * the run-ahead build: no room). pp_v: 2 keys, 3 x, 4 y, 6 anim (a player record's
  * places), 7 the ring column, 9-10 the under pointer, 11 the bit. */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
 static uint8_t pp_v[12];
@@ -603,6 +604,20 @@ pp_c1:
     ld   a,(de)
     inc  de
     ret  nz
+#ifndef PLAT_RUNAHEAD
+    push af
+    and  0xee
+    cp   C_BONUS_TILE
+    jr   nz,pp_c3
+    ld   a,(_bonus_present)
+    or   a
+    jr   nz,pp_c3
+    pop  af
+    ld   a,C_SPACE
+    push af
+pp_c3:
+    pop  af
+#endif
     ld   (hl),a
     ret
 pp_c2:

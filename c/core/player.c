@@ -216,7 +216,8 @@ static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (
   static const uint8_t off[4] = {0, 1, SCREEN_W, SCREEN_W + 1}, add[4] = {0, 1, 16, 17};
   for (k = 0; k < 4; k++) {
     if (!u) c[off[k]] = (uint8_t)(code + add[k]);
-    else if (c[off[k]] == (uint8_t)(code + add[k])) c[off[k]] = u[k];
+    else if (c[off[k]] == (uint8_t)(code + add[k]))   /* (a bonus picked up in this frame, check_pickups: not back) */
+      c[off[k]] = (!bonus_present && (u[k] & 0xee) == C_BONUS_TILE) ? C_SPACE : u[k];
   }
 }
 
