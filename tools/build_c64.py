@@ -36,7 +36,8 @@ if '--test' in sys.argv: src += [f'{c}/common/netdev_none.c']   # a replay needs
 else: src += [f'{c}/platform/c64/{n}.c' for n in ('tcp_c64', 'tcp_wic64', 'tcp_uci')] + [f'{c}/common/netdev_soft.c', f'{c}/common/ws.c']
 inc = [f'-I{c}/core', f'-I{c}/common', f'-I{c}/platform/c64', f'-I{out}']
 prg = os.path.join(out, 'bomber.prg')
-r = subprocess.run([f'{SDK}/bin/mos-c64-clang', *flags, *inc, *src, '-o', prg, '-Wl,--gc-sections'], capture_output=True, text=True)
+ld = ['-T', f'{c}/platform/c64/bomber.ld']    # llvm-mos's link.ld and the character set's section
+r = subprocess.run([f'{SDK}/bin/mos-c64-clang', *flags, *inc, *src, *ld, '-o', prg, '-Wl,--gc-sections'], capture_output=True, text=True)
 if r.returncode: sys.exit(r.stderr[-4000:])
 nm = subprocess.run([f'{SDK}/bin/llvm-nm', prg + '.elf'], capture_output=True, text=True).stdout
 end = int(re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M).group(1), 16)

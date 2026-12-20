@@ -11,7 +11,11 @@ the same work: llvm-mos (its `c64` target), the 6502 helpers in
   cell of the game and the title. The MZ characters are used as they are.
 - Memory: llvm-mos loads the program at $0801 and unmaps BASIC, so
   $0801-$CFFF is free (50 KB); the screen and the character set go into the
-  RAM under the KERNAL ROM, which the CPU only writes.
+  RAM under the KERNAL ROM, which the CPU only writes. The character set is
+  written once: the file carries it after the initialised data, over the
+  variables, and `c64.s` copies it to $F000 before the C runtime zeroes
+  them (`c/platform/c64/bomber.ld`), so its 2 KB are the variables' room
+  afterwards.
 - Network: a WiC64 (Wi-Fi on the user port) or an Ultimate's own network
   (Ultimate 64, Ultimate-II+: its command interface), whichever answers.
 

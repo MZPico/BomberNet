@@ -5,6 +5,24 @@
 
         .set SCREEN, 0xe800
         .set COLOUR, 0xd800
+        .set CHARSET, 0xf000
+
+; The character set (tables.c, c64_font) to $F000, before main: the file
+; loads it over the variables (bomber.ld: from __c64_font_load, after .data),
+; so this runs before the C runtime zeroes them (.init.200), after the soft
+; stack's setup (.init.100). The init sections run one after the other:
+; no RTS. 8 pages; the copy's own operands count the pages up.
+        .section .init.150,"ax",@progbits
+        ldx #8
+        ldy #0
+1:      lda __c64_font_load,y
+        sta CHARSET,y
+        iny
+        bne 1b
+        inc 1b+2
+        inc 1b+5
+        dex
+        bne 1b
 
 ; c64_flush_game: a changed cell of draw_buf goes to the screen
 ; (c64_game_code) and the colour RAM (c64_game_colour). Rows 0-23: only the
