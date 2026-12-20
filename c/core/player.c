@@ -1,5 +1,6 @@
 /* Players: setup, drawing, movement, death animation, bonus and exit tiles. */
 #include <stdint.h>
+#include <string.h>
 #include "game.h"
 
 /* per key (down, left, right, up): dx, dy */
@@ -12,6 +13,53 @@ static const int8_t move_deltas[4][2] = {
 static const uint8_t player_tiles[MAX_PLAYERS][2] = {
   {C_PLAYER_A, C_PLAYER_B}, {0xa0, 0xa2}, {0xa4, 0xa6}, {0xa8, 0xaa},
 };
+
+#ifdef OWN_PREDICT
+/* The step's sound (the original lost the direction here). A local player's
+ * in a network match comes from the prediction (predict_players) when its
+ * figure takes the step on the screen, d frames before the agreed frame
+ * takes it: pred_owed counts, per player, the steps the prediction has
+ * sounded that the frames shown have not made yet, and those make no sound
+ * (players_anim_step). A step the prediction did not see coming (the map
+ * opened) sounds when the agreed frame makes it; one it sounded that does
+ * not come (a death, a round's end) is forgotten when the prediction no
+ * longer has it. Display state: not hashed. */
+uint8_t pred_owed[MAX_PLAYERS];
+#ifdef PLAT_ASM_PREDICT
+void step_tone(uint8_t anim) __z88dk_fastcall;   /* (cpu/z80/loops.c: the assembly predict_players' too) */
+#else
+NOINLINE static void step_tone(uint8_t anim) { plat_tone(((uint16_t)((anim >> 1) + 2) << 8) | 0x0a, 14); }
+#endif
+#ifdef PLAT_RUNAHEAD
+#define STEP_QUIET sim_quiet              /* (a frame simulated again or not shown: no sound, nothing owed paid) */
+#else
+#define STEP_QUIET 0
+#endif
+#ifdef HOST
+/* the local players' steps' sounds counted (sim.c SIM_PREDICT, netsim.c): every step shown; those the prediction sounded and
+ * the agreed frame made later (the frames between summed), those sounded when the agreed frame made
+ * them, those the prediction sounded that never came */
+unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead;
+static uint16_t host_heard[MAX_PLAYERS][PRED_WIN + 1];   /* frame_no of each step owed, oldest first */
+static void host_step(uint8_t i, uint8_t heard) {
+  if (net_active && net_table[i] >> 2 != net_slot) return;   /* (another machine's player: its sound as it was) */
+  host_steps++;
+  if (!heard) { host_steps_late++; return; }
+  host_steps_heard++;
+  host_steps_lead += (uint16_t)(frame_no - host_heard[i][0]);
+  memmove(host_heard[i], host_heard[i] + 1, sizeof host_heard[i] - sizeof host_heard[i][0]);
+}
+static void host_owed(uint8_t i, uint8_t was) {          /* after pred_owed[i] changed from was */
+  if (pred_owed[i] > was) { host_steps_early++; host_heard[i][was] = frame_no; }
+  else host_steps_extra += was - pred_owed[i];
+}
+#define HOST_STEP(i, heard) host_step(i, heard)
+#define HOST_OWED(i, was) host_owed(i, was)
+#else
+#define HOST_STEP(i, heard)
+#define HOST_OWED(i, was)
+#endif
+#endif
 
 void players_setup(uint8_t count) {
   uint8_t i;
@@ -48,9 +96,17 @@ void players_stage_reset(void) {
     p->life_lost = 0;
     p->kills = 0;
     p->anim = 0;                          /* (and its step bit: free to step at once) */
+#ifdef OWN_PREDICT
+#ifdef HOST
+    { uint8_t was = pred_owed[i]; pred_owed[i] = 0; HOST_OWED(i, was); }
+#endif
+#endif
     if (p->lives == 0) p->active = 0;     /* out of the match: co-op with no lives left; gone from a network
                                              match (netplay.c), the only way to 0 lives in a deathmatch */
   }
+#ifdef OWN_PREDICT
+  memset(pred_owed, 0, sizeof pred_owed); /* (steps sounded that the stage's end took) */
+#endif
 }
 
 /* write one player char; an enemy or fire under it starts dying */
@@ -154,7 +210,9 @@ void draw_players(void) {
  * beat. */
 #if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
 static player_t pred_q;                   /* the prediction's copy of a player (its x, y, anim, keys) */
-#define MOVED uint8_t
+#endif
+#ifdef OWN_PREDICT
+#define MOVED uint8_t                     /* 1: it stepped (the sound is the caller's) */
 #define MOVE_NO return 0
 #else
 #define MOVED void
@@ -162,7 +220,7 @@ static player_t pred_q;                   /* the prediction's copy of a player (
 #endif
 #if defined(PLAT_ASM_PREDICT) && defined(PLAT_RUNAHEAD)
 #define MOVE_SCOPE
-void move_player(player_t *p) ASM_ARGS;   /* (also the assembly predict_players', quiet) */
+uint8_t move_player(player_t *p) ASM_ARGS;   /* (also the assembly predict_players') */
 #else
 #define MOVE_SCOPE static
 #endif
@@ -184,8 +242,8 @@ MOVE_SCOPE MOVED move_player(player_t *p) ASM_ARGS {
   p->x = x;
   p->y = y;
   p->anim |= P_STEPPED;
-#if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
-  return 1;                               /* (the step's sound: players_anim_step's, not the prediction's) */
+#ifdef OWN_PREDICT
+  return 1;                               /* (the step's sound: players_anim_step's or the prediction's) */
 #else
   /* hook for walking animation (the original lost the direction here) */
   TONE(((uint16_t)((p->anim >> 1) + 2) << 8) | 0x0a, 14);
@@ -222,18 +280,27 @@ static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (
 }
 
 void predict_players(void) {
-  static uint8_t i, k, t, bit, *u;
+  static uint8_t i, k, t, n, bit, *u;
   static player_t *p;
+  if (!pred_n) return;                    /* nothing ahead (a run-ahead machine showing all it sent): the steps
+                                             owed kept, as the assembly keeps them */
   for (i = 0, bit = 1, p = players, u = under; i < MAX_PLAYERS; i++, bit <<= 1, p++) {
     if (!p->active || p->life_lost) continue;
     u += 4;                               /* (this one's are u - 4: draw_players' order) */
     t = net_table[i];
     if ((t >> 2) != net_slot || p->state >= P_DYING) continue;
     pred_q.x = p->x; pred_q.y = p->y; pred_q.anim = p->anim;
-    for (k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
+    for (n = 0, k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
       pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
-      move_player(&pred_q);
+      n += move_player(&pred_q);
     }
+#ifdef HOST
+    k = pred_owed[i];
+#endif
+    if (n > pred_owed[i]) { pred_owed[i]++; step_tone(p->anim); }   /* a step more than sounded: the newest (one a frame:
+                                                                 a delay raised by two catches up in the next) */
+    else pred_owed[i] = n;                /* fewer: those past n will not come (a wrong guess), no sound again */
+    HOST_OWED(i, k);
 #ifdef HOST
     pred_sx[i] = pred_q.x; pred_sy[i] = pred_q.y; pred_seen[i] = 1;
 #endif
@@ -253,14 +320,21 @@ void predict_players(void) {
  * animation (every 4th such frame) and raise life_lost at its end. */
 void players_anim_step(void) {
   static uint8_t i, beat;
+#ifdef OWN_PREDICT
+  static uint8_t *o;
+#endif
   static player_t *p;
   beat = tmr_player_anim.counter == 0;
   for (i = 0; i < MAX_PLAYERS; i++) {
     p = &players[i];
     if (!p->active) continue;
-#if defined(OWN_PREDICT) && !defined(PLAT_ASM_PREDICT)
-    if (p->state < P_DYING && move_player(p))   /* the walking sound (the original lost the direction here) */
-      TONE(((uint16_t)((p->anim >> 1) + 2) << 8) | 0x0a, 14);
+#ifdef OWN_PREDICT
+    if (p->state < P_DYING && move_player(p) && !STEP_QUIET) {   /* the walking sound (the original lost the direction
+                                                                   here), but for a step the prediction has sounded */
+      o = &pred_owed[i];
+      if (*o) { --*o; HOST_STEP(i, 1); }
+      else { step_tone(p->anim); HOST_STEP(i, 0); }
+    }
 #else
     if (p->state < P_DYING) move_player(p);
 #endif

@@ -75,7 +75,8 @@ uint8_t plat_keys_a(void) {
 uint8_t plat_keys_b(void) { return (scenario || menu_net) ? 0 : (uint8_t)(rand() & 0x1f); }
 uint8_t plat_key_char(void) { return 0; }
 uint8_t plat_break(void) { return 0; }
-void plat_tone(uint16_t ratio, uint8_t len) { (void)ratio; (void)len; tones++; }
+static unsigned long step_tones;          /* the steps' (player.c step_tone) in a game frame */
+void plat_tone(uint16_t ratio, uint8_t len) { tones++; if (len == 14 && (ratio & 0xff) == 0x0a && !title_mode) step_tones++; }
 void plat_delay(void) {}
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
 void plat_frame_sync(void) {}
@@ -299,6 +300,21 @@ static void record_replay_step(void) {
       if (pred_d) {
         printf("predict: delay %u, %lu shown frames checked, %lu differ (deaths, round ends, the map opened), %lu unexplained\n",
                pred_d, pred_checked, pred_wrong, pred_unexplained);
+        {                                 /* the steps' sounds: see pred_steps_line */
+          extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra,
+                               host_steps_lead;
+          printf("steps: %lu shown, %lu sounded ahead (%lu came, %.2f frames early on average; %lu did not), "
+                 "%lu when made, %lu sounds in all\n", host_steps, host_steps_early, host_steps_heard,
+                 host_steps_heard ? (double)host_steps_lead / host_steps_heard : 0.0, host_steps_extra,
+                 host_steps_late, step_tones);
+          /* every sound a step's, ahead or when made; one ahead that did not come is a figure shown
+           * where the agreed game never took it (counted in pred_wrong); those that came d frames
+           * early (less for one caught up a frame late, after a delay raised by two) */
+          if (step_tones != host_steps_early + host_steps_late || host_steps_extra > pred_wrong ||
+              (host_steps_heard && host_steps_lead < host_steps_heard * (pred_d - 1))) {
+            printf("steps: WRONG\n"); exit(3);
+          }
+        }
         if (pred_unexplained) exit(3);
       }
       if (rehash_out) {                   /* (the old hashes' mismatches are expected: only a failed write fails) */
@@ -431,15 +447,16 @@ static void setup_from_env(void) {
  * record the machine's state as the assembly took it and the picture, marks and drop poses it left
  * (tools/lockstep_zx.py PREDDUMP: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
  * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, bonus_present 1, then the draw
- * buffer 1000, dirty 96, player_flash 1 before and after). Exit status 1 on a difference. */
-extern uint8_t under[MAX_PLAYERS * 4], player_flash;
+ * buffer 1000, dirty 96, player_flash 1, pred_owed 4 before and after: the steps sounded ahead). Exit status 1
+ * on a difference. */
+extern uint8_t under[MAX_PLAYERS * 4], player_flash, pred_owed[MAX_PLAYERS];
 static int predcheck(const char *path) {
-  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 2 * (1000 + 96 + 1)];
-  unsigned long n = 0, bad = 0, moved = 0, skipped = 0;
+  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 2 * (1000 + 96 + 1 + 4)];
+  unsigned long n = 0, bad = 0, moved = 0, sounded = 0, skipped = 0;
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); return 2; }
   while (fread(r, 1, sizeof r, f) == sizeof r) {
-    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1, *post = pre + 1097;
+    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1, *post = pre + 1101;
     unsigned k;
     net_slot = r[5];
     memcpy(net_table, r + 6, 4);
@@ -450,24 +467,30 @@ static int predcheck(const char *path) {
     }
     memcpy(under, r + 138, 16);
     bonus_present = r[154];
-    memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096];
+    memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096]; memcpy(pred_owed, pre + 1097, 4);
     if (r[4] > PRED_WIN) { skipped++; continue; }   /* (a run-ahead build at delay 8, lead 0: 9 frames, past this ring) */
     if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }
     if (memcmp(pre, post, 1097)) moved++;
-    if (memcmp(draw_buf, post, 1000) || memcmp(dirty, post + 1000, 96) || player_flash != post[1096]) {
+    if (memcmp(pre + 1097, post + 1097, 4)) sounded++;
+    if (memcmp(draw_buf, post, 1000) || memcmp(dirty, post + 1000, 96) || player_flash != post[1096] ||
+        memcmp(pred_owed, post + 1097, 4)) {
       if (bad < 5) {
         unsigned i;
         printf("predcheck: call %lu differs (from %u, n %u):", n, r[3], r[4]);
         for (i = 0; i < 1000; i++) if (draw_buf[i] != post[i]) printf(" cell %u,%u C %02x asm %02x", i % 40, i / 40, draw_buf[i], post[i]);
         if (memcmp(dirty, post + 1000, 96)) printf(" (marks)");
         if (player_flash != post[1096]) printf(" (flash C %02x asm %02x)", player_flash, post[1096]);
+        if (memcmp(pred_owed, post + 1097, 4))
+          printf(" (owed C %u %u %u %u asm %u %u %u %u)", pred_owed[0], pred_owed[1], pred_owed[2], pred_owed[3],
+                 post[1097], post[1098], post[1099], post[1100]);
         printf("\n");
       }
       bad++;
     }
     n++;
   }
-  printf("predcheck: %lu calls, %lu that changed the picture, %lu differ, %lu past the host's ring skipped\n", n, moved, bad, skipped);
+  printf("predcheck: %lu calls, %lu that changed the picture, %lu the steps owed, %lu differ, %lu past the host's ring skipped\n",
+         n, moved, sounded, bad, skipped);
   return n && !bad ? 0 : 1;
 }
 
