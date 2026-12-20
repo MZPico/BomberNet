@@ -30,6 +30,8 @@ gone) apart; a run-ahead build's lead (the frames its picture is ahead of the ag
                                          KEYS or walking): the time from a key going down to the player's
                                          new cell written on A's screen, 150 moves (see tools/zx_keylag.py)
 (TURBO_MHZ, NEXT_28_MHZ: the emulated speeds, tools/zxemu.py)
+  TONELAG=40 ...                         A's player 1 taps a direction now and then, nobody else moves: the
+                                         time from the key going down to the step's sound starting, 40 steps
   KEYS=build/ref/dm4.bnr ...             the players' keys from a recording (A's local players
                                          are its players 1 and 2, B's 3 and 4): a busy match
   QUIET=1 ...                            tones off
@@ -699,6 +701,68 @@ class KeyLag:
               f'read -> written median {rd[len(rd) // 2]:.0f} ms', flush=True)
 
 
+class ToneLag:
+    """TONELAG: A's player 1 (key set A) waits until all is still (2 x delay + 8 frames), then taps a
+    free direction: down at a flush, up after the game's next key read (one frame's keys: one step);
+    the time from the key going down to the step's sound starting (plat_tone with the step's length
+    and ratio, core/player.c step_tone). Nobody else moves: every step sound is its."""
+    def __init__(self, m, n):
+        self.m, self.n = m, n
+        self.IR, self.TONE = m.S('_input_read'), m.S('_plat_tone')
+        for x in (self.IR, self.TONE): m.z.set_breakpoint(x)
+        self.rng = __import__('random').Random(1)
+        self.state, self.rest, self.key, self.press, self.last_read = 'rest', 8, None, None, None
+        self.trials, self.silent, self.extra = [], 0, 0
+        self.player = seats(m)[0][0]
+
+    def drive(self, m, f):
+        if self.state == 'wait':
+            self.rest -= 1
+            if self.rest <= 0:
+                if self.press: self.silent += 1             # (a step the game did not take: no sound)
+                self.state, self.press, self.rest = 'rest', None, 1
+        elif self.state == 'rest':
+            self.rest -= 1
+            p = m.rd('_players', 64)[self.player * 16:self.player * 16 + 7]
+            if self.rest <= 0 and p[0] and p[5] < 6:
+                sh, (x, y) = m.rd('_shadow_vram', 960), (p[3], p[4])
+                free = [d for d in KeyLag.DIRS if not any(sh[(y + d[2] + j) * 40 + x + d[1] + i] in (0x80, 0x88, 0x89)
+                                                          for i in (0, 1) for j in (0, 1))]
+                if free:
+                    self.key, self.state = self.rng.choice(free)[3], 'down'
+                    self.press = [self.last_read if self.last_read else m.z.now(), None]
+                else: self.rest = 1
+        return {self.key} if self.key else set()
+
+    def hit(self, pc):
+        m = self.m
+        if pc == self.IR:
+            self.last_read = m.z.now()
+            if self.state == 'down':                        # read: let go (the next flush's keys: none)
+                self.press[1] = m.z.now(); self.key = None; m.keys(())
+                self.state, self.rest = 'wait', 2 * m.r8('_net_delay') + 8
+        elif pc == self.TONE:
+            ln, ratio = m.z.read16(m.z.sp + 2) & 0xff, m.z.read16(m.z.sp + 4)
+            if ln != 14 or ratio & 0xff != 0x0a or not m.in_match(): return
+            if self.press and self.press[1] is not None:
+                self.trials.append((self.press[0], self.press[1], m.z.now())); self.press = None
+            else: self.extra += 1                          # (a sound with no tap waiting for it)
+
+    def done(self): return len(self.trials) >= self.n
+
+    def report(self, label):
+        rng, samp = self.rng, []
+        for i in range(20000):
+            tp, tr, tw = self.trials[i % len(self.trials)]
+            samp.append((tw - rng.uniform(tp, tr)) / 3546.9)
+        samp.sort()
+        q = lambda v: samp[min(len(samp) - 1, int(len(samp) * v))]
+        rd = sorted((tw - tr) / 3546.9 for tp, tr, tw in self.trials)
+        print(f'{label}: {len(self.trials)} steps, {self.silent} taps without a sound, {self.extra} sounds without a tap; '
+              f'key down -> step sound: min {samp[0]:.0f} ms, median {q(.5):.0f}, mean {sum(samp) / len(samp):.0f}, '
+              f'90% {q(.9):.0f}, max {samp[-1]:.0f}; read -> sound median {rd[len(rd) // 2]:.0f} ms', flush=True)
+
+
 # ---- one match: N steps of play (or BREAK_AT / CUT_AT) ----
 if E('RUNAHEAD') == '0' and a.ra: a.wr('_net_runahead_cap', [0])   # (tcp_present set it at the start)
 for m in MS:
@@ -714,6 +778,10 @@ else:
 kl = None
 if E('KEYLAG'):
     kl = KeyLag(a, int(E('KEYLAG'))); DRIVE[a] = kl.drive
+elif E('TONELAG'):
+    kl = ToneLag(a, int(E('TONELAG'))); DRIVE[a] = kl.drive
+    for m in MS:
+        if m is not a: DRIVE[m] = lambda m, f: set()     # (only A's player 1 steps)
     N = 100000                                              # until the moves are timed
 IP, UB, SYNC = a.S('_input_poll'), a.S('_update_bombs'), a.S('_plat_frame_sync')
 for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
@@ -723,7 +791,7 @@ PD_AT = a.S('_predict_players') if PDF else None
 pd_open, pd_n, pd_bonus = None, 0, 0
 if PDF: a.z.set_breakpoint(PD_AT)
 def pd_state(m):
-    return m.rd('_draw_buf', 1000) + m.rd('_dirty', 96) + m.rd('_player_flash', 1)
+    return m.rd('_draw_buf', 1000) + m.rd('_dirty', 96) + m.rd('_player_flash', 1) + m.rd('_pred_owed', 4)
 for x in PROF: a.z.set_breakpoint(x)
 prof, pcalls, open_calls, last, work, netw = {}, {}, {}, {}, [], []
 fa0 = a.r16('_frame_no')
@@ -802,7 +870,7 @@ ra_summary()
 if kl:
     sp = a.z.turbo() * 3.5
     kl.report(f'A ({sp:.1f} MHz, {"run-ahead" if a.ra and a.r8("_net_runahead_cap") else "lockstep"}, delay {a.r8("_net_delay")})')
-    check(kl.done(), f'KEYLAG: {kl.n} moves timed')
+    check(kl.done(), f'{"KEYLAG" if isinstance(kl, KeyLag) else "TONELAG"}: {kl.n} moves timed')
 for m in MS: DRIVE.pop(m, None); m.keys(())
 if BREAK_AT:
     until(lambda: a.has('MATCH RUNNING - YOU PLAY NEXT'), 600, 'A: back in its lobby')

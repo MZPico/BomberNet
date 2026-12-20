@@ -60,18 +60,21 @@ for f in HEADERS + FILES:
         ALIAS[m.group(2)] = m.group(1)                    # tcp_esp01.c: #define tcp_open command_open
     for blk in re.finditer(r'__asm\b(.*?)__endasm', src, re.S):
         LABELS.update(re.findall(r'^\s*_(\w+):', blk.group(1), re.M))
+FAST = set()                                              # the one argument in HL: nothing pushed
+for f in HEADERS + FILES:
+    FAST.update(re.findall(r'\b(\w+)\s*\([^;{}()]*\)[^;{}()]*?\b__z88dk_fastcall\b', blank(open(f, encoding='latin-1').read())))
 for f in FILES:
     src = open(f, encoding='latin-1').read()
     for blk in re.finditer(r'__asm\b(.*?)__endasm', src, re.S):
         for m in CALL.finditer(re.sub(r';[^\n]*', '', blk.group(1))):
-            name = m.group(1); c_name = ALIAS.get(name, name)
+            name = m.group(1); c_name = name if name in PARAMS else ALIAS.get(name, name)   # (game.h: #define TONE plat_tone)
             line = src.count('\n', 0, blk.start(1) + m.start()) + 1
             if name in LABELS: continue
             if c_name not in PARAMS:
                 print(f'{os.path.relpath(f, ROOT)}:{line}: the assembly calls {name}, which has no prototype here: '
                       f'declare it (ASM_ARGS when it takes arguments)')
                 fails += 1
-            elif PARAMS[c_name] not in ('', 'void') and c_name not in marked:
+            elif PARAMS[c_name] not in ('', 'void') and c_name not in marked and c_name not in FAST:
                 print(f'{os.path.relpath(f, ROOT)}:{line}: the assembly calls {name}, which takes arguments: declare it ASM_ARGS')
                 fails += 1
 for f in FILES:

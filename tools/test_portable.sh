@@ -31,11 +31,12 @@ for r in tests/recordings/*.bnr; do
 done
 # the own-player prediction (core/player.c), every player taken as local: the hashes unchanged with the
 # figures drawn ahead, and every figure shown where the agreed game has it the delay later, but for
-# deaths, round ends and the map opened (c/platform/host/sim.c, SIM_PREDICT)
+# deaths, round ends and the map opened; the local steps' sounds come with the prediction, d frames early
+# (c/platform/host/sim.c, SIM_PREDICT)
 for r in tests/recordings/*.bnr; do
   for d in 1 3 8; do
-    out=$(SIM_REPLAY=$r SIM_PREDICT=$d build/portable/sim_native 2>&1 | grep -E "replay: end|predict: delay" | tr '\n' ' ')
-    case "$out" in *" 0 shown frames checked"*) fail=1 ;; *" 0 mismatches"*" 0 unexplained"*) ;; *) fail=1 ;; esac
+    out=$(SIM_REPLAY=$r SIM_PREDICT=$d build/portable/sim_native 2>&1 | grep -E "replay: end|predict: delay|steps:" | tr '\n' ' ')
+    case "$out" in *" 0 shown frames checked"*|*WRONG*) fail=1 ;; *" 0 mismatches"*" 0 unexplained"*) ;; *) fail=1 ;; esac
     printf '%-36s d=%u   %s\n' "$r" $d "${out:-no result}"
   done
 done

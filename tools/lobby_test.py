@@ -9,7 +9,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -1153,6 +1153,42 @@ def delay8(port):
         r.close()
 
 
+def stepsound(port):
+    """the own-player prediction's step sound: a lockstep machine (B) and a run-ahead one (A), both walking;
+    each sounds its own player's steps when the prediction takes them, about the delay earlier than the agreed
+    frames (netsim's steps, its own players': core/player.c host_step), and the other's when they are made;
+    every sound a step's, none twice"""
+    build_ra()
+    r = Relay(port + 70, RELAY_COUNTDOWN_S=2, RELAY_DELAY=3)
+    try:
+        a, b = Machine('A', port + 70, binary=NETSIM_RA), Machine('B', port + 70)
+        code = host(a); join(b, code)
+        start(a, (a, b))
+        steps0 = {m: [int(v) for v in m.get('steps').split(',')] for m in (a, b)}
+        for n in range(24):                                 # about 7 s: each walks a direction for 0.3 s, then the next
+            for i, m in enumerate((a, b)): m.cmd(f'mkeys {(DOWN, LEFT, RIGHT, UP)[(n + 2 * i) % 4]:x}')
+            time.sleep(0.3)
+        for m in (a, b): m.cmd('mkeys 0')
+        time.sleep(1.0)
+        mine = []
+        for m in (a, b):
+            shown, early, heard, lead, late, extra, sounds = (v - w for v, w in zip((int(v) for v in m.get('steps').split(',')), steps0[m]))
+            d = int(m.get('delay'))
+            print(f'  {m.name}: {shown} steps shown, {early} sounded ahead ({heard} came, {lead / max(heard, 1):.2f} frames '
+                  f'early), {late} when made, {extra} that did not come; {sounds} sounds; delay {d}', flush=True)
+            assert shown >= 20, f'{m.name}: only {shown} steps'
+            mine.append((shown, sounds - early - late))
+            assert late <= 2 and extra <= 2 and heard >= shown - 2, f'{m.name}: its steps not sounded ahead'
+            assert 0.8 <= lead / heard <= 3, f'{m.name}: the sounds {lead / heard:.2f} frames early (delay {d}, the room 3)'
+        for (shown, others), m, o in zip(mine, (a, b), (b, a)):   # the others' sounds: the other machine's steps, as
+            n = mine[o is b][0]                                     # made (A: as shown, the run-ahead's guesses theirs)
+            assert abs(others - n) <= (1 if m is b else n // 10), f'{m.name}: {others} sounds for {o.name}\'s {n} steps'
+        end_match((a, b))
+        compare((a, b), 'the match')
+    finally:
+        r.close()
+
+
 def tones(port):
     """the menu's tone for a key the relay acts on in the lobby and the list (its next line answers the press),
     none for one it does not: UP on the list's first room, a joiner's arrows, SPACE in the countdown"""
@@ -1223,7 +1259,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan}
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound}
 
 # ---------------- the title's and the entries' keys ----------------
 

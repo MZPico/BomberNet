@@ -90,7 +90,12 @@ uint8_t plat_key_char(void) {
   if (typing[type_pos] && (type_tick & 3) < 2) return (uint8_t)typing[type_pos];
   return 0;
 }
-void plat_tone(uint16_t ratio, uint8_t len) { (void)len; if (ratio == 0x0a0a) tones++; else if (title_mode) oktones++; }   /* (a match's sounds apart) */
+static unsigned long step_tones;                 /* the steps' (core/player.c step_tone) in a match */
+void plat_tone(uint16_t ratio, uint8_t len) {
+  if (ratio == 0x0a0a) tones++;
+  else if (title_mode) oktones++;                /* (a match's sounds apart) */
+  else if (len == 14 && (ratio & 0xff) == 0x0a) step_tones++;
+}
 void plat_delay(void) { usleep(20000); }
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
 void plat_init(void) {}
@@ -155,9 +160,9 @@ static void read_commands(void) {
 }
 
 static void report(void) {
-  static char last[320], rows[8][32];
+  static char last[400], rows[8][32];
   static uint8_t hl = 0xff;
-  char s[320];
+  char s[400];
   uint8_t r;
   snprintf(s, sizeof(s), "S menu %u title %u frame %u hash %04x active %u abort %u slot %u total %u table %02x%02x%02x%02x delay %u "
            "code %.4s mode %u wins %u%u%u%u score %u,%u,%u,%u seed %04x p1 %u,%u,%u p2 %u,%u,%u bombs %u%u%u%u "
@@ -171,6 +176,15 @@ static void report(void) {
            bombs[0].state, bombs[1].state, bombs[2].state, bombs[3].state,
            stage, players[0].lives, players[1].lives, players[2].lives, players[3].lives,
            players[0].active, players[1].active, players[2].active, players[3].active, net_win_over, tones, oktones);
+#ifdef OWN_PREDICT
+  {                                              /* the steps' sounds (core/player.c host_step): shown, sounded ahead,
+                                                    of those come, the frames early summed, sounded when made, the
+                                                    ahead ones that did not come; the sounds */
+    extern unsigned long host_steps, host_steps_early, host_steps_heard, host_steps_late, host_steps_extra, host_steps_lead;
+    snprintf(s + strlen(s), sizeof(s) - strlen(s), " steps %lu,%lu,%lu,%lu,%lu,%lu,%lu", host_steps, host_steps_early,
+             host_steps_heard, host_steps_lead, host_steps_late, host_steps_extra, step_tones);
+  }
+#endif
 #ifdef PLAT_RUNAHEAD
   if (net_active && !title_mode) snprintf(s + strlen(s), sizeof(s) - strlen(s), " lead %u", net_runahead_lead());
   snprintf(s + strlen(s), sizeof(s) - strlen(s), " ra_shown %u ra_wrong %u ra_off %u", ra_shown, ra_wrong, ra_off);

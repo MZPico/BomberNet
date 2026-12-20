@@ -381,16 +381,19 @@ hr_done:
 /* predict_players (core/player.c has it in C, the reference): each local
  * player stepped on a copy over the keys sent (pred_ring from pred_from,
  * pred_n of them) as move_player steps (a run-ahead build calls it, on pp_v
- * as a player record, quiet); a figure that ends elsewhere is moved there in
+ * as a player record); a step more than pred_owed has sounded sounded (as
+ * the C one); a figure that ends elsewhere is moved there in
  * the picture: the agreed cells get back what was under them where the
  * figure still is, the figure drawn at the guess, its groups marked, its drop
  * pose colour dropped; a bonus picked up in the frame not put back (not on
- * the run-ahead build: no room). pp_v: 2 keys, 3 x, 4 y, 6 anim (a player record's
- * places), 7 the ring column, 9-10 the under pointer, 11 the bit. */
+ * the run-ahead build: no room). pp_v: 0-1 the player's pred_owed, 2 keys, 3 x, 4 y,
+ * 6 anim (a player record's places), 7 the ring column, 8 the steps taken, 9-10 the
+ * under pointer, 11 the bit. */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
 static uint8_t pp_v[12];
+extern uint8_t pred_owed[MAX_PLAYERS];        /* (core/player.c: the steps sounded ahead) */
 #ifdef PLAT_RUNAHEAD
-void move_player(player_t *p) ASM_ARGS;
+uint8_t move_player(player_t *p) ASM_ARGS;
 #endif
 #ifdef PLAT_RUNAHEAD
 extern uint16_t shown, sent_to;                /* (core/netplay.c) */
@@ -399,6 +402,25 @@ extern uint8_t ra_dropped;
 extern uint16_t net_frame;
 extern uint8_t ahead;
 #endif
+/* the step sound (core/player.c step_tone, the reference): its pitch from the animation */
+void step_tone(uint8_t anim) __z88dk_fastcall __naked {
+  (void)anim;
+  __asm
+    ld   a,l
+    srl  a
+    add  a,2
+    ld   h,a
+    ld   l,0x0a
+    push hl                                    ; ((anim >> 1) + 2) << 8 | 0Ah
+    ld   l,14
+    push hl
+    call _plat_tone
+    pop  hl
+    pop  hl
+    ret
+  __endasm;
+}
+
 void predict_players(void) __naked {
   __asm
 #ifdef PLAT_RUNAHEAD
@@ -460,6 +482,9 @@ pp_skip:
     ret
 pp_one:
     ld   a,(hl)
+    ld   de,_pred_owed-_net_table
+    add  hl,de
+    ld   (_pp_v+0),hl                          ; this player: its pred_owed
     ld   e,a
     rrca
     rrca
@@ -484,23 +509,24 @@ pp_one:
     ld   b,a
     ld   a,(_pred_from)
     ld   c,a
+    xor  a
+    ld   (_pp_v+8),a                           ; the steps taken
 #ifdef PLAT_RUNAHEAD
-    ld   a,1
-    ld   (_sim_quiet),a
 pp_step:
     push bc
     call pp_key
     ld   (_pp_v+2),a
     ld   hl,_pp_v
     push hl
-    call _move_player
+    call _move_player                          ; -> L: 1 when it stepped
     pop  af
+    ld   a,l
+    ld   hl,_pp_v+8
+    add  a,(hl)
+    ld   (hl),a
     pop  bc
     inc  c
     djnz pp_step
-    xor  a
-    ld   (_sim_quiet),a
-    ld   de,(_pp_v+3)
 #else
 pp_step:
     ld   hl,_pp_v+6
@@ -545,6 +571,9 @@ pp_go:
     pop  af
     ld   hl,_pp_v+6
     set  0,(hl)
+    inc  hl
+    inc  hl
+    inc  (hl)                                  ; pp_v+8: a step
     jr   pp_cont
 pp_stay:
     pop  de
@@ -553,6 +582,19 @@ pp_cont:
     djnz pp_step
     ld   (_pp_v+3),de
 #endif
+    ld   hl,(_pp_v+0)                          ; the step sound (player.c pred_owed): more steps than
+    ld   a,(_pp_v+8)                           ; sounded, the newest sounded; fewer, those past forgotten
+    cp   (hl)
+    jr   z,pp_heard
+    jr   c,pp_fewer
+    inc  (hl)
+    ld   l,(ix+6)
+    call _step_tone
+    jr   pp_heard
+pp_fewer:
+    ld   (hl),a
+pp_heard:
+    ld   de,(_pp_v+3)
     ld   l,(ix+3)
     ld   h,(ix+4)
     or   a

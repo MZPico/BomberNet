@@ -369,6 +369,31 @@ count from the flush the key went down after to the flush that shows it):
 stays 0, so without the prediction its figure waited d + 1 of its slow
 frames.)
 
+The step's sound goes with the figure (after 0.4.0-rc3): a local player's
+step sounds when the prediction first takes it, not when the agreed frame
+does, d frames later (`step_tone` and `pred_owed`, core/player.c; the
+assembly does the same). Each player counts the steps it has sounded that the
+frames shown have not made yet; such a step makes no sound when it is made.
+When the prediction has fewer steps than were sounded (a wrong guess) the
+ones past it are forgotten, never sounded again; a step it did not see coming
+(the map opened) sounds when made. A run-ahead machine counts the frame it
+shows, once, as it plays that frame's other sounds. The other players' steps
+and every other sound (bombs, fire, deaths, pickups) stay where they were;
+the tones are the same, as many and as long (the 48K's beeper blocks the CPU
+for each: 13 ms a step), only earlier. Key down to the step's sound
+(`TONELAG=40 tools/lockstep_zx.py`, a local relay at `RELAY_DELAY`; one tap,
+one step, nobody else moving; median):
+
+| delay | ZX 48K before | ZX 48K now | ZX Next at turbo (run-ahead) before | now |
+|---|---|---|---|---|
+| 3 | 213 ms | 44 ms | 213 ms | 34 ms |
+| 8 | 509 ms | 45 ms | | |
+
+In the simulator's replays (`SIM_PREDICT`, every player local) a step
+sounds the delay early in 97 % of the cases; the rest sound when made (a
+stage's first frame, before any prediction) or, a few, ahead for a step that
+does not come (a death).
+
 A guess is wrong only when something the prediction leaves out happens:
 the player dies (about 90 % of the cases: the figure walked on and goes back
 to where it died), the frames ahead have no logic (a round's or a stage's
