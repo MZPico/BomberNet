@@ -1258,6 +1258,9 @@ class LastingRoom:
             e.member.in_match, e.member.setup_sent = True, False
             e.member.sent_at.clear()             # a NOP still on its way is no round trip after the match
             e.member.queue(self.module.setup(self), "setup")
+        # the replay record starts with the deal: a member lost before frame 0 (its window full) is in it
+        self.replay, self.gone_events = [], []
+        self.setup_hex = self.module.setup(self).hex()
         self.state, self.start_by = STARTING, now + FLAGS_WAIT_S
         trace(f"room {self.code}: deal {[(e.slot, e.member.conn.platform) for e in self.roster]}, "
               f"table {self.table}, delay {self.delay}")
@@ -1274,8 +1277,6 @@ class LastingRoom:
         self.hash_high = -1
         self.matches += 1
         self.desync = None
-        self.replay, self.gone_events = [], []
-        self.setup_hex = self.module.setup(self).hex()
         self.last_input = now
         for e in self.roster:
             e.last_seen = now
@@ -1423,7 +1424,10 @@ class LastingRoom:
         if not force and now - at < DESYNC_WAIT_S and not all(e.slot in hs for e in live):
             return
         print(self.desync_report(frame), flush=True)   # (always, not only with RELAY_TRACE: which machine, when)
-        print(f"room {self.code}: DESYNC replay {json.dumps(self.desync_replay(frame), separators=(',', ':'))}", flush=True)
+        try:                                     # (never in the void's way)
+            print(f"room {self.code}: DESYNC replay {json.dumps(self.desync_replay(frame), separators=(',', ':'))}", flush=True)
+        except Exception as err:
+            print(f"room {self.code}: DESYNC replay failed: {err!r}", flush=True)
         for x in live:
             x.member.post({"op": "desync", "frame": frame})
         self.back_to_lobby(now, "DESYNC - MATCH VOID")
