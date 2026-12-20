@@ -50,7 +50,7 @@ extern char lobby_lines[8][31];
 extern uint8_t lobby_hl;
 
 static uint8_t keys_a, keys_b, break_down, ret_down, tap_keys, gap_keys;
-static unsigned tones;                           /* plat_tone calls (the entry's error tone) */
+static unsigned tones, oktones;                  /* plat_tone calls: the entry's error tone; the others */
 static char typing[16];
 static uint8_t type_pos, type_tick;
 static unsigned long ms_frame = 60;
@@ -70,7 +70,7 @@ uint8_t plat_key_char(void) {
   if (typing[type_pos] && (type_tick & 3) < 2) return (uint8_t)typing[type_pos];
   return 0;
 }
-void plat_tone(uint16_t ratio, uint8_t len) { (void)len; if (ratio == 0x0a0a) tones++; }   /* the error tone */
+void plat_tone(uint16_t ratio, uint8_t len) { (void)len; if (ratio == 0x0a0a) tones++; else oktones++; }
 void plat_delay(void) { usleep(20000); }
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
 void plat_init(void) {}
@@ -141,7 +141,7 @@ static void report(void) {
   uint8_t r;
   snprintf(s, sizeof(s), "S menu %u title %u frame %u hash %04x active %u abort %u slot %u total %u table %02x%02x%02x%02x delay %u "
            "code %.4s mode %u wins %u%u%u%u score %u,%u,%u,%u seed %04x p1 %u,%u,%u p2 %u,%u,%u bombs %u%u%u%u "
-           "stage %u lives %u%u%u%u playing %u%u%u%u winover %u errtones %u",
+           "stage %u lives %u%u%u%u playing %u%u%u%u winover %u errtones %u tones %u",
            title_mode && shadow_vram[(SCREEN_H - PLAT_ROWS + 20) * SCREEN_W + 3] == T_ARR_UP,   /* the title's menu, not the lobby */
            title_mode, frame_no, state_hash, net_active, net_abort, net_slot, net_total,
            net_table[0], net_table[1], net_table[2], net_table[3], net_delay, net_code, game_mode,
@@ -150,7 +150,7 @@ static void report(void) {
            players[0].x, players[0].y, players[0].state, players[1].x, players[1].y, players[1].state,
            bombs[0].state, bombs[1].state, bombs[2].state, bombs[3].state,
            stage, players[0].lives, players[1].lives, players[2].lives, players[3].lives,
-           players[0].active, players[1].active, players[2].active, players[3].active, net_win_over, tones);
+           players[0].active, players[1].active, players[2].active, players[3].active, net_win_over, tones, oktones);
 #ifdef PLAT_RUNAHEAD
   if (net_active && !title_mode) snprintf(s + strlen(s), sizeof(s) - strlen(s), " lead %u", net_runahead_lead());
   snprintf(s + strlen(s), sizeof(s) - strlen(s), " ra_shown %u ra_wrong %u ra_off %u", ra_shown, ra_wrong, ra_off);
