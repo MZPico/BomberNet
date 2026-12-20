@@ -536,12 +536,14 @@ static uint8_t lb_ack;                /* lobby frames left for the relay to answ
                                          a highlighted row's LINE, the rows a key changes (the cursor, the
                                          mode, LISTED, REMOVE, a joiner's own row: AWAY, SITS OUT; the list's
                                          room; the room picked, as it opens: kept across the join), or FLAGS
-                                         changed (the countdown's start and end). A key the relay does nothing
-                                         with is silent: a joiner's arrows, UP on the list's first room, SPACE
-                                         in the countdown (its lines are not highlighted). (lb_keys is kept
-                                         across a join too: the list's SPACE held into the room is no press) */
+                                         changed (the countdown's start and cancel). A key the relay does
+                                         nothing with is silent: a joiner's arrows, UP on the list's first
+                                         room, a member's keys but BREAK in the countdown. (lb_keys is kept
+                                         across a join too: the list's SPACE held into the room arms no tone
+                                         here; the relay, starting a member at keys 0, sees it pressed) */
 static uint8_t lb_ans;                /* a press answered: the messages just read */
-#define LB_ACK 16                     /* (1 s: the slowest link's round trip and more) */
+#define LB_ACK 24                     /* (1.4 s: a list's pick takes two round trips, at the delay's most
+                                         8 x 60 ms each, and the join) */
 static uint8_t lb_chosen[4];          /* the host's chosen code for HELLO; zeros: a random one */
 static uint8_t lb_msg[32];            /* a message in or out (static: off the stack) */
 
@@ -778,13 +780,13 @@ static uint8_t lobby(void) {
       }
     }
     if (lb_ans) {                     /* a press answered: its tone */
-      if (lb_ack) key_tone();
+      if (lb_ack && !lb_setup) key_tone();   /* (not FLAGS off as the match starts) */
       lb_ack = lb_ans = 0;
     }
     if (lb_go) {                      /* leave the list, join the room; full meanwhile: the list again */
       lobby_leave();
       r = lobby_join(net_code);
-      if (r == 7) r = lobby_join("LIST");
+      if (r == 7) { lb_ack = 0; r = lobby_join("LIST"); }   /* (the list's lines answer nothing) */
       if (r) return 0;
       continue;
     }
@@ -824,7 +826,11 @@ static uint8_t lobby(void) {
         lb_brk = 0;
       }
     } else lb_brk = 1;
-    if (k & (uint8_t)~lb_keys) lb_ack = LB_ACK;   /* a press going up */
+    r = k & (uint8_t)~lb_keys;        /* the presses going up; in a member's countdown only BREAK acts (the
+                                         countdown's end would answer the others: FLAGS off, rows; a host that
+                                         joined, armed to remove, gets no tone for disarming) */
+    if ((lb_flags & FLAG_BREAK) && menu_net != NET_HOST) r &= KEY_BREAK;
+    if (r) lb_ack = LB_ACK;
     else if (lb_ack) lb_ack--;
     if (k != lb_keys || lb_count != lb_acked) {
       lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys = k; lb_msg[2] = lb_acked = lb_count;

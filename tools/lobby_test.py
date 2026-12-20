@@ -332,9 +332,12 @@ def listed(port):
     wait(lambda: e.hl[5] and e.hl[6], 5, 'E: the highlight on A\'s room (two lines)')
     f, g, h = Machine('F', port), Machine('G', port), Machine('H', port)
     for m in (f, g, h): join(m, a.get('code'))              # A's room full now; E's view is older (RELAY_LIST_S)
+    t = int(e.get('tones'))
     e.tap(SPACE)
     wait(lambda: e.has('ROOM NOT FOUND OR FULL'), 10, 'E: ROOM NOT FOUND OR FULL')
     wait(lambda: e.has('OPEN ROOMS'), 10, 'E: the list again')
+    time.sleep(0.6)
+    assert int(e.get('tones')) == t, 'E: a tone for the pick that failed'
 
 
 def pages(port):
@@ -1192,6 +1195,14 @@ def tones(port):
     wait(lambda: b.has('MACHINE 1 STARTS'), 10, "B back in A's room")
     time.sleep(0.6)
     assert n(b) == tb, f'B: {n(b) - tb} tones as the room opened (a press from before the leave)'
+    wait(lambda: a.has('SPACE START'), 5, 'A: SPACE START again')
+    a.tap(SPACE)                                           # keys that do nothing just before the start: FLAGS
+    wait(lambda: b.has('MATCH STARTS IN 1'), 5, 'B: 1 s left')   # off and SETUP must not answer them
+    time.sleep(0.9); ta, tb = n(a), n(b)
+    a.keys(DOWN); b.keys(DOWN); time.sleep(0.05); a.keys(0); b.keys(0)
+    wait(lambda: not a.title() and not b.title(), 6, 'the match started')
+    time.sleep(0.3)
+    assert (n(a), n(b)) == (ta, tb), f'tones for DOWN as the match started: A {n(a) - ta}, B {n(b) - tb}'
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,

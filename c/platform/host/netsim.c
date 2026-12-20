@@ -70,7 +70,7 @@ uint8_t plat_key_char(void) {
   if (typing[type_pos] && (type_tick & 3) < 2) return (uint8_t)typing[type_pos];
   return 0;
 }
-void plat_tone(uint16_t ratio, uint8_t len) { (void)len; if (ratio == 0x0a0a) tones++; else oktones++; }
+void plat_tone(uint16_t ratio, uint8_t len) { (void)len; if (ratio == 0x0a0a) tones++; else if (title_mode) oktones++; }   /* (a match's sounds apart) */
 void plat_delay(void) { usleep(20000); }
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
 void plat_init(void) {}
