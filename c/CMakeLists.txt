@@ -52,7 +52,7 @@ elseif(PLATFORM STREQUAL "zx128")
     else()
         message(FATAL_ERROR "unknown ZX128_NET ${ZX128_NET}")
     endif()
-    set(PLAT_FIRST "${PLAT_DIR}/tcp_bank6.c")
+    set(PLAT_FIRST "${PLAT_DIR}/tcp_bank6.c" "${PLAT_DIR}/snap_bank.c")   # (snap_bank.c: below C000h too)
     set(PLAT_SOURCES "${PLAT_DIR}/plat_zx.c" "${PLAT_DIR}/tables.c"
                      "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c" "${CPU_DIR}/netline.c")
     set(OUT_SUFFIX tap)

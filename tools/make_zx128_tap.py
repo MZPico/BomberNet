@@ -50,6 +50,7 @@ def sym(mapf, name):
 game, mapf, bank6, out = open(sys.argv[1], 'rb').read(), sys.argv[2], open(sys.argv[3], 'rb').read(), sys.argv[4]
 page6, start = sym(mapf, 'zx128_page6'), sym(mapf, 'zx128_start')
 assert page6 < 0xc000 and start < 0xc000
+assert sym(mapf, 'sb_b4') < 0xc000   # the snapshot's copy in bank 4 (platform/zx/snap_bank.c, its last byte)
 prog = basic_line(10, bytes([T['CLEAR']]) + val(23999), load_code(), usr(page6), load_code(), usr(start))
 tap = header(0, 'BomberNet', len(prog), 10, len(prog)) + tap_block(0xff, prog)
 tap += header(3, 'bomber', len(game), 24000, 32768) + tap_block(0xff, game)

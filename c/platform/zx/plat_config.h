@@ -24,6 +24,8 @@
                                    Next or an eLeMeNt that bank 6 found and set to turbo (ZX128_TURBO_AT, tcp_bank6.c);
                                    at 3.5 MHz the lead stays 0 */
 #define ZX128_TURBO_AT 0x5dbf   /* bank 6 writes 1 there when it set the CPU to 14 MHz or more, else 0 */
+#define PLAT_SNAP_BANK 4        /* the snapshot of the run-ahead in RAM bank 4, not in the program (snap_bank.c):
+                                   about 1.2 KB of code and variables less above C000h */
 #else
 #define NET_PLATFORM "zx-spectrum-48k"
 #endif

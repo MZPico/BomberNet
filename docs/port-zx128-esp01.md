@@ -45,6 +45,21 @@ at C000h), the network driver a program of its own at C000h in bank 6.
   the caller's stack back. BANKM (5B5Ch) is kept with port 7FFDh, as the
   ROM pages by it. Before the first call the signature is read from bank 6:
   on a machine without bank 6 the network is just absent.
+- The run-ahead's snapshot (`docs/rollback-plan.md`; used only on a Next
+  or an eLeMeNt at turbo) lives in RAM bank 4, not in the program:
+  `c/platform/zx/snap_bank.c`, linked after `tcp_bank6.c`, below C000h,
+  copies the parts `snap_parts` (core/game.c) lists, end to end from C000h
+  of bank 4, through 128 bytes of the staging buffer (5D00h-5D7Fh), with
+  its own stack from 5DAAh down while bank 4 is in (interrupts on: the
+  ROM's IM 1 routine pushes on it), BANKM with the port, the paging put
+  back as found. Bank 4: bank 6 is the driver's, 7 the shadow screen and
+  the 128 editor's; uncontended on the 128K and +2, contended on the
+  +2A/+3, which never run ahead. That took about 2.2 KB out of the program
+  (the 1.2 KB snapshot and the plain copy's code), at about 2.5 ms more a
+  save or a restore at 22.5 MHz in `tools/zxemu.py` (3.7-4.2 ms against
+  1.5-1.7; the emulator keeps the 3.5 MHz contention at turbo, and the
+  copy and its buffer are in bank 5). No `snap_map` there: nothing on the
+  Spectrum reads the agreed map.
 - `tools/make_zx128_tap.py` writes the tape: `CLEAR 23999`, the game, a
   routine in the game that pages bank 6 in, the driver, a routine that
   pages bank 0 back and starts the game. With RAMTOP at 23999 BASIC has

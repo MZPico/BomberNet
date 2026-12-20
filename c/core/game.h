@@ -306,7 +306,14 @@ extern uint8_t sim_guessed;                   /* the live state is a guess; the 
 #define TONE(code, len) (sim_quiet ? (void)0 : plat_tone(code, len))
 void snap_save(void);                         /* the simulation's state, the agreed frame's */
 void snap_restore(void);
+#ifdef PLAT_SNAP_BANK                          /* the snapshot in a RAM bank (the 128K, platform/zx/snap_bank.c) */
+typedef struct { const void *p; uint16_t n; } snap_part_t;
+extern const snap_part_t snap_parts[];        /* what it holds: address and size, up to a size of 0 */
+void snap_bank_save(void);                    /* the parts into the bank */
+void snap_bank_restore(void);                 /* and back */
+#else
 const uint8_t *snap_map(void);                /* the agreed frame's map (the live one when nothing is guessed) */
+#endif
 uint8_t net_runahead_step(void);              /* a frame of a network match on this machine: 1 when it did it all */
 extern uint8_t net_runahead_cap;              /* the lead allowed at most (a switch; 0: plain lockstep) */
 uint8_t net_runahead_lead(void);              /* frames the screen is ahead of the agreed one (the tests) */
