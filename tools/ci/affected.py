@@ -50,7 +50,7 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^(st_|make_st|build_st)', {'st'}),
     (r'^(pc_|build_pc)', {'pc'}),
     (r'^(web|build_web|browser_|webpage)', {'web'}),
-    (r'^(build_host\.sh|test_portable\.sh|softnet_test\.sh|sim6502\.py|build_netsim\.sh|lobby_test\.py)$', {'host'}),
+    (r'^(build_host\.sh|fresh_test\.sh|test_portable\.sh|softnet_test\.sh|sim6502\.py|build_netsim\.sh|lobby_test\.py)$', {'host'}),
 ]
 
 

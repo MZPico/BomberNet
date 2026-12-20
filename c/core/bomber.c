@@ -1076,6 +1076,7 @@ static void run_match(void) {
   game_mode = menu_mode;
   kbd_alt_fire = menu_fire_cr;
   rng_seed(match_seed);
+  map_match_start();                  /* (the last match's player cells: map.c) */
   frame_no = 0;
   hit_x = hit_y = 0;                  /* hashed: as on a machine that never played */
   tmr_player_anim.counter = tmr_enemy_die.counter = tmr_enemy_move.counter = 0;

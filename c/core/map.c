@@ -55,6 +55,20 @@ static uint8_t is_reserved(uint8_t x, uint8_t y) {
  * The first brick hides the BONUS, the last one the EXIT. */
 static uint8_t pgx[MAX_PLAYERS], pgy[MAX_PLAYERS];   /* player grid cells */
 
+/* near_player reads every active player's cell, also of those not placed yet
+ * in the stage: those hold the cells of the last stage generated. Within a
+ * match that stage is the same on every machine; across matches it was not:
+ * a machine that had played before (the MZ-800 left on, a lasting room's
+ * earlier match, another room) placed the players and the bricks otherwise
+ * than one fresh from loading, from the same seed, and the match desynced at
+ * its start. So every match starts from a fresh machine's cells, zero (never
+ * near a cell a player can take: grid columns and rows 2 on), and plays its
+ * later stages as before (unchanged: as the builds before this one). */
+void map_match_start(void) {
+  uint8_t i;
+  for (i = 0; i < MAX_PLAYERS; i++) pgx[i] = pgy[i] = 0;
+}
+
 /* 1 if grid cell (gx,gy) is within one cell of any active player */
 static uint8_t near_player(uint8_t gx, uint8_t gy) {
   uint8_t i;
