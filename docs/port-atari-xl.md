@@ -233,12 +233,12 @@ RAM under it usable (`c/platform/atari/hiram.ld`):
 
 | | |
 |---|---|
-| $2000-$B1FF | the program (network build: to about $AC10) |
+| $2000-$B1FF | the program (network build: to about $AC00) |
 | $B200-$B3FF | the C stack (from $B400 down) |
 | $B400 | the screen |
 | $B800 | sprites; their unused first $300 bytes hold the network device's variables |
 | $C000-$CFFF | the four fonts |
-| $D800-$FFF9 | the network device and WebSocket code (13 KB with the fonts) |
+| $D800-$FFF9 | the network device and WebSocket code, and the TCP calls over FujiNet (`tcp_open`, `tcp_send`, `tcp_recv`; 14 KB with the fonts) |
 
 The `.xex` carries the code under the ROM as extra segments that load
 into a buffer and are copied up by `atari_hicopy` through INITAD, so any

@@ -9,7 +9,8 @@
  *   'W' write:  aux1/aux2 = bytes, that many out
  *   'C' close
  * SIO busy-waits: a command costs its bytes at the baud rate plus the
- * handshake. */
+ * handshake. tcp_open, tcp_send and tcp_recv run from the RAM under the
+ * OS ROM (hiram.ld, by their section names): only with the OS off. */
 #include <stdint.h>
 #include <string.h>
 #include "tcp.h"
