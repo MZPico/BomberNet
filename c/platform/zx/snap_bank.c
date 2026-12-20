@@ -6,16 +6,18 @@
  * Linked right after tcp_bank6.c, below C000h: while the bank is paged in,
  * bank 0 (the program's code, variables and stack above C000h, map_layer
  * and players among them) is gone. So the stream goes through a buffer
- * below C000h, 128 bytes at a time (the parts copied into it or out of it
- * with bank 0 in, the buffer to or from the bank with the bank in: 3.7 to
- * 4.2 ms a save or a restore in tools/zxemu.py at 20 and 22.5 MHz, the plain
- * copy 1.5 to 1.7; the emulator keeps the 3.5 MHz contention at turbo, and
+ * below C000h, 64 bytes at a time (the parts copied into it or out of it
+ * with bank 0 in, the buffer to or from the bank with the bank in: 4.1 to
+ * 4.6 ms a save or a restore in tools/zxemu.py at 22.5 and 20 MHz, the plain
+ * copy 1.5 to 1.8 (a 128-byte buffer: 3.7 to 4.4); the emulator keeps the 3.5 MHz contention at turbo, and
  * this code and its buffer are in bank 5),
  * and the copy runs on a stack of its own below C000h:
  * the staging buffer of tcp_bank6.c (5D00h-5DA9h; free outside a tcp_*
- * call): 5D00h-5D7Fh the buffer, the stack from 5DAAh down. Interrupts stay
- * on (the ROM's IM 1 routine counts FRAMES and scans the keys; it pushes
- * about 20 bytes there and pages nothing). BANKM (5B5Ch) goes with the
+ * call): 5D00h-5D3Fh the buffer, the stack from 5DAAh down, 106 bytes.
+ * Interrupts stay on (the ROM's IM 1 routine counts FRAMES and scans the
+ * keys; it pushes about 20 bytes there and pages nothing; on a Next the
+ * divMMC's automap at 0038h may run hooks of the drivers NextZXOS installed,
+ * of a depth not known: hence the room). BANKM (5B5Ch) goes with the
  * port, as everywhere in the game, each write with interrupts off, and the
  * paging is put back as it was found.
  *
@@ -25,6 +27,8 @@
  * turbo the Next and the eLeMeNt, the machines that do. */
 #include <stdint.h>
 #include "game.h"
+
+#define SB_BUF 64                 /* the buffer from 5D00h; above it the stack, from 5DAAh down to 5D40h: 106 bytes */
 
 void snap_bank_save(void) __naked {
   __asm                     ; (no apostrophes in here: the C preprocessor reads them as quotes)
@@ -49,7 +53,7 @@ sb_copy:
     ld   (sb_tab),hl
     ld   hl,0
     ld   (sb_left),hl
-sb_loop:                    ; 128 bytes of the stream at a time
+sb_loop:                    ; SB_BUF bytes of the stream at a time
     ld   a,(sb_rs)
     or   a
     jr   z,sb_save
@@ -57,7 +61,7 @@ sb_loop:                    ; 128 bytes of the stream at a time
     call sb_out
     ld   hl,(sb_bank)
     ld   de,0x5d00
-    ld   bc,128
+    ld   bc,SB_BUF
     ldir
     ld   a,(sb_bm)
     call sb_out
@@ -79,23 +83,26 @@ sb_save:                    ; save: the parts to the buffer, then the buffer to 
     ld   a,(sb_bm)
     call sb_out
     ld   a,(sb_n)
-sb_step:                    ; A = the bytes of the stream done, 128 unless at its end
+sb_step:                    ; A = the bytes of the stream done, SB_BUF unless at its end
     ld   hl,(sb_bank)
     ld   e,a
     ld   d,0
     add  hl,de
     ld   (sb_bank),hl
-    cp   128
+    cp   SB_BUF
     jr   z,sb_loop
 sb_done:
     ld   sp,(sb_sp)
     ret
 
-; Up to 128 bytes between the parts and the buffer (5D00h-5D7Fh), bank 0
+; Up to SB_BUF bytes between the parts and the buffer (from 5D00h), bank 0
 ; in: from the parts on a save, to them on a restore. -> A = the bytes
 sb_parts:
     ld   de,0x5d00          ; DE = in the buffer
 sp_next:
+    ld   a,e
+    cp   SB_BUF
+    jr   z,sp_end           ; full (before a next part is taken: one taken then would be lost)
     ld   hl,(sb_left)
     ld   a,h
     or   l
@@ -117,9 +124,8 @@ sp_next:
     ld   h,b
     ld   l,c
 sp_part:                    ; HL = the bytes left of the part
-    ld   a,0x80
-    sub  e                  ; A = the room left in the buffer
-    jr   z,sp_end
+    ld   a,SB_BUF
+    sub  e                  ; A = the room left in the buffer, 1 or more
     ld   c,a
     ld   b,0
     ld   a,h
