@@ -118,7 +118,7 @@ Please try:
     walk, it may jump back a cell or two: tell us how often you see such a
     jump back, and whether it bothers you.
     From rc4 on its step sounds when the figure moves, too: does any step
-    sound twice, or a step you never made?
+    sound twice, a step you never made, or a step with no sound?
 
 ## Tell us how it went
 
