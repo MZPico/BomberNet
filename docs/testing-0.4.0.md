@@ -6,21 +6,33 @@ go between the matches. Please break it before the players do.
 
 ## Where to get it
 
-- **GitHub:** the pre-release *BomberNet 0.4.0-rc2 (test build)* on the
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc3 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
 - **The browser version** on the BomberNet page of
   [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
   the test build when the test build is published.
 
-The title screen shows `0.4.0-RC2` at the bottom right.
+The title screen shows `0.4.0-RC3` at the bottom right.
+
+**New in rc3:** in a network match your own figure now moves as soon as
+you press a key, on every machine (before, it waited for the input delay);
+the matches that ended in DESYNC right at the start (a machine that had
+played before placed the players differently) are fixed; the ZX Spectrum
+in FuseX no longer drops out of a match; the Spectrum's colours when a
+bomb is dropped are right again; keys in the lobby and the room list give
+a tone; a machine that pauses for a few seconds is waited for (6 s) before
+the others play on without it.
+
+**rc3 does not play with rc2:** joining a room with an rc2 machine shows
+BUILD MISMATCH. Please replace every rc2 file with rc3, also on the MZ-800.
 
 **New in rc2:** the highlighted row in the lobby is an inverse bar; the
 other players no longer step back a cell in the browser, PC, Amiga and
 Atari ST versions; SPACE (or fire) acts as soon as it is pressed on the
 title screen and in the lobby, and ENTER works like SPACE in the lobby and
 when typing; a room with three or four machines and an MZ-800 no longer freezes
-at the start. If you tested rc1, please load the rc2 files.
+at the start.
 
 ## The staging relay
 
@@ -103,7 +115,7 @@ Please try:
 
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
-whether it worked or not. As the version write `0.4.0-RC2` and the file
+whether it worked or not. As the version write `0.4.0-RC3` and the file
 you loaded, and choose the relay you actually used: "The staging relay", or
 "My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.
