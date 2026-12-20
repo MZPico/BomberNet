@@ -61,7 +61,25 @@ uint8_t plat_frame_idle = 20;
 static unsigned ra_shown, ra_wrong, ra_off;
 #endif
 
-uint8_t plat_keys_a(void) { return keys_a; }
+/* NETSIM_BOT=seed: in a match, plat_keys_a's keys from a random walker (as sim.c's bot: a key held
+ * 4-35 frames; NETSIM_BOT_HOLD=n: 1..n frames), stepped at every game flush. NETSIM_PRED_LOG=file: a
+ * line per game flush of a match, every player's agreed position and the one shown (the own-player
+ * prediction, core/player.c), for tools' statistics. */
+static unsigned bot_on, bot_hold_max = 32, bot_base = 4;
+static uint8_t bot_keys, bot_hold;
+static FILE *pred_log;
+#ifdef OWN_PREDICT
+extern uint8_t pred_sx[MAX_PLAYERS], pred_sy[MAX_PLAYERS], pred_seen[MAX_PLAYERS];
+#endif
+static void bot_step(void) {
+  uint8_t r;
+  if (bot_hold) { bot_hold--; return; }
+  r = (uint8_t)(rand() & 15);
+  bot_hold = (uint8_t)(bot_base - 1 + (rand() % bot_hold_max));
+  bot_keys = (r < 4) ? (KEY_UP << r) : (r < 6 ? KEY_SPACE : 0);
+  if (r >= 6 && r < 10) bot_keys = KEY_UP << (r - 6);
+}
+uint8_t plat_keys_a(void) { return (bot_on && !title_mode && net_active) ? bot_keys : keys_a; }
 uint8_t plat_keys_b(void) { return keys_b; }
 uint8_t plat_break(void) { return break_down; }
 uint8_t plat_key_char(void) {
@@ -212,6 +230,25 @@ void flush_screen(void) {
 #ifdef DIRTY_CHECK
   if (!title_mode) dirty_check_flush();
 #endif
+  if (pred_log && !title_mode && net_active) {
+    fprintf(pred_log, "F %u %u %u", frame_no, net_delay, bot_on ? bot_keys : keys_a);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+      const player_t *p = &players[i];
+#ifdef OWN_PREDICT
+      uint8_t seen = pred_seen[i], sx = seen ? pred_sx[i] : p->x, sy = seen ? pred_sy[i] : p->y;
+      pred_seen[i] = 0;
+#else
+      uint8_t seen = 0, sx = p->x, sy = p->y;
+#endif
+      fprintf(pred_log, " %u,%u,%u,%u,%u,%u,%u,%u,%u", p->active && !p->life_lost, p->state, net_table[i] != 0xff && net_table[i] >> 2 == net_slot,
+              p->x, p->y, seen, sx, sy, p->keys);
+    }
+#ifdef PLAT_RUNAHEAD
+    fprintf(pred_log, " lead %u", net_runahead_lead());
+#endif
+    fputc('\n', pred_log);
+  }
+  if (bot_on && !title_mode && net_active) bot_step();
   memcpy(shadow_vram, draw_buf, SCREEN_CELLS);
   if (title_mode) memset(draw_buf, C_SPACE, SCREEN_CELLS);
   else {
@@ -286,6 +323,9 @@ int main(void) {
 #ifdef PLAT_RUNAHEAD
   if ((v = getenv("NETSIM_IDLE"))) plat_frame_idle = (uint8_t)atoi(v);
 #endif
+  if ((v = getenv("NETSIM_BOT"))) { bot_on = 1; srand((unsigned)atoi(v)); }
+  if ((v = getenv("NETSIM_BOT_HOLD"))) { bot_hold_max = (unsigned)atoi(v); bot_base = 1; }
+  if ((v = getenv("NETSIM_PRED_LOG"))) { pred_log = fopen(v, "w"); setvbuf(pred_log, 0, _IOLBF, 0); }
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
   setvbuf(stdout, 0, _IOLBF, 0);
   game_main();
