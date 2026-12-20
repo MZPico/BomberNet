@@ -103,6 +103,9 @@ are re-simulated from the snapshot each step. The state hash's own list of
 what it covers (`hash_records`, `hash_scalars`, `map_layer`) is the list of
 what the snapshot holds; a variable left out shows up as a desync in the
 cross-play tests, never silently.
+On the 128K Spectrum the snapshot is in RAM bank 4 (`PLAT_SNAP_BANK`,
+`platform/zx/snap_bank.c`, `docs/port-zx128-esp01.md`): `snap_parts` in
+`core/game.c` lists the same variables, and there is no `snap_map`.
 
 ## In the code
 

@@ -200,6 +200,30 @@ void present_frame(void) {
 /* ---- the snapshot: everything the state hash covers, and what else the
  * logic reads between frames (docs/rollback-plan.md) ---- */
 uint8_t sim_quiet, sim_guessed;
+#ifdef PLAT_SNAP_BANK
+/* The 128K's: the snapshot in a RAM bank of its own (PLAT_SNAP_BANK,
+ * platform/zx/snap_bank.c), the parts as this table lists them, one after
+ * the other from C000h there. The same state as the struct below; no
+ * snap_map (the bank is not to be read through a pointer: nothing on the
+ * Spectrum asks for the agreed map). */
+const snap_part_t snap_parts[] = {
+  {players, sizeof players}, {enemies, sizeof enemies}, {bombs, sizeof bombs},
+  {&tmr_player_anim, sizeof tmr_player_anim}, {&tmr_enemy_die, sizeof tmr_enemy_die},
+  {&tmr_enemy_move, sizeof tmr_enemy_move}, {&tmr_time, sizeof tmr_time},
+  {&rand_seed, 2}, {&map_acc, 2}, {&hh, 2}, {&hs_rem, 2}, {&hs_row, 1},
+  {&time_left, 2}, {&frame_no, 2}, {&state_hash, 2},
+  {&stage, 1}, {&enemies_left, 1}, {&enemy_period, 1},
+  {&stage_cleared, 1}, {&exit_touched, 1}, {&timeout_flag, 1},
+  {&hit_pending, 1}, {&hit_spawned, 1}, {&hit_x, 1}, {&hit_y, 1},
+  {&bonus_x, 1}, {&bonus_y, 1}, {&bonus_present, 1}, {&bonus_revealed, 1},
+  {&exit_x, 1}, {&exit_y, 1}, {&exit_present, 1}, {&exit_revealed, 1},
+  {&enemy_anim, 1}, {&bomb_anim, 1},
+  {map_layer, SCREEN_CELLS},
+  {0, 0}
+};
+void snap_save(void) { snap_bank_save(); }
+void snap_restore(void) { snap_bank_restore(); dirty_all(); }   /* as below */
+#else
 static struct {
   player_t players[MAX_PLAYERS]; enemy_t enemies[ENEMY_SLOTS]; bomb_t bombs[BOMB_SLOTS];
   ftimer_t tmr[4];
@@ -228,5 +252,6 @@ static void snap_copy(uint8_t save) {       /* save: the live state into the sna
 void snap_save(void) { snap_copy(1); }
 void snap_restore(void) { snap_copy(0); dirty_all(); }   /* the map and the picture (netplay.c's draw_keep): all of it */
 const uint8_t *snap_map(void) { return sim_guessed ? snap.map : map_layer; }
+#endif
 #endif
 
