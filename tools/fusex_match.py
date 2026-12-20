@@ -10,7 +10,18 @@ Both run in real time by themselves; the driver only supplies key presses
   RELAY=real tools/fusex_match.py      production: A's Spectranet resolves
                                        api.mzpico.com with its own DNS,
                                        B goes through a local forwarder
-Needs Xvfb on :97 (Xvfb :97 &), the local relay, FuseX (FUSEX=path).
+  MODE=0                               co-op (default 1, deathmatch)
+  LIMIT_S=600                          the match's most in seconds (default 300)
+A machine whose network frame stands for 3 s is a STALL (its PC printed;
+below 4000h it is in the Spectranet ROM); a stall fails the run.
+Local FuseX patch knobs (~/src/fusex, w5100_socket.c), for the RECV race
+(platform/zx/tcp_spectranet.c, tcp_recv): FUSEX_W5100_STALE_IR=1 keeps the
+stock FuseX's Sn_IR.RECV set after a RECV that leaves nothing, and
+FUSEX_W5100_RACE_US=200 widens the window in which it happens. With both,
+a game without the RX_RSR check freezes in the ROM's F_copyrxbuf (PC
+02F2h-02F9h) within a minute or two.
+Needs Xvfb on :97 (Xvfb :97 &; FUSEX_DISPLAY=:n another), the local relay,
+FuseX (FUSEX=path).
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,8 +35,13 @@ KEYS_A, TM, NC, NS, FN, SH, NAB, NA = (S(n) for n in ('_plat_keys_a', '_title_mo
                                                        '_frame_no', '_state_hash', '_net_abort', '_net_active'))
 SPACE, RIGHT = 0x10, 0x04
 HP = 16
+LIMIT_S = float(os.environ.get('LIMIT_S', 300))             # the match's most, in seconds
 TRACE = []
-NAMES = {S(n): n for n in ('_net_lobby', '_lobby_enter_code', '_room_request', '_net_join', '_lobby_error', '_net_leave', '_title_screen', '_run_game')}
+def _sym_or_none(n):
+    try: return S(n)
+    except KeyError: return None                              # (a routine renamed since: not traced)
+NAMES = {a: n for n in ('_net_lobby', '_lobby_enter_code', '_room_request', '_net_join', '_lobby_error', '_net_leave',
+                        '_title_screen', '_run_game') if (a := _sym_or_none(n)) is not None}
 t0 = time.time()
 os.environ.setdefault('FUSEX_HOME', make_fusex_home(os.path.abspath('build/fxhome')))
 
@@ -100,38 +116,42 @@ time.sleep(12)
 boot(a, None if REAL else 8765)
 boot(b, forward('api.mzpico.com', 80) if REAL else forward('127.0.0.1', 8765))
 time.sleep(3)
-a.halt(); a.write(S('_menu_mode'), [1]); a.write(S('_menu_players'), [2]); a.write(S('_menu_net'), [1]); a.write(S('_menu_local'), [1])
-before = a.read(NC, 4); a.cont()
+MODE = int(os.environ.get('MODE', 1))                         # 1 deathmatch, 0 co-op
+code_of = lambda fx: peek(fx, lambda: bytes(fx.read(NC, 4)))
+has_code = lambda c: len(c) == 4 and all(65 <= x <= 90 for x in c)
+# the lasting rooms' lobby (as tools/crossplay.py): A opens a room (its code
+# entry left blank: a random code), B types the code, A starts
+a.halt(); a.write(S('_menu_mode'), [MODE]); a.write(S('_menu_net'), [1]); a.write(S('_menu_local'), [1]); a.cont()
 b.halt(); b.write(S('_menu_net'), [2]); b.write(S('_menu_local'), [1]); b.cont()
-tap(a)                                                        # A hosts
-if not until(lambda: peek(a, lambda: a.read(NC, 4)) != before, 30): sys.exit('A did not get a room')
-code = peek(a, lambda: a.read(NC, 4))
+time.sleep(0.5)
+tap(a)                                                        # A: the code entry
+if not until(lambda: code_of(a) == b'----', 30): sys.exit(f'A: no code entry ({code_of(a)})')
+for _ in range(3):                                            # blank: a random code (a tap can be missed)
+    tap(a)
+    if until(lambda: has_code(code_of(a)), 20): break
+else: sys.exit(f'A did not get a room ({code_of(a)})')
+code = code_of(a)
 print(f'A hosts room {code.decode()} (FuseX, real Spectranet firmware); {time.time() - t0:.0f} s', flush=True)
-b.halt(); b.write(NC, code); b.cont()
-if os.environ.get('DEBUG'):
-    b.halt()
-    for x in NAMES: b.bp(x)
-    b.cont()
-tap(b); time.sleep(0.5); tap(b)                               # B: code screen, join
-if os.environ.get('DEBUG'):
-    for _ in range(40):                                        # stops at the traced routines
-        try:
-            b.wait_stop(1); pc = b.regs()['pc']; TRACE.append((round(time.time() - t0, 1), 'B', NAMES.get(pc, hex(pc)))); b.cont()
-        except Exception:
-            break
-    print('trace:', TRACE, flush=True)
-if not until(lambda: peek(b, lambda: b.read8(NS)) == 1, 30):
+tap(b)                                                        # B: the code entry
+if not until(lambda: code_of(b) == b'----', 30): sys.exit(f'B: no code entry ({code_of(b)})')
+joined = lambda: peek(b, lambda: b.read8(NS)) == 1 and code_of(b) == code
+for _ in range(3):                                            # the code typed, join (a tap can be missed)
+    b.halt(); b.write(NC, code); b.cont()
+    time.sleep(0.5)
+    tap(b)
+    if until(joined, 20): break
+if not joined():
     b.halt(); screen_png(b.read(0x4000, 6912), 'build/fusex_B.png')
     sys.exit(f'B did not join: title_mode {b.read8(TM)} state {b.read8(S("_s_state"))} code {b.read(NC, 4)} '
              f'last error {b.read8(S("_s_err"))} ws_open {b.read8(S("_ws_open_now"))}\n'
              + b.cmd('qRcmd,' + b'spectranet-info'.hex()))
 print(f'B joined; {time.time() - t0:.0f} s; at {time.time():.3f}', flush=True)
 time.sleep(4)                                                 # lobby: delay measured, seat table
-# ready, the host last. A key press stops the machine at every keyboard call,
-# which stretches its lobby frames; the host's delay comes from its last four
-# pings, so B's press must be over some pings before A readies.
-tap(b); time.sleep(4); tap(a)
-if not until(lambda: peek(a, lambda: a.read8(TM)) == 0 and peek(b, lambda: b.read8(TM)) == 0, 30):
+started = lambda: peek(a, lambda: a.read8(TM)) == 0 and peek(b, lambda: b.read8(TM)) == 0
+for _ in range(12):                                           # the host's fire, again until both are in
+    tap(a)
+    if until(started, 10): break
+if not started():
     sys.exit(f'did not start: title_mode A {peek(a, lambda: a.read8(TM))} B {peek(b, lambda: b.read8(TM))}')
 print(f'in game; delay A {peek(a, lambda: a.read8(S("_net_delay")))} B {peek(b, lambda: b.read8(S("_net_delay")))}', flush=True)
 NF = S('_net_frame')                    # frames exchanged; frame_no stops while a player is dying
@@ -143,12 +163,19 @@ for i, name in enumerate('AB'):
           f'{((c1[i][1] - c0[i][1]) & 0xffff) / dt:.1f} TV frames/s (50 = real time)', flush=True)
 seen = {'A': {}, 'B': {}}
 start_f = peek(a, lambda: a.read16(NF))
+last, stalls = {}, 0                    # network frames by machine: (frame, since); stalls of 3 s or more
 while True:
     for name, fx in (('A', a), ('B', b)):
         f, h, ab, nf = peek(fx, lambda: (fx.read16(FN), fx.read16(SH), fx.read8(NAB), fx.read16(NF)))
         if f % HP: seen[name][(f // HP) * HP] = h
+        if name not in last or last[name][0] != nf: last[name] = (nf, time.time(), False)
+        elif time.time() - last[name][1] >= 3 and not last[name][2]:
+            fx.halt(); pc = fx.regs()['pc']; fx.cont()      # 0000h-3FFFh: in the Spectranet's ROM
+            print(f'STALL {name}: network frame {nf} for {time.time() - last[name][1]:.1f} s, pc {pc:04x}'
+                  f'{" (Spectranet ROM)" if pc < 0x4000 else ""}; {time.time() - t0:.0f} s', flush=True)
+            last[name] = (nf, last[name][1], True); stalls += 1
         if ab: break
-    if ab or nf - start_f >= N or time.time() - t0 > 300: break
+    if ab or nf - start_f >= N or time.time() - t0 > LIMIT_S: break
     time.sleep(0.5)
 common = sorted(set(seen['A']) & set(seen['B']) - {0})
 mism = [f for f in common if seen['A'][f] != seen['B'][f]]
@@ -159,6 +186,6 @@ a.halt(); b.halt()
 aborts = (a.read8(NAB), b.read8(NAB))
 screen_png(a.read(0x4000, 6912), 'build/fusex_A.png'); screen_png(b.read(0x4000, 6912), 'build/fusex_B.png')
 print(f'done: network frames A {a.read16(NF)} B {b.read16(NF)}, game frames A {a.read16(FN)} B {b.read16(FN)}, {len(common)} hashed frames compared, {len(mism)} mismatches; '
-      f'abort flags {aborts}; {time.time() - t0:.0f} s')
+      f'abort flags {aborts}; {stalls} stalls; {time.time() - t0:.0f} s')
 a.close(); b.close()
-sys.exit(1 if mism or any(aborts) or not common else 0)
+sys.exit(1 if mism or any(aborts) or stalls or not common else 0)

@@ -452,6 +452,10 @@ class ZX(zx.Spectrum):
                 s = self.socks.pop(a, None)
                 if s: s.close()
                 self._sn_return()
+            elif fn >= 0x4000:                     # a routine of the game's own, run paged in: tcp_spectranet.c's
+                s = self.socks[a]                  # rx_size (A = fd -> NZ = the W5100's RX_RSR not 0)
+                r, _, _ = select.select([s], [], [], 0)
+                self._sn_return(zero=not (r and not self.cut and s.recv(1, socket.MSG_PEEK)))
             else:
                 raise RuntimeError(f'Spectranet call {fn:04x} not emulated')
         except (OSError, KeyError, StopIteration) as e:
