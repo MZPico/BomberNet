@@ -414,6 +414,9 @@ void predict_players(void) __naked {
     ld   (_pred_from),a
     ld   a,(_sent_to)
     sub  b
+    jr   nc,pp_span
+    xor  a                                     ; the picture past what was sent: nothing ahead (pred_span)
+pp_span:
 #else
     ld   a,(_net_abort)
     or   a

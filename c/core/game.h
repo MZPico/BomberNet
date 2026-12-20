@@ -331,6 +331,12 @@ uint8_t net_runahead_lead(void);              /* frames the screen is ahead of t
 extern uint8_t pred_ring[PRED_WIN][4];        /* our keys sent, by frame & (PRED_WIN - 1) (NET_BYTES each) */
 extern uint8_t pred_from, pred_n;            /* predict_players: the frames to apply, from pred_from (its low byte) */
 void predict_players(void);                   /* the local figures after pred_n more frames */
+#ifndef PLAT_ASM_PREDICT
+uint8_t pred_span(uint16_t to, uint16_t at);  /* frames to - at, 0 when at >= to, at most PRED_WIN (netplay.c) */
+#endif
+#ifdef HOST
+int host_predspan_test(void);                 /* pred_span at its edges (netplay.c): 0 when right */
+#endif
 #ifdef PLAT_ASM_PREDICT
 #define net_predict predict_players           /* (the assembly one takes the frames from netplay.c itself) */
 #else
