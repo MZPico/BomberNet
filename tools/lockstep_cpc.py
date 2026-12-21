@@ -14,6 +14,10 @@ as run_match returns, a relay's DESYNC - MATCH VOID among them) fails the run.
                                          (a pre-release's: tools/set_relay.py build/cpc/bomber.cpc staging.mzpico.com:80)
   LOCAL_A=2 LOCAL_B=1 ...                local players per machine, as in tools/lockstep_zx.py
   PLAYER_NAME=ANNA ...                       A's player's name (put into its memory): both lobbies show it
+  TONELEN=1 ...                          how long A's tones sound in the match: the AY's channel A (the steps), from its
+                                         volume set to 0 again; TONE_MAX=40: fail when one sounds longer (ms)
+  B_SLOW=10 B_STOP=150 ...               B stands still 10 ms at each of its flushes in the match (slower than A: A waits
+                                         for its inputs in each frame) and 150 ms at every 25th
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -119,12 +123,23 @@ seed0 = a.read16(MSD)
 for c in (a, b): c.set_breakpoint(F); c.set_breakpoint(RET)
 end_t = {nm: c.now() + 120 * 4_000_000 for nm, c in MS_.items()}   # emulated time: 300 frames take about 20 s
 late = None                                                     # one machine's match over: the other's end within 10 s
+B_SLOW, B_STOP = int(os.environ.get('B_SLOW', 0)), int(os.environ.get('B_STOP', 0))
+b_hold, b_flushes, t_match = 0, 0, a.now()                       # B still until A's time reaches b_hold
+TONELEN, WALK, a_flushes = os.environ.get('TONELEN'), ('RIGHT', 'DOWN', 'LEFT', 'UP'), 0
 while not all(nm in ended or c.read16(FN) >= N + HP for nm, c in MS_.items()):
     if ended and late is None: late = {nm: c.now() + 10 * 4_000_000 for nm, c in MS_.items()}
     if late and any(c.now() > late[nm] for nm, c in MS_.items()): break
     if any(c.now() > end_t[nm] for nm, c in MS_.items()): break
     for nm, c in MS_.items():
+        if c is b and a.now() < b_hold: continue
         pc = c.step()
+        if c is a and pc == F and TONELEN and not c.read8(TM):  # (TONELEN) A turns every 24 flushes: more steps
+            a_flushes += 1
+            if a_flushes % 24 == 0:
+                a.release(WALK[a_flushes // 24 % 4 - 1]); a.press(WALK[a_flushes // 24 % 4])
+        if c is b and pc == F and (B_SLOW or B_STOP) and not c.read8(TM):
+            b_flushes += 1
+            b_hold = a.now() + (B_SLOW + (B_STOP if b_flushes % 25 == 0 else 0)) * 4000
         if pc == F and not c.read8(TM) and c.read8(NA):         # a flush in the match: the frame before it is done
             f, sd = c.read16(FN), c.read16(MSD)
             if f >= HP: seen[nm][(sd, f // HP * HP)] = c.read16(SH).to_bytes(2, 'little').hex()
@@ -155,5 +170,19 @@ for name, c in (('A', a), ('B', b)):
 fails = ([f'{len(mism)} hash mismatches'] if mism else []) + [f'{nm}: the match ended at frame {ended[nm][0]}: '
          f'{REASON.get(ended[nm][1], ended[nm][1])}' for nm in ended] + ([f'A\'s lobby: {why}'] if why else []) + ([f'only {len(common)} hashed frames compared'] if len(common) < want else []) \
         + [f'{nm} not at frame {N + HP} (at {c.read16(FN)})' for nm, c in MS_.items() if nm not in ended and c.read16(FN) < N + HP]
+if TONELEN:                                                     # A's channel A: volume up .. volume 0, in the match
+    on, ends, cut = None, [], 0
+    for t, r, v in a.tones:
+        if r != 8 or t < t_match: continue
+        if v and on is not None: cut += 1; on = t
+        elif v: on = t
+        elif on is not None: ends.append((t - on) / 4000); on = None
+    ends.sort()
+    tmax = float(os.environ.get('TONE_MAX', 40))
+    if ends:
+        print(f'TONELEN: A\'s channel A, {len(ends)} tones ended ({cut} cut by the next): min {ends[0]:.1f} ms, '
+              f'median {ends[len(ends) // 2]:.1f}, 90% {ends[int(len(ends) * .9)]:.1f}, max {ends[-1]:.1f}; '
+              f'over {tmax:.0f} ms: {sum(x > tmax for x in ends)}', flush=True)
+    if not ends or ends[-1] > tmax: fails.append(f'TONELEN: a tone over {tmax:.0f} ms' if ends else 'TONELEN: no tones')
 if fails: sys.exit('FAIL: ' + '; '.join(fails))
 print('passed')

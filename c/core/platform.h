@@ -65,6 +65,12 @@ void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS;   /* short tone; ratio as 
 #define PLAT_TONE_BUSY 0
 #endif
 void plat_delay(void);
+#ifndef PLAT_TONES_DUE          /* a tone whose time is up ends now: on a machine whose tones end only in the frame's waits
+                                   (the frame sync, plat_delay: the MZ-800's 8253, the AY of the 128K and the CPC, POKEY),
+                                   also in the network's (core/netplay.c), or a step sounded before a late input sounds
+                                   as long as the wait; none where an interrupt ends them or the tone blocks */
+#define PLAT_TONES_DUE()
+#endif
 
 /* ---- screen ---- */
 void flush_screen(void);                       /* draw_buf -> screen (changed cells), clears it (a game frame: row 24 only) */

@@ -201,8 +201,7 @@ uint8_t plat_break(void) {                 /* CAPS SHIFT + SPACE */
 }
 
 #ifdef ZX128
-static void tones_due(void);
-#define TONES_DUE() tones_due()
+#define TONES_DUE() plat_tones_due()               /* (plat_config.h: the network's waits too) */
 #define TONE_FRAME()
 #else
 #define TONES_DUE()
@@ -265,8 +264,9 @@ void plat_delay(void) {
  * harmless (the same short tone). */
 static uint8_t ay_on, ay_end[3];                     /* channels sounding (bits), when each ends */
 
-/* channels whose time is up: volume 0 */
-static void tones_due(void) __naked {
+/* channels whose time is up: volume 0 (also in the network's waits,
+ * PLAT_TONES_DUE: core/platform.h) */
+void plat_tones_due(void) __naked {
   __asm
     ld   a,(_ay_on)
     or   a

@@ -266,7 +266,6 @@ uint8_t plat_break(void) { return irq_taken(0x80); }
 /* ---- time ---- */
 uint8_t ntsc;                                         /* PLAT_CLOCK_QUARTER (plat_config.h) reads it too */
 static uint8_t last_tick, ntsc_step;
-static void tones_due(void);
 
 /* the sticks pressed meanwhile (core/input.c); not the keys: plat_keys_a
  * reads them once a frame (its first call decides, fire counted in the
@@ -293,10 +292,10 @@ void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or
   t_start = 0;
 #endif
   while ((uint8_t)(RTCLOK - last_tick) < need) {
-    tones_due();
+    plat_tones_due();
     input_hold();
   }
-  tones_due();
+  plat_tones_due();
   last_tick = RTCLOK;
 #ifdef ATARI_TEST
   if (!title_mode) t_start = now();            /* the frame's work: from here to the next sync, the next flush included */
@@ -305,7 +304,7 @@ void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or
 
 void plat_delay(void) {
   uint8_t t = RTCLOK;
-  while (RTCLOK == t) tones_due();
+  while (RTCLOK == t) plat_tones_due();
 }
 
 /* ---- sound: the MZ's tones on POKEY, the game running on ----
@@ -313,7 +312,7 @@ void plat_delay(void) {
  * so AUDF = ratio * 0.02883 - 1. Voices 1 and 2 (3 and 4 are the serial
  * port's clock, sio.s): 14 (steps, menus) voice 1, the rest voice 2. */
 static uint8_t tone_on, tone_end[2];
-static void tones_due(void) {
+void plat_tones_due(void) {                /* (also the network's waits: PLAT_TONES_DUE) */
   uint8_t v;
   if (!tone_on) return;
   for (v = 0; v < 2; v++)

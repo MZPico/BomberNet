@@ -463,8 +463,9 @@ j13_sw:
  * DJNZ (len * 0.94 ms) for MSTP and the game stood still meanwhile. Here
  * the game goes on: the start is taken from counter 1 (15611 Hz, the frame
  * limiter's), and mz_tones_due stops the tone once len * 14.75 ticks have
- * passed. It is called while the frame limiter waits and in plat_delay, so
- * a tone ends within the frame it was due in. A new tone replaces one still
+ * passed. It is called while the frame limiter waits, in plat_delay and in
+ * the network's waits (PLAT_TONES_DUE), so a tone ends within the frame it
+ * was due in, however long a late input keeps the frame waiting. A new tone replaces one still
  * sounding (one tone generator). */
 uint8_t mz_tone_on;                       /* a tone sounding (plat_config.h PLAT_TONE_BUSY_AT) */
 void plat_tone(uint16_t ratio, uint8_t len) ASM_ARGS __naked {
@@ -508,7 +509,9 @@ tone_now:
     ld   a,(0xe005)
     ld   d,a
     ret
-; the tone sounding long enough: MSTP
+; the tone sounding long enough: MSTP (also as plat_tones_due, in the network waits)
+    PUBLIC _plat_tones_due
+_plat_tones_due:
 mz_tones_due:
     ld   a,(_mz_tone_on)
     or   a

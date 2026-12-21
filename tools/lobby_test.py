@@ -9,7 +9,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, ra_roundend
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -1244,6 +1244,46 @@ def ra_roundend(port):
         r.close()
 
 
+def tonelen(port):
+    """a step's sound as long as ever while a late input keeps the frame waiting: A (run-ahead) and B (lockstep)
+    walk, C (lockstep, still) is slower (30 ms frames, theirs 20) and stops for 0.15 s now and then: A and B wait
+    for its inputs in every frame, their frame syncs late (no wait there). The prediction's step sounds at the end
+    of a frame, before the next frame's network wait: where only the program ends a tone (the MZ-800, the AY of
+    the 128K and the CPC, POKEY) that wait must end it too (PLAT_TONES_DUE, core/platform.h), or it sounds to the
+    next frame sync, a frame or a stop long. netsim times each tone (tonelen: timed, 15 ms or more past its
+    time, the longest)"""
+    build_ra()
+    r = Relay(port + 84, RELAY_COUNTDOWN_S=2, RELAY_DELAY=3)
+    try:
+        a, b, c = Machine('A', port + 84, binary=NETSIM_RA), Machine('B', port + 84), Machine('C', port + 84, ms=30)
+        code = host(a); join(b, code); join(c, code)
+        start(a, (a, b, c))
+        t0 = {m: [float(v) for v in m.get('tonelen').split(',')] for m in (a, b)}
+        for n in range(28):                                 # about 8 s: each walks a direction for 0.3 s, then the next
+            for i, m in enumerate((a, b)): m.cmd(f'mkeys {(DOWN, LEFT, RIGHT, UP)[(n + 2 * i) % 4]:x}')
+            if n % 2:
+                os.kill(c.p.pid, signal.SIGSTOP); time.sleep(0.15); os.kill(c.p.pid, signal.SIGCONT); time.sleep(0.15)
+            else: time.sleep(0.3)
+        for m in (a, b): m.cmd('mkeys 0')
+        time.sleep(1.0)
+        for m in (a, b):
+            timed, long_, longest = [float(v) for v in m.get('tonelen').split(',')]
+            timed, long_ = timed - t0[m][0], long_ - t0[m][1]
+            st = [int(v) for v in m.get('steps').split(',')]
+            print(f'  {m.name} ({"run-ahead" if m is a else "lockstep"}): {timed:.0f} tones, {long_:.0f} of them 15 ms '
+                  f'or more too long, the longest {longest:.0f} ms; {st[1]} own steps sounded ahead', flush=True)
+            assert timed >= 20, f'{m.name}: only {timed:.0f} tones'
+            assert long_ * 10 <= timed, f'{m.name}: {long_:.0f} tones sounded on in a wait (the longest {longest:.0f} ms)'
+                                                            # (a few: a frame late on a busy host, no wait in it: the tone
+                                                            # ends in the next frame's sync, as always; the waits' gave 60 %)
+        end_match((a, b, c))
+        compare((a, b, c), 'the match')
+    finally:
+        try: os.kill(c.p.pid, signal.SIGCONT)
+        except (OSError, UnboundLocalError): pass
+        r.close()
+
+
 def tones(port):
     """the menu's tone for a key the relay acts on in the lobby and the list (its next line answers the press),
     none for one it does not: UP on the list's first room, a joiner's arrows, SPACE in the countdown"""
@@ -1314,7 +1354,8 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'ra_roundend': ra_roundend}
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'ra_roundend': ra_roundend,
+             'tonelen': tonelen}
 
 # ---------------- the title's and the entries' keys ----------------
 

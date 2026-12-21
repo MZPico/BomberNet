@@ -18,4 +18,6 @@
 extern volatile uint8_t cpc_ticks;
 #define PLAT_CLOCK cpc_ticks    /* 300 a second (plat_cpc.c): the match's silence (core/netplay.c) */
 #define PLAT_CLOCK_QUARTER 75
+void plat_tones_due(void);      /* the AY's tones whose time is up: off (plat_cpc.c); */
+#define PLAT_TONES_DUE() plat_tones_due()   /* the network's waits too (core/platform.h) */
 #endif
