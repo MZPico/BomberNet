@@ -169,7 +169,7 @@ uint8_t tcp_present(void) {
    * an eLeMeNt and set its CPU to turbo (bank6_present): at 3.5 MHz a step
    * ahead costs 100 ms, so a 128K, an MB03+'s or a slow one plays lockstep */
   r = ready() && (uint8_t)bank_call(BANK6_TCP_PRESENT, 0, 0);
-  net_runahead_cap = b6_state == 1 && *(volatile uint8_t *)ZX128_TURBO_AT ? NET_DELAY_MAX : 0;
+  net_runahead_cap = b6_state == 1 && (*(volatile uint8_t *)ZX128_TURBO_AT & 1) ? NET_DELAY_MAX : 0;   /* (bit 1: a Next) */
   return r;
 #else
   return ready() && (uint8_t)bank_call(BANK6_TCP_PRESENT, 0, 0);

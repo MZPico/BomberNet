@@ -145,8 +145,9 @@ extern uint8_t esp_next;                        /* tcp_esp01_at.c: the Next's UA
  * the relay goes above the game's staging buffer (NET_PLATFORM_AT, 5DAAh:
  * the game reads it there when it opens a room) */
 #define PF_AT ((char *)0x5daa)
-#define TURBO_AT ((uint8_t *)0x5dbf)             /* 1: the CPU runs at 14 MHz or more (ZX128_TURBO_AT in plat_config.h: the game's
-                                                    run-ahead, docs/rollback-plan.md); after the name's longest, 21 bytes */
+#define TURBO_AT ((uint8_t *)0x5dbf)             /* bit 0: the CPU runs at 14 MHz or more (ZX128_TURBO_AT in plat_config.h: the game's
+                                                    run-ahead, docs/rollback-plan.md); bit 1: a Next (its video rate, plat_zx.c);
+                                                    after the name's longest, 21 bytes */
 uint8_t bank6_present(void) {
   static uint8_t m;
   *TURBO_AT = 0;
@@ -157,7 +158,7 @@ uint8_t bank6_present(void) {
     if (m == 2) *TURBO_AT = element_turbo();   /* (an MB03+ on a 128K: 3.5 MHz) */
   } else if (next_machine()) {
     esp_next = 1; strcpy(PF_AT, "&pf=zx-spectrum-next");
-    *TURBO_AT = next_turbo();
+    *TURBO_AT = next_turbo() | 2;
   } else return 0;
 #else
   PF_AT[0] = 0;                                  /* the Spectranet test build: no name (the machine is unknown) */

@@ -210,39 +210,123 @@ uint8_t tone_played;                              /* (plat_config.h PLAT_TONE_BU
 #endif
 
 /* ---- time ---- */
-#define FRAMES_LO ((volatile uint8_t *)0x5c78)     /* ROM frame counter, +1 every 20 ms */
+#define FRAMES_LO ((volatile uint8_t *)0x5c78)     /* ROM frame counter, +1 every TV frame (20 ms at 50 Hz) */
 static uint8_t last_tick;
 #ifdef PLAT_RUNAHEAD
 uint8_t plat_frame_idle;                           /* the ms the frame had left at the sync (the run-ahead's lead), 0 late */
 #endif
 
-void plat_frame_sync(void) {                       /* a game frame is three TV frames */
+#ifdef ZX128
+/* A game frame is 60 ms: three TV frames at 50 Hz. A Next may run faster:
+ * at 60 Hz (nextreg 05h bit 2, F3 toggles it at any time), and with the
+ * faster clocks of VGA 1 to 6 (nextreg 11h: 28 to 33 MHz; HDMI, 7, is
+ * VGA 0's), which speed the whole machine up, its TV frames too: the 128K
+ * frame (70908 or, at 60 Hz, 60192 T-states of the clock / 8) comes 49.4
+ * to 58.2 or 58.2 to 68.5 times a second. The TV frames a game frame
+ * waits then follow the rate: its 256ths of a TV frame added up, a TV
+ * frame more where they carry (4,3,4,3,4 at a nominal 60 Hz). VGA 0 and 1
+ * and HDMI at 50 Hz keep three (49.4 and 50.4 Hz, within 1.3 %). Read at
+ * every game frame on a Next (bank 6 marks one: ZX128_TURBO_AT bit 1): a
+ * change of the rate applies from the next frame. The eLeMeNt has no 60 Hz
+ * mode (its Programmer's Reference 1.28), a 128K neither: three TV frames.
+ * (docs/port-zx-next.md, "The video rate") */
+uint16_t zx_ticks_10s = 500;                      /* PLAT_CLOCK16_10S */
+static uint8_t tv_need = 3, tv_acc, tv_ms = 20;   /* this game frame's TV frames, the 256ths carried, a TV frame's ms */
+
+/* the game frame to come: its TV frames, by the mode (on a Next: nextreg
+ * 05h bit 2, 60 Hz, and 11h bits 2:0, the video timing; else 0) */
+static void tv_next(void) __naked {
+  __asm
+    ld   a,(0x5dbf)         ; ZX128_TURBO_AT bit 1: a Next
+    and  2
+    jr   z,tn_mode          ; A = 0, VGA 0 at 50 Hz
+    ld   bc,0x243b
+    ld   a,0x11
+    out  (c),a
+    inc  b
+    in   a,(c)
+    and  7
+    ld   e,a
+    dec  b
+    ld   a,0x05
+    out  (c),a
+    inc  b
+    in   a,(c)
+    and  4
+    add  a,a
+    or   e                  ; 60 Hz x 8 + the timing
+tn_mode:
+    add  a,a
+    add  a,a
+    ld   e,a
+    ld   d,0
+    ld   hl,tv_tab
+    add  hl,de
+    ld   a,(_tv_acc)        ; the 256ths: a TV frame more where they carry
+    add  a,(hl)
+    ld   (_tv_acc),a
+    inc  hl
+    ld   a,(hl)
+    adc  a,0
+    ld   (_tv_need),a
+    inc  hl
+    ld   a,(hl)
+    ld   (_tv_ms),a
+    inc  hl
+    ld   l,(hl)
+    ld   h,d
+    ld   e,0xf4             ; + 500
+    inc  d
+    add  hl,de
+    ld   (_zx_ticks_10s),hl
+    ret
+; per mode: the TV frames of 60 ms x 256 (2 bytes), the ms of a TV frame
+; (rounded down: plat_frame_idle), the TV frames of 10 s - 500. 50 Hz:
+; VGA 0 to 6, HDMI; then 60 Hz the same.
+tv_tab:
+    defb 0x00,3,20,0,   0x00,3,20,0,   0x1e,3,19,19,  0x2c,3,18,29
+    defb 0x47,3,18,46,  0x62,3,17,64,  0x7e,3,17,82,  0x00,3,20,0
+    defb 0x7d,3,17,81,  0x8f,3,16,93,  0xac,3,16,112, 0xbd,3,16,123
+    defb 0xdd,3,15,144, 0xfd,3,15,165, 0x1d,4,14,185, 0x7d,3,17,81
+  __endasm;
+}
+#define NEED tv_need
+#else
+#define NEED 3
+#endif
+
+void plat_frame_sync(void) {                       /* a game frame is three TV frames (NEED: on a Next, more) */
   static uint8_t late;                             /* (static: smaller code) */
 #ifdef PLAT_RUNAHEAD
   late = (uint8_t)(*FRAMES_LO - last_tick);
-  /* the ms left, coarse (the ROM's 20 ms count): at least 40 - 20 x the TV
-   * frames gone; 1 in the last one (not late, but no room for more) */
-  plat_frame_idle = late >= 3 ? 0 : (uint8_t)(41 - 20 * late);
-  late = late >= 3;
+  /* the ms left, coarse (the ROM's TV frame count): at least the TV frames
+   * still to come but this one; 1 in the last one (not late, but no room
+   * for more). 41, 21, 1 at 50 Hz. */
+  plat_frame_idle = late >= NEED ? 0 : (uint8_t)((uint8_t)(NEED - 1 - late) * tv_ms + 1);
+  late = late >= NEED;
 #else
-  late = (uint8_t)(*FRAMES_LO - last_tick) >= 3;
+  late = (uint8_t)(*FRAMES_LO - last_tick) >= NEED;
 #endif
 #ifdef ZX_TEST
   if (net_active && !title_mode) {
     uint8_t d = (uint8_t)(*FRAMES_LO - last_tick);
     test_frames++; test_idx += 2;
-    if (d > 3) { test_late++; test_lost += d - 3; }
+    if (d > NEED) { test_late++; test_lost += d - NEED; }
   }
 #endif
   do { TONES_DUE(); input_hold(); }               /* (keys pressed meanwhile: core/input.c; also after a late */
-  while ((uint8_t)(*FRAMES_LO - last_tick) < 3);   /* frame, which does not wait: the lobby's after a match) */
+  while ((uint8_t)(*FRAMES_LO - last_tick) < NEED);   /* frame, which does not wait: the lobby's after a match) */
   TONES_DUE();                                     /* (a tone that ends at the tick ends now) */
   TONE_FRAME();
   last_tick = *FRAMES_LO;
   /* A new TV frame has just begun: the beam is in the top border (64 lines,
-   * 14,000 T-states) and the joystick ports can be read. After a frame that
-   * ran long the beam may be anywhere: the last readings stay. */
+   * 14,000 T-states; 40 lines at 60 Hz) and the joystick ports can be read.
+   * After a frame that ran long the beam may be anywhere: the last readings
+   * stay. */
   if (!late) { joy_kempston = zx_in(0x001f); joy_fuller = zx_in(0x007f); }
+#ifdef ZX128
+  tv_next();
+#endif
 }
 
 void plat_delay(void) {
@@ -486,6 +570,9 @@ static void zx_clear(void) __naked {
 
 void plat_init(void) {
   zx_clear();
+#ifdef ZX128
+  *(volatile uint8_t *)ZX128_TURBO_AT = 0;         /* the loader's area: bank 6 writes it (net_detect), if it is there */
+#endif
   /* paper = the ink of the wall with its brightness, ink black */
   zx_bar_attr = (uint8_t)((zx_game_tab[2 * C_WALL + 1] & 0x40) | ((zx_game_tab[2 * C_WALL + 1] & 0x07) << 3));
 }
