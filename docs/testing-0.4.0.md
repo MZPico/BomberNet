@@ -6,14 +6,23 @@ go between the matches. Please break it before the players do.
 
 ## Where to get it
 
-- **GitHub:** the pre-release *BomberNet 0.4.0-rc4 (test build)* on the
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc5 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
 - **The browser version** on the BomberNet page of
   [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
   the test build when the test build is published.
 
-The title screen shows `0.4.0-RC4` at the bottom right.
+The title screen shows `0.4.0-RC5` at the bottom right.
+
+**New in rc5:** in a network match your own figures blink at the start of
+every round, and your entry in the status line is a bar in your player's
+colour (on the Atari XL a light bar, with the lives in your colour); local
+games look as before. The step sounds no longer turn into long beeps when
+the network is slow. The ZX Spectrum Next keeps the game's speed at 60 Hz
+and at the faster VGA settings. A machine that leaves a match at the wrong
+moment no longer ends it in DESYNC for the others (if that machine runs
+rc5). **rc5 plays with rc4** (the same build): update when you like.
 
 **New in rc4:** your own player's step sounds as soon as your figure moves
 (in rc3 it came after the input delay); the ZX Spectrum 128K, the Next and
@@ -100,7 +109,8 @@ Please try:
    starts the countdown, the arrows move the highlight and change the settings).
 8. **ZX Spectrum Next and eLeMeNt ZX:** the game switches them to turbo
    speed. Does it feel smooth, and does your own player answer the keys at
-   once?
+   once? From rc5 on, on the Next: is the game as fast at 60 Hz (and at
+   the other video settings) as at 50 Hz?
 9. **Join from the website.** On the BomberNet page, pick an open room and
    press Join: the browser game should open and ask "Join room ...?".
 10. **The title screen and typing.** With NETWORK set to HOST or JOIN,
@@ -119,12 +129,19 @@ Please try:
     jump back, and whether it bothers you.
     From rc4 on its step sounds when the figure moves, too: does any step
     sound twice, a step you never made, or a step with no sound?
+    From rc5 on the steps should stay short clicks even on a slow network.
+13. **Which player am I?** (from rc5 on) In a network match your own
+    figures blink for a moment at the start of each round, and your entry
+    in the status line is a bar in your colour. Is it clear which figure is
+    yours, also with two players at one machine? Does any other figure
+    blink, or does a figure keep the wrong colour afterwards? In a game on
+    your own nothing should blink.
 
 ## Tell us how it went
 
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
-whether it worked or not. As the version write `0.4.0-RC4` and the file
+whether it worked or not. As the version write `0.4.0-RC5` and the file
 you loaded, and choose the relay you actually used: "The staging relay", or
 "My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.

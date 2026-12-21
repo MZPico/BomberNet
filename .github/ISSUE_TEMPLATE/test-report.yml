@@ -61,7 +61,7 @@ body:
     id: version
     attributes:
       label: BomberNet version
-      description: As shown at the bottom right of the title screen (for example "V0.3.1", or "0.4.0-RC4" for a test build), and the file you loaded (for example "bombernet-0.3.1-zx-spectrum-48k.tap").
+      description: As shown at the bottom right of the title screen (for example "V0.3.1", or "0.4.0-RC5" for a test build), and the file you loaded (for example "bombernet-0.3.1-zx-spectrum-48k.tap").
     validations:
       required: true
 
