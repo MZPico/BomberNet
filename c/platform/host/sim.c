@@ -92,12 +92,15 @@ void plat_delay(void) {}
 uint8_t plat_joy(uint8_t n) { (void)n; return 0; }
 extern uint16_t host_syncs;
 /* SIM_OWN=mask (a replay): those players taken as this machine's, as in a network match (core/player.c
- * OWN): after every game frame's colours, each cell of the field whose colour is not its code's
- * must be a figure's; on a frame of the blink each own figure alive, wherever it is shown (the
- * prediction's with SIM_PREDICT), in the bomb's colour, and no other figure in it but a drop pose;
- * the status line's own entries in their bars, the others not. Counted, and printed at the end. */
-static unsigned long own_frames, own_blinks, own_bad, own_bars;
-static uint8_t painted[SCREEN_CELLS];       /* plat_player_colour's cells since the last check */
+ * OWN): after every game frame's colours, every cell of the field in the colour it must have. In a
+ * frame of the blink each own figure alive, wherever it is shown (the prediction's with SIM_PREDICT),
+ * in the bomb's colour (the cells that show it: not another figure over it); every other cell in its
+ * code's colour, but for a drop pose's frame (the bomb's colour, in the four cells of its player) and
+ * a death frame (its player's colour); a colour left from an earlier frame fails too. The status
+ * line's own entries in their bars, the others not. Counted, and printed at the end. SIM_OWN_LONG=1:
+ * the blink goes on all through the recording (where figures meet). */
+static unsigned long own_frames, own_blinks, own_bad, own_bars, own_stray;
+static uint8_t painted[SCREEN_CELLS];       /* plat_player_colour's cells since the last check: 80h | its argument */
 static void own_check(void) {
   static const uint8_t bar[MAX_PLAYERS] = {0x04, 0x06, 0x07, 0x71};
   unsigned i, k, x, step, n;
@@ -105,18 +108,25 @@ static void own_check(void) {
   if (!host_own || title_mode) { memset(painted, 0, sizeof painted); return; }
   own_frames++;
   for (i = 0; i < HUD_ROW * SCREEN_W; i++) {
-    uint8_t c = draw_buf[i], f = 0;      /* (the picture: a game flush keeps rows 0-23; the blink forgets shadow_vram's) */
+    uint8_t c = draw_buf[i], f = 0, a = painted[i], q = a & 3, ok;   /* (the picture: a game flush keeps rows 0-23) */
+    uint8_t blinking = a && (a & PLAYER_FLASH) && on && (host_own >> q & 1) && players[q].state < P_DYING;
     for (k = 0; k < MAX_PLAYERS; k++) {
       const player_t *p = &players[k];
       if (!p->active || p->life_lost || p->state >= P_DYING) continue;
-      if (c == p->tile_a || c == p->tile_a + 1 || c == p->tile_a + 16 || c == p->tile_a + 17 ||
-          c == p->tile_b || c == p->tile_b + 1 || c == p->tile_b + 16 || c == p->tile_b + 17) f = (uint8_t)(k + 1);
+      if (!((uint8_t)(c - p->tile_a) & 0xec)) f = (uint8_t)(k + 1);   /* tile_a..+3, +16..+19 (tile_b = tile_a + 2) */
     }
     if (f && on && (host_own >> (f - 1) & 1)) {   /* an own figure in the blink: in the bomb's colour now */
-      if (painted[i] && vattr[i] == (f == 4 ? 0x70 : 0x10)) own_blinks++;
-      else { if (own_bad < 5) printf("own: frame %u, player %u's cell %u not blinking\n", frame_no, f, i); own_bad++; }
-    } else if (vattr[i] != game_table[c * 2 + 1] && !painted[i]) {   /* a colour left from an earlier frame */
-      if (own_bad < 5) printf("own: frame %u, cell %u (code %02x) coloured %02x, not %02x\n", frame_no, i, c, vattr[i], game_table[c * 2 + 1]);
+      ok = a && vattr[i] == (f == 4 ? 0x70 : 0x10);
+      if (ok) own_blinks++;
+      else if (!a && vattr[i] == game_table[c * 2 + 1]) ok = 1, own_stray++;   /* a code of the figure left outside
+                                                     it for a frame (the prediction's put4: a bonus picked up), plain */
+    } else if (vattr[i] == game_table[c * 2 + 1]) ok = 1;   /* its code's colour */
+    else if (!a) ok = 0;                 /* a colour left from an earlier frame */
+    else if (blinking) ok = 0;           /* the blink on a cell that does not show the own figure */
+    else ok = 1;                         /* a drop pose's or a death frame's colour (players_colours, as before) */
+    if (!ok) {
+      if (own_bad < 5) printf("own: frame %u, cell %u (code %02x, figure %u) coloured %02x (painted %02x), not %02x\n",
+                              frame_no, i, c, f, vattr[i], a, game_table[c * 2 + 1]);
       own_bad++;
     }
   }
@@ -131,8 +141,10 @@ static void own_check(void) {
       else if ((v & 0x0f) != 0) own_bad++;
     }
 }
+static int own_long;                        /* SIM_OWN_LONG=1: the blink never ends (more figures meet in it) */
 void plat_frame_sync(void) {   /* a game frame: a tone heard again */
   own_check();
+  if (own_long && own_blink < 9) own_blink = (uint8_t)(own_blink + 32);   /* (the same phase, 32 frames later) */
   host_tone_played = host_old_played = 0; host_syncs++;
 }
 void plat_init(void) {}
@@ -241,7 +253,7 @@ void flush_screen(void) {
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
   static const uint8_t attrs[MAX_PLAYERS] = {0x40, 0x60, 0x70, 0x10};
   vattr[y * SCREEN_W + x] = (player & PLAYER_FLASH) ? ((player & 3) == 3 ? 0x70 : 0x10) : attrs[player & 3];
-  painted[y * SCREEN_W + x] = 1;
+  painted[y * SCREEN_W + x] = (uint8_t)(0x80 | player);
   if (host_own && !title_mode && shadow_vram[y * SCREEN_W + x] == 0xff) {   /* a cell coloured from a forgotten code */
     if (own_bad < 5) printf("own: frame %u, cell %u,%u coloured with its code forgotten\n", frame_no, x, y);
     own_bad++;
@@ -363,8 +375,8 @@ static void record_replay_step(void) {
     if (fread(rec, 1, 6, rec_in) != 6) {
       printf("replay: end of file after %lu frames, %lu mismatches\n", rec_frames, mismatches);
       if (host_own) {
-        printf("own: %lu frames, %lu figure cells blinked, %lu status-line cells in bars, %lu wrong\n",
-               own_frames, own_blinks, own_bars, own_bad);
+        printf("own: %lu frames, %lu figure cells blinked (%lu stray ones plain), %lu status-line cells in bars, %lu wrong\n",
+               own_frames, own_blinks, own_stray, own_bars, own_bad);
         if (own_bad || (!own_blinks && (host_own & ((1 << player_count) - 1)))) exit(3);
       }
       if (pred_d) {
@@ -514,6 +526,7 @@ static void setup_from_env(void) {
   if ((v = getenv("SIM_SEED"))) match_seed = (uint16_t)strtoul(v, 0, 0);
   if ((v = getenv("SIM_HASH"))) hash_period = (uint8_t)atoi(v);
   if ((v = getenv("SIM_OWN"))) host_own = (uint8_t)strtoul(v, 0, 0);
+  own_long = getenv("SIM_OWN_LONG") != 0;
   stub_net = getenv("SIM_NET") != 0;
   if ((v = getenv("SIM_NET_HOST"))) { stub_net = 1; menu_net = NET_HOST; menu_local = menu_players; }   /* all seats local: the stub has no joiners */
   if (menu_players > 2) joy_type = JOY_800;

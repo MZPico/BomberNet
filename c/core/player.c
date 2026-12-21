@@ -216,9 +216,8 @@ static void draw_player(player_t *p) {
  * own colours: a flush redraws only
  * a cell whose code changed (as the drop pose's do in the next frame). The
  * cells are the shown figure's, so they are marked (core/game.h) and the
- * next flush looks at them. (A cell where another figure stands over this
- * one, players passing through each other, keeps the colour if this one
- * moves on in the blink, until that figure moves.) The Atari
+ * next flush looks at them. A cell where another figure stands over this
+ * one (players pass through each other) is not coloured. The Atari
  * (PLAT_FULL_FRAME) colours sprites, and puts their colours back itself. */
 uint8_t own_blink;
 #ifdef HOST
@@ -228,7 +227,11 @@ uint8_t host_own;
 uint8_t pred_moved, pred_at[2][MAX_PLAYERS];
 #endif
 void players_colours(void) {
-  static uint8_t i, c, bit, x, y, blink;  /* static: smaller code on the Z80 (sccz80 above all) */
+  static uint8_t i, c, bit, x, y, blink, own;   /* static: smaller code on the Z80 (sccz80 above all) */
+#ifndef PLAT_PLAYER_SPRITES
+  static uint8_t k, *d;
+  static const uint8_t cell4[4] = {0, 1, SCREEN_W, SCREEN_W + 1};
+#endif
   static player_t *p;
 #ifndef PLAT_FULL_FRAME
   static uint8_t forget, fx[MAX_PLAYERS], fy[MAX_PLAYERS], *q;
@@ -238,12 +241,12 @@ void players_colours(void) {
   for (i = 0, bit = 1; i < MAX_PLAYERS; i++, bit <<= 1) {
     p = &players[i];
     if (!p->active || p->life_lost) continue;
-    c = i;
+    c = i; own = 0;
     x = p->x; y = p->y;
     if (player_flash & bit) c |= PLAYER_FLASH;
     else if (p->state >= P_DYING) ;
     else if (blink && OWN(i)) {
-      c |= PLAYER_FLASH;
+      c |= PLAYER_FLASH; own = 1;
 #ifdef OWN_SHOWN
       if (pred_moved & bit) { x = pred_at[0][i]; y = pred_at[1][i]; }
 #endif
@@ -254,10 +257,15 @@ void players_colours(void) {
 #endif
     }
     else continue;
-    plat_player_colour(x, y, c);
-    plat_player_colour(x + 1, y, c);
-    plat_player_colour(x, y + 1, c);
-    plat_player_colour(x + 1, y + 1, c);
+#ifdef PLAT_PLAYER_SPRITES
+    plat_player_colour(x, y, c);          /* (the sprite's: once, the whole figure) */
+#else
+    d = draw_at(x, y);
+    for (k = 0; k < 4; k++)               /* the blink: only the cells that show this figure (codes tile_a .. +3,
+                                             +16 .. +19: tile_b is tile_a + 2), not those of another figure over
+                                             it, which would blink with it and could keep the colour */
+      if (!own || !((uint8_t)(d[cell4[k]] - p->tile_a) & 0xec)) plat_player_colour(x + (k & 1), y + (k >> 1), c);
+#endif
   }
 #ifndef PLAT_FULL_FRAME
   for (i = 0, bit = 1; forget; i++, bit <<= 1)   /* after every player's colours: a platform redraws a cell from
