@@ -20,9 +20,12 @@
  *                    the match is over (a test's keys must not start the next match)
  *   brkidle          BREAK down (and held) from the second frame running without logic and no box
  *                    (a stage's or a round's idle frames); prints "B frame"
- *   brkat <n>        BREAK down (and held) from the game frame that starts with frame_no n, in a
- *                    match (n = 16k - 1: the frame forfeited is a hashed one, and its hash must
- *                    not go out: tools/lobby_test.py forfeithash); prints "B frame"
+ *   brkat <n>        BREAK down (and held) from the first look at it in a match with frame_no n or
+ *                    more (n = 16k - 1: the frame forfeited is a hashed one, and its hash must not
+ *                    go out: tools/lobby_test.py forfeithash); prints "B frame". frame_no counts
+ *                    agreed frames only (a guessed one leaves it), so on a run-ahead build too it is
+ *                    the agreed timeline's; but the run-ahead's catch-up may take several agreed
+ *                    frames in one step without a look, so there BREAK may come a frame or two later
  *   clearat <n>      the stage cleared in game frame n (stage_cleared set at the end of that agreed
  *                    frame's logic: give every machine of the match the same n, or they differ)
  *   quit
@@ -88,7 +91,7 @@ static void bot_step(void) {
 uint8_t plat_keys_a(void) { return (bot_on && !title_mode && net_active) ? bot_keys : keys_a; }
 uint8_t plat_keys_b(void) { return keys_b; }
 uint8_t plat_break(void) {
-  if (brk_at && !title_mode && net_active && frame_no == brk_at) {   /* (frame_break: the frame's first look) */
+  if (brk_at && !title_mode && net_active && frame_no >= brk_at) {   /* (once; the first look: frame_break) */
     break_down = 1; brk_at = 0;
     printf("B %u\n", frame_no);
   }
