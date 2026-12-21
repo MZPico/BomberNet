@@ -210,8 +210,10 @@ static void draw_player(player_t *p) {
  * In a network match the figures of this machine's players blink at a
  * round's start (own_blink, game.h): the bomb's colour too, where the figure
  * is shown (the prediction's cells, pred_at), four frames on, four off.
- * In the last frame on, those cells' codes are forgotten (shadow_vram), so
- * the next flush draws them anew in their own colours: a flush redraws only
+ * In the last frame on, after every player's colours (a platform redraws a
+ * cell from its code, and another figure may share one), those cells' codes
+ * are forgotten (shadow_vram), so the next flush draws them anew in their
+ * own colours: a flush redraws only
  * a cell whose code changed (as the drop pose's do in the next frame). The
  * cells are the shown figure's, so they are marked (core/game.h) and the
  * next flush looks at them. (A cell where another figure stands over this
@@ -226,22 +228,29 @@ uint8_t host_own;
 uint8_t pred_moved, pred_at[2][MAX_PLAYERS];
 #endif
 void players_colours(void) {
-  static uint8_t i, c, bit, x, y, blink, forget;   /* static: smaller code on the Z80 (sccz80 above all) */
+  static uint8_t i, c, bit, x, y, blink;  /* static: smaller code on the Z80 (sccz80 above all) */
   static player_t *p;
+#ifndef PLAT_FULL_FRAME
+  static uint8_t forget, fx[MAX_PLAYERS], fy[MAX_PLAYERS], *q;
+  forget = 0;
+#endif
   blink = own_blink && (--own_blink & 4);
   for (i = 0, bit = 1; i < MAX_PLAYERS; i++, bit <<= 1) {
     p = &players[i];
     if (!p->active || p->life_lost) continue;
     c = i;
     x = p->x; y = p->y;
-    forget = 0;
     if (player_flash & bit) c |= PLAYER_FLASH;
     else if (p->state >= P_DYING) ;
     else if (blink && OWN(i)) {
       c |= PLAYER_FLASH;
-      forget = (own_blink & 7) == 4;      /* the last frame on (not every one: no flicker between flush and colour) */
 #ifdef OWN_SHOWN
       if (pred_moved & bit) { x = pred_at[0][i]; y = pred_at[1][i]; }
+#endif
+#ifndef PLAT_FULL_FRAME
+      if ((own_blink & 7) == 4) {         /* the last frame on (not every one: no flicker between flush and colour) */
+        forget |= bit; fx[i] = x; fy[i] = y;
+      }
 #endif
     }
     else continue;
@@ -249,13 +258,16 @@ void players_colours(void) {
     plat_player_colour(x + 1, y, c);
     plat_player_colour(x, y + 1, c);
     plat_player_colour(x + 1, y + 1, c);
+  }
 #ifndef PLAT_FULL_FRAME
-    if (forget) {                         /* (after the colours: a platform redraws a cell from its code) */
-      uint8_t *q = shadow_vram + row_off[y] + x;
+  for (i = 0, bit = 1; forget; i++, bit <<= 1)   /* after every player's colours: a platform redraws a cell from
+                                                    its code, and another figure may share one of these cells */
+    if (forget & bit) {
+      forget &= (uint8_t)~bit;
+      q = shadow_vram + row_off[fy[i]] + fx[i];
       q[0] = 0xff; q[1] = 0xff; q += SCREEN_W; q[0] = 0xff; q[1] = 0xff;
     }
 #endif
-  }
   player_flash = 0;                       /* all of them in the picture now */
 #ifdef OWN_SHOWN
   pred_moved = 0;
