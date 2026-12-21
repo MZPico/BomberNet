@@ -5,8 +5,8 @@
 7 MHz is enough. It is an ordinary OS program: it opens a screen, and gives
 everything back when it ends.
 
-**Files:** `bombernet-0.3.1-amiga.adf`, a bootable floppy image with the
-game and an icon, and `bombernet-0.3.1-amiga`, the program by itself.
+**Files:** `bombernet-<version>-amiga.adf`, a bootable floppy image with the
+game and an icon, and `bombernet-<version>-amiga`, the program by itself.
 
 ## Loading
 

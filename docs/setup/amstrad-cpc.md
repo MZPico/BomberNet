@@ -2,8 +2,8 @@
 
 **Runs on:** a CPC 464, 664 or 6128 (64 KB is enough), in Mode 1.
 
-**Files:** `bombernet-0.3.1-amstrad-cpc.dsk`, a disc image with the program
-`BOMBER` on it, and `bombernet-0.3.1-amstrad-cpc.cpc`, the program by itself
+**Files:** `bombernet-<version>-amstrad-cpc.dsk`, a disc image with the program
+`BOMBER` on it, and `bombernet-<version>-amstrad-cpc.cpc`, the program by itself
 (an AMSDOS binary).
 
 ## Loading

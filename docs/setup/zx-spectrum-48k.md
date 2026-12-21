@@ -2,7 +2,7 @@
 
 **Runs on:** a ZX Spectrum 48K or larger (a 128K in 48 BASIC mode too).
 
-**File:** `bombernet-0.3.1-zx-spectrum-48k.tap`.
+**File:** `bombernet-<version>-zx-spectrum-48k.tap`.
 
 ## Loading
 
