@@ -206,23 +206,60 @@ static void draw_player(player_t *p) {
 /* After every flush: the death frames (40h-5Fh) are green in the table and
  * there is no room for coloured copies, so the player's colour is patched
  * on; and a player whose drop pose has just been flushed gets the bomb's
- * colour (PLAYER_FLASH with its number) for that one frame. */
+ * colour (PLAYER_FLASH with its number) for that one frame.
+ * In a network match the figures of this machine's players blink at a
+ * round's start (own_blink, game.h): the bomb's colour too, where the figure
+ * is shown (the prediction's cells, pred_at), four frames on, four off.
+ * In the last frame on, those cells' codes are forgotten (shadow_vram), so
+ * the next flush draws them anew in their own colours: a flush redraws only
+ * a cell whose code changed (as the drop pose's do in the next frame). The
+ * cells are the shown figure's, so they are marked (core/game.h) and the
+ * next flush looks at them. (A cell where another figure stands over this
+ * one, players passing through each other, keeps the colour if this one
+ * moves on in the blink, until that figure moves.) The Atari
+ * (PLAT_FULL_FRAME) colours sprites, and puts their colours back itself. */
+uint8_t own_blink;
+#ifdef HOST
+uint8_t host_own;
+#endif
+#ifdef OWN_SHOWN
+uint8_t pred_moved, pred_at[2][MAX_PLAYERS];
+#endif
 void players_colours(void) {
-  static uint8_t i, c, bit, x, y;         /* static: smaller code on the Z80 (sccz80 above all) */
+  static uint8_t i, c, bit, x, y, blink, forget;   /* static: smaller code on the Z80 (sccz80 above all) */
   static player_t *p;
+  blink = own_blink && (--own_blink & 4);
   for (i = 0, bit = 1; i < MAX_PLAYERS; i++, bit <<= 1) {
     p = &players[i];
     if (!p->active || p->life_lost) continue;
     c = i;
-    if (player_flash & bit) c |= PLAYER_FLASH;
-    else if (p->state < P_DYING) continue;
     x = p->x; y = p->y;
+    forget = 0;
+    if (player_flash & bit) c |= PLAYER_FLASH;
+    else if (p->state >= P_DYING) ;
+    else if (blink && OWN(i)) {
+      c |= PLAYER_FLASH;
+      forget = (own_blink & 7) == 4;      /* the last frame on (not every one: no flicker between flush and colour) */
+#ifdef OWN_SHOWN
+      if (pred_moved & bit) { x = pred_at[0][i]; y = pred_at[1][i]; }
+#endif
+    }
+    else continue;
     plat_player_colour(x, y, c);
     plat_player_colour(x + 1, y, c);
     plat_player_colour(x, y + 1, c);
     plat_player_colour(x + 1, y + 1, c);
+#ifndef PLAT_FULL_FRAME
+    if (forget) {                         /* (after the colours: a platform redraws a cell from its code) */
+      uint8_t *q = shadow_vram + row_off[y] + x;
+      q[0] = 0xff; q[1] = 0xff; q += SCREEN_W; q[0] = 0xff; q[1] = 0xff;
+    }
+#endif
   }
   player_flash = 0;                       /* all of them in the picture now */
+#ifdef OWN_SHOWN
+  pred_moved = 0;
+#endif
 }
 
 void draw_players(void) {
@@ -356,6 +393,9 @@ void predict_players(void) {
     pred_sx[i] = pred_q.x; pred_sy[i] = pred_q.y; pred_seen[i] = 1;
 #endif
     if (pred_q.x == p->x && pred_q.y == p->y) continue;
+#ifdef OWN_SHOWN
+    pred_moved |= bit; pred_at[0][i] = pred_q.x; pred_at[1][i] = pred_q.y;   /* (the blink's cells: players_colours) */
+#endif
     t = (player_flash & bit) ? p->tile_a : p->tile_b;   /* the code draw_player drew */
     player_flash &= (uint8_t)~bit;        /* (the drop pose's colour would go to the agreed cells: none) */
     put4(draw_at(p->x, p->y), t, u - 4);  /* (the agreed tile: marked by draw_player) */

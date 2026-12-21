@@ -46,6 +46,13 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_AR
   for (; n; n--, x++) mz_set_attr(x, HUD_ROW, player_attrs[player]);
 }
 
+/* a network match: this machine's player's entry, a bar of the player's colour (as paper) with black
+ * letters, white on the blue (the status line's codes are all in the first character set: bit 7 0) */
+static const uint8_t own_attrs[MAX_PLAYERS] = {0x04, 0x06, 0x07, 0x71};
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) ASM_ARGS {
+  for (; n; n--, x++) mz_set_attr(x, HUD_ROW, own_attrs[player]);
+}
+
 /* Frame limiter: 8253 counter 1 runs at 15611 Hz; the original game frame
  * measured 58.6 ms (208k cycles) in play, i.e. 915 ticks. With an MZ-1X03
  * the frame is aligned to every 3rd vblank (60 ms) because the stick pulses

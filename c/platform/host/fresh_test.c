@@ -38,6 +38,7 @@ void plat_frame_sync(void) {}
 void plat_init(void) {}
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t p) { (void)x; (void)y; (void)p; }
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t p, uint8_t b) { (void)x; (void)n; (void)p; (void)b; }
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t p) { (void)x; (void)n; (void)p; }
 void flush_screen(void) {                 /* the screen contract (platform.h) */
   unsigned i;
   for (i = 0; i < SCREEN_CELLS; i++)

@@ -83,6 +83,11 @@ extern uint8_t plat_frame_idle;           /* set by plat_frame_sync: the ms it w
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_ARGS;
                          /* after the flush: status-line cells x..x+n-1 in the player's colour, where the
                           * platform can do it cleanly; blank: bit 0 cell x-1 is blank, bit 1 cell x+n */
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) ASM_ARGS;
+                         /* after the flush, a network match only: status-line cells x..x+n-1, the entry of a
+                          * player on this machine (OWN, game.h), as a bar in the player's colour (inverse video in
+                          * it where the platform has that); cells x-1 and x+n are blank. After that player's
+                          * plat_hud_colour (its lives, the last two cells). */
 
 /* ---- optional assembly versions of core loops (plat_config.h: PLAT_ASM_*) ---- */
 void composite_map(void);                      /* non-space map cells over draw_buf */

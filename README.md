@@ -76,6 +76,10 @@ Any machines can play together, each with one or more players at it. If a
 machine drops out during a match, its players leave the game and the
 others play on.
 
+**Which one is you?** At the start of every round your own figure blinks
+for a moment, and all through the match your entry in the status line is
+a bar in your colour.
+
 **Your name.** With the network on, the last line of the title screen is
 NAME: choose it and press SPACE, type up to eight letters and digits (on
 the ZX Spectrum UP and DOWN choose the digits), and press SPACE or ENTER

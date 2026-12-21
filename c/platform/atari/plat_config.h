@@ -6,6 +6,7 @@
 #define JOY_ATARI 1             /* the two joystick ports */
 #define PLAT_ASM_COMPOSITE 1    /* cpu/6502/loops.s */
 #define PLAT_OWN_HOLD 1         /* input_hold in plat_atari.c: the sticks only */
+#define PLAT_PLAYER_SPRITES 1   /* plat_player_colour colours a player's sprite, wherever it is (core/game.h OWN_SHOWN) */
 #define PLAT_FULL_FRAME 1       /* the whole picture every frame: no room for the marks (core/game.h), and time to spare */
 #define NET_BINARY_INPUT 1      /* input lines as binary messages (the relay's bin=1): ~7 bytes on FujiNet's bus, not ~50 */
 #define NET_PLATFORM "atari-xl"   /* the relay's statistics: &pf= (docs/net-protocol.md) */

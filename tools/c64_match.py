@@ -11,6 +11,8 @@ time with the network, for a C64_NETTIME build (tools/build_c64.py).
   C64_NET=uci ...                          an Ultimate's network (else a WiC64)
   RELAY=real ...                           the production relay (else the local one, port $RELAY_PORT or 8765)
   VICE_MON_PORT=6510 ...                   the two VICEs' monitor ports: this one and the next
+  SHOTS=1 ...                              each one's screen in its own figures' blink at the match's start, and
+                                           after it: build/c64_own_<host|join>_<on|after>.png
 
 The figures are each machine's: game frames a second, the frames' work
 (from one frame sync to the next, the waits for the network included), the
@@ -67,6 +69,14 @@ try:
         break
     if host.u8('title_mode') or join.u8('title_mode'): sys.exit('the match did not start')
     print(f'input delay: host {host.u8("net_delay")} frames ({host.u8("net_delay") * 60} ms), join {join.u8("net_delay")}', flush=True)
+    if os.environ.get('SHOTS'):              # each machine's screen in its figures' blink (own_blink, core/player.c) and after
+        for name, v in (('host', host), ('join', join)):
+            for _ in range(100):
+                if v.u8('own_blink') & 4: v.screenshot(f'build/c64_own_{name}_on.png'); break
+                v.run(0.05)
+            v.run()
+        time.sleep(3)
+        for name, v in (('host', host), ('join', join)): v.screenshot(f'build/c64_own_{name}_after.png'); v.run()
     host.key('CRSR_RIGHT', 1); join.key('CRSR_RIGHT', 1)
     f0 = []
     for v in both:
