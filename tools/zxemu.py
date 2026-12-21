@@ -37,7 +37,16 @@ speed); the Next's 28 MHz as 22.5 MHz by default (NEXT_28_MHZ: its wait
 states, measured on a real Next at 22.5 MHz and more), its 7 and 14 MHz
 as they are. NEXT_NO_TURBO=1: a Next that refuses turbo (nextreg 07h's
 bits 5:4 stay 0); ELEMENT_NO_SPEED=1: an eLeMeNt firmware without the
-speed register (reads FFh)."""
+speed register (reads FFh).
+
+The Next's video rate: NEXT_HZ=60 starts it at 60 Hz (nextreg 05h bit 2,
+which a test may also change while the machine runs, as F3 does): the 128K
+frame is then 60192 T-states, not 70908. And the clock of the video timing
+(NEXT_TIMING, nextreg 11h: VGA 0 to 6 28 to 33 MHz, HDMI VGA 0's) runs the
+whole machine: a TV frame is 70908 (60192) of the CPU's T-states at 3.5 MHz,
+in 70908 x 28 / clock MHz (60192 x ...) T-states of real time. Away from
+VGA 0 / HDMI at 50 Hz the TV frames go through the turbo's quanta (a
+TV frame shorter than a quantum is a shortened one)."""
 import os, re, select, socket, struct, sys, time, zlib
 import zx
 from zx._device import KeyStroke
@@ -266,10 +275,14 @@ class NextEsp(Esp01):
     answers nothing). The eLeMeNt's ZXi ports read FFh."""
     FIFO = 512
     CLK = (28000000, 28571429, 29464286, 30000000, 31000000, 32000000, 33000000, 27000000)
+    # the system clock of the video timing, which also runs the CPU and the ULA: HDMI (7) is VGA 0's
+    # (the core's system PLL, cores/zxnext/src/pll; ports.txt's 27 MHz is the UART's figure above)
+    SYS_CLK = (28000000, 28571429, 29464286, 30000000, 31000000, 32000000, 33000000, 28000000)
 
     def __init__(self, z, relay, timing=0):
         self.nr_sel = 0
-        self.nregs = {0x00: 0x0a, 0x02: 0x00, 0x07: 0x00, 0x11: timing, 0x7f: 0xff, 0x83: 0xff}
+        self.nregs = {0x00: 0x0a, 0x02: 0x00, 0x05: 0x04 if os.environ.get('NEXT_HZ') == '60' else 0x00,
+                      0x07: 0x00, 0x11: timing, 0x7f: 0xff, 0x83: 0xff}
         self.uart_sel, self.frame, self.prescaler = 0x00, 0x18, 0
         self.garbled = 0                           # bytes sent while the UART was set wrong
         super().__init__(z, relay)
@@ -281,6 +294,13 @@ class NextEsp(Esp01):
         if not sp: return 1
         if os.environ.get('TURBO_MHZ'): return float(os.environ['TURBO_MHZ']) / 3.5
         return (2, 4, float(os.environ.get('NEXT_28_MHZ', 22.5)) / 3.5)[sp - 1]
+
+    def tv(self):
+        """(the CPU's T-states at 3.5 MHz in a TV frame, the TV frame's length in real 3.5 MHz T-states):
+        nextreg 05h bit 2 (60 Hz) and the clock of nextreg 11h"""
+        t = 60192 if self.nregs[0x05] & 4 else 70908
+        clk = self.SYS_CLK[self.nregs[0x11] & 7]
+        return t, (t if clk == 28000000 else t * 28000000 / clk)
 
     def baud_ok(self):
         if not self.prescaler: return False
@@ -509,14 +529,34 @@ class ZX(zx.Spectrum):
         """the CPU clock in units of 3.5 MHz (the machine's speed register)"""
         return self.esp.mult() if self.esp else 1
 
+    def tv(self):
+        """(the CPU's T-states at 3.5 MHz in a TV frame, its real length in 3.5 MHz T-states): FL and FL
+        but on a Next at 60 Hz or another clock (NextEsp.tv)"""
+        return self.esp.tv() if isinstance(self.esp, NextEsp) else (self.FL, self.FL)
+
+    def _tb_frame(self, ov):
+        """a new TV frame at turbo (the ov ticks past the quantum's end already in it): its budget of
+        CPU ticks, the rate of now(); a first quantum that would run past the budget is shortened"""
+        m = self.turbo()
+        t, real = self.tv()
+        self._tb_budget = round(t * m)                          # the CPU's ticks in this TV frame
+        self._tb_m = m if real == t else self._tb_budget / real # CPU ticks per real T-state
+        self._tb_real = real
+        left = self._tb_budget - self._tb_cpu
+        if left < self.FL - ov:                                 # (a 60 Hz frame at 3.5 MHz: shorter than a quantum)
+            self._tb_sub = self.FL - left
+            self.ticks_since_int = self.FL + self._tb_sub
+            self.suppress_interrupts = True                     # the package takes no interrupt that far into its
+            self._tb_int = True                                 # frame: the frame's own, at the next quantum's start
+        else: self._tb_sub = ov
+
     def _turbo_enter(self):
         """at a TV frame's end (the quantum ran past it): the next TV frame at turbo"""
         ov = self.ticks_since_int - self.FL
         self._tb = True
         self._tb_T0 = self.frame_count * self.FL + self._t_off   # (the frame counted: _counted_ahead)
-        self._tb_m = self.turbo()
-        self._tb_budget = round(self.FL * self._tb_m)            # the CPU's ticks in this TV frame
-        self._tb_cpu, self._tb_sub = ov, ov
+        self._tb_cpu = ov
+        self._tb_frame(ov)
         self._tb_pending = True
         self.suppress_interrupts = False
 
@@ -529,16 +569,14 @@ class ZX(zx.Spectrum):
         self._tb_pending = True
         left = self._tb_budget - self._tb_cpu
         if left <= 0:                                           # the TV frame is over
-            self._tb_T0 += self.FL
+            self._tb_T0 += self._tb_real
             self._tb_cpu = -left
             self.suppress_interrupts = False
-            m = self.turbo()
-            if m == 1:                                          # back to 3.5 MHz: now() goes on from here
+            if self.turbo() == 1 and self.tv() == (self.FL, self.FL):   # back to 3.5 MHz, 50 Hz: now() goes on from here
                 self._tb = False
                 self._t_off = int(self._tb_T0 + self._tb_cpu - ov) - self.frame_count * self.FL
                 return True
-            self._tb_m, self._tb_budget = m, round(self.FL * m)
-            self._tb_sub = ov                                   # the new quantum starts there
+            self._tb_frame(ov)                                  # the new quantum starts there
             return True
         self.suppress_interrupts = True                         # more of the same TV frame
         if left >= self.FL - ov: self._tb_sub = ov
@@ -605,7 +643,8 @@ class ZX(zx.Spectrum):
         while self._spurious() and self.ticks_since_int < self.FL and self.frame_count == fc:
             self._Spectrum__run_quantum(fast_forward=True)     # (the rest of the quantum)
         self._counted_ahead = self.frame_count != fc and self.ticks_since_int >= self.FL
-        if self.esp and self.ticks_since_int >= self.FL and self.turbo() > 1: self._turbo_enter()
+        if self.esp and self.ticks_since_int >= self.FL and (self.turbo() > 1 or self.tv() != (self.FL, self.FL)):
+            self._turbo_enter()
         if self.hit and self.spectranet and self.pc == self.IXCALL:
             self._sn_call()
             return None
@@ -624,6 +663,9 @@ class ZX(zx.Spectrum):
         tv = False
         while True:
             self.hit = False
+            if getattr(self, '_tb_int', False):                 # (_tb_frame: a shortened quantum's interrupt)
+                self._tb_int = False
+                self.on_handle_active_int()
             self._tb_pending = False
             self._Spectrum__run_quantum(fast_forward=True)
             if self._spurious() and self.ticks_since_int < self.FL: continue   # (the rest of the quantum)

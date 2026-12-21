@@ -23,7 +23,9 @@
 #define PLAT_RUNAHEAD 1         /* a frame ahead of the agreed one in a match (docs/rollback-plan.md): only on a
                                    Next or an eLeMeNt that bank 6 found and set to turbo (ZX128_TURBO_AT, tcp_bank6.c);
                                    at 3.5 MHz the lead stays 0 */
-#define ZX128_TURBO_AT 0x5dbf   /* bank 6 writes 1 there when it set the CPU to 14 MHz or more, else 0 */
+#define ZX128_TURBO_AT 0x5dbf   /* bank 6 writes bit 0 there when it set the CPU to 14 MHz or more, bit 1 on a
+                                   Next (plat_zx.c then reads its video rate at every frame), else 0 (plat_init) */
+extern uint16_t zx_ticks_10s;   /* TV frames in 10 s: 500, or more on a Next at 60 Hz or VGA 2 to 6 (plat_zx.c) */
 void plat_tones_due(void);      /* the AY's tones whose time is up: off (plat_zx.c); */
 #define PLAT_TONES_DUE() plat_tones_due()   /* the network's waits too (core/platform.h) */
 #define PLAT_SNAP_BANK 4        /* the snapshot of the run-ahead in RAM bank 4, not in the program (snap_bank.c):
@@ -34,6 +36,10 @@ void plat_tones_due(void);      /* the AY's tones whose time is up: off (plat_zx
 #define PLAT_TONE_BUSY_AT _tone_played   /* the beeper: the first tone of a game frame only (plat_zx.c); the prediction's
                                             step waits (loops.c) */
 #endif
-#define PLAT_CLOCK16 (*(volatile uint16_t *)0x5c78)   /* FRAMES, the ROM's, 50 a second: the match's silence (core/netplay.c) */
+#define PLAT_CLOCK16 (*(volatile uint16_t *)0x5c78)   /* FRAMES, the ROM's, a TV frame each: the match's silence (core/netplay.c) */
+#ifdef ZX128
+#define PLAT_CLOCK16_10S zx_ticks_10s
+#else
 #define PLAT_CLOCK16_10S 500
+#endif
 #endif

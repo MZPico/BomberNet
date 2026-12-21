@@ -15,11 +15,12 @@ down), then the state hashes of the machines are compared frame by frame.
   A_BUILD=build/zx128 ...                A too; a build with a bank6 file is a 128K Spectrum,
                                          an eLeMeNt with an ESP-01 when that is its driver
   A_NEXT=1, B_NEXT=1 ...                 that machine is a ZX Spectrum Next with its ESP instead
-                                         (NEXT_TIMING=7: its video timing, HDMI; default 0)
+                                         (NEXT_TIMING=7: its video timing, HDMI; default 0; NEXT_HZ=60: at
+                                         60 Hz, nextreg 05h; tools/zxemu.py)
   A_MB03=1, B_MB03=1 ...                 that machine is a plain 128K with an MB03+ instead (3.5 MHz, no turbo)
 The run-ahead (docs/rollback-plan.md; the 128K build has it, used on a Next or an eLeMeNt at turbo):
 every machine's frames in the match are counted at its frame sync, late ones (three TV frames or more
-gone) apart; a run-ahead build's lead (the frames its picture is ahead of the agreed one) is shown
+gone; a Next's tv_need at another rate) apart, and their mean length in ms; a run-ahead build's lead (the frames its picture is ahead of the agreed one) is shown
   RUNAHEAD=0 ...                         A plays lockstep at turbo too (its net_runahead_cap 0)
   LEAD_MIN=50 ...                        fail unless A's lead is above 0 in at least 50 % of its frames
   LEAD_MAX=0 ...                         fail when A's lead is ever above it
@@ -142,7 +143,9 @@ class Mach:
         i = binary.find(bytes([0xcd, t & 0xff, t >> 8]))   # the match's end, its net_abort the reason
         self.MATCH_RET = 24000 + i + 3 if t >= 0 and i >= 0 and binary.find(bytes([0xcd, t & 0xff, t >> 8]), i + 1) < 0 else None
         self.ra = re.search(r'^_shown\s', text, re.M) is not None   # a run-ahead build: its lead
-        self.syncs = []                                     # in the match: (late, lead, the delay, the time)
+        self.need = re.search(r'^_tv_need\s', text, re.M) is not None   # a build that counts a Next's video rate
+        self.syncs = []                                     # in the match: (late, lead, the delay, the time, the run-ahead's,
+                                                            # the TV frames of this game frame, the time into the TV frame)
     def S(self, n):
         c = self.__dict__.setdefault('_syms', {})
         if n not in c: c[n] = sym_from_map(self.map, n)
@@ -593,24 +596,31 @@ def on_sync(m):
     """a frame sync in the match: late (three TV frames or more since the last), the lead"""
     fr, lt = m.z.read(0x5c78, 1, page=0)[0], m.r8('_last_tick')       # FRAMES, the sync's count
     lead = (m.r16('_shown') + 1 - m.r16('_net_frame')) & 0xffff if m.ra else 0
-    m.syncs.append(((fr - lt) & 0xff, lead, m.r8('_net_delay'), m.z.now(),
-                    (m.r8('_lead_max'), m.r8('_plat_frame_idle'), m.r8('_ra_hold')) if m.ra else ()))
+    z = m.z
+    nominal = z.tv() == (z.FL, z.FL)
+    m.syncs.append(((fr - lt) & 0xff, lead, m.r8('_net_delay'), z.now(),
+                    (m.r8('_lead_max'), m.r8('_plat_frame_idle'), m.r8('_ra_hold')) if m.ra else (),
+                    m.r8('_tv_need') if m.need else 3,
+                    z.now() % z.FL if nominal or not z._tb else z.now() - z._tb_T0))   # (now() counts whole TV frames)
 
 
 def ra_summary():
     for m in MS:
         sy = m.syncs[10:]                                   # (the match's first frames: the start's)
         if len(sy) < 2: continue
-        n, late = len(sy), sum(x[0] >= 3 for x in sy)      # the TV frames gone since the last sync's end
-        slow = sum(x[0] >= 4 for x in sy)                   # a TV frame lost: the frame took 80 ms or more
-        fl = m.z.FL                                         # the frame's work: from the sync's end (a TV frame's start:
-        work = sorted((x[0] * fl + x[3] % fl) / 3546.9 for x in sy)   # now() counts whole TV frames) to the next sync
+        n, late = len(sy), sum(x[0] >= x[5] for x in sy)   # the TV frames gone since the last sync's end
+        slow = sum(x[0] > x[5] for x in sy)                 # a TV frame lost: the frame took 80 ms or more (at 50 Hz)
+        fl = m.z.tv()[1]                                    # the frame's work: from the sync's end (a TV frame's start)
+        work = sorted((x[0] * fl + x[6]) / 3546.9 for x in sy)   # to the next sync
+        mean = (sy[-1][3] - sy[0][3]) / (n - 1) / 3500      # a game frame, sync to sync, in ms (3.5 MHz T-states)
         leads = {}
         for x in sy: leads[x[1]] = leads.get(x[1], 0) + 1
         sp = m.z.turbo()
         print(f'{m.name}: {n} frames, at the sync {late} late ({late / n * 100:.1f} %: three TV frames gone, the run-ahead\'s '
               f'idle 0), {slow} slow ({slow / n * 100:.1f} %: 80 ms or more); work median {work[n // 2]:.1f} ms, 90 % '
-              f'{work[n * 9 // 10]:.1f}, 99 % {work[n * 99 // 100]:.1f}' + (f'; CPU {sp * 3.5:.1f} MHz' if sp > 1 else '') +
+              f'{work[n * 9 // 10]:.1f}, 99 % {work[n * 99 // 100]:.1f}; frames of {mean:.2f} ms' +
+              (f' (TV frames {"/".join(map(str, sorted({x[5] for x in sy})))})' if m.need else '') +
+              (f'; CPU {sp * 3.5:.1f} MHz' if sp > 1 else '') +
               ('; lead ' + ', '.join(f'{k} {v / n * 100:.0f} %' for k, v in sorted(leads.items())) +
                f' (cap {m.r8("_net_runahead_cap")}); delay {"/".join(map(str, sorted({x[2] for x in sy})))}' if m.ra else ''), flush=True)
         m.slow = slow / n * 100

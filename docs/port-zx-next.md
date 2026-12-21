@@ -46,6 +46,11 @@ ZX_Spectrum_Next_FPGA, `cores/zxnext/ports.txt` and `nextreg.txt`):
   bits 6:0, then bits 13:7 with bit 7 set. The eLeMeNt's driver keeps the
   speed it finds; on the Next it is set, as the module's AT firmware starts
   at 115200 after a reset.
+  HDMI is unverified: the 27 MHz is ports.txt's figure, but the core's
+  VHDL clocks HDMI with VGA 0's 28 MHz (the system PLL has no state of its
+  own for timing 7, and specnext.com's "HDMI for KS2 machines" says HDMI
+  "is treated the same as VGA-0"). If so, 234 gives about 119,658 Bd, 3.9 %
+  above 115200. Left as it is until a real HDMI Next is tried.
 - **The status bits** of 133Bh mean what the driver reads them as: bit 0 a
   byte waiting, bit 1 the transmit buffer full (64 bytes), bit 2 the
   receive buffer overflowed (cleared by the read; the driver's error 5).
@@ -143,7 +148,8 @@ before.
   Next gets nextreg 07h = 3 (28 MHz); an eLeMeNt its ZXi register e_zxi_030
   (783Bh/793Bh) = 3, 20 MHz, its fastest without overclocking (a player's
   own overclock, 04h-07h, is kept); an MB03+ on a 128K stays at 3.5 MHz.
-  Bank 6 writes 1 at 5DBFh (after the machine's name for the relay) only
+  Bank 6 writes bit 0 at 5DBFh (after the machine's name for the relay; bit 1
+  marks a Next, "The video rate" below) only
   for a speed that took: on the Next by nextreg 07h's bits 5:4, the speed
   running (bits 1:0 are the one asked for: a Next may refuse turbo, with
   its expansion bus on, for one), read a TV frame after the write, 14 MHz
@@ -155,7 +161,7 @@ before.
   a soft reset, the eLeMeNt's set-up).
 - **The lead allowed only then**: the game's `tcp_present`
   (`tcp_bank6.c`) sets `net_runahead_cap` from 5DBFh after bank 6 answered:
-  `NET_DELAY_MAX` at turbo, 0 otherwise. With the cap 0 a match runs the
+  `NET_DELAY_MAX` at turbo (bit 0), 0 otherwise. With the cap 0 a match runs the
   lockstep's own path (`frame()` in core/bomber.c: `net_runahead_step` only
   when the cap allows a lead), the code a plain 128K ran before; the
   run-ahead's path at a cap of 0 cost the 3.5 MHz 128K a TV frame in about
@@ -170,7 +176,7 @@ before.
   lines) would add nothing; it is not used.
 - **What is timing-sensitive at turbo**, checked:
   - the frame: three TV frames by the ROM's 50 Hz interrupt (FRAMES), not
-    the CPU; `plat_delay` too; the joysticks are read after the interrupt
+    the CPU (a Next's other rates: "The video rate" below); `plat_delay` too; the joysticks are read after the interrupt
     in any case.
   - the sound: the 128K plays its tones on the AY, whose clock is its own,
     and ends them by FRAMES (the 48K's beeper loops are not in this build).
@@ -308,3 +314,96 @@ ZEsarUX (step 3) runs its Next at 28 MHz from nextreg 07h as well: with
 2.06H, the tape in 128K mode, nextreg 07h read 33h in the match, and the
 Next hosting and joining a 48K played 300 frames each, no abort and no
 DESYNC (the game compares the hashes itself).
+
+## The video rate: 60 Hz and the VGA clocks
+
+A game frame is 60 ms, three TV frames of the ROM's FRAMES (5C78h, the
+IM 1 interrupt) at 50 Hz. The Next's frame interrupt can come faster, from
+two settings:
+
+- **50/60 Hz**: nextreg 05h bit 2 (0 = 50 Hz, 1 = 60 Hz; the Pentagon
+  timing forces 50). F3 toggles it at any time (nextreg 06h bit 5, on after
+  a soft reset). At 60 Hz the 128K frame has 264 lines instead of 311:
+  60192 T-states instead of 70908 (the core's zxula_timing.vhd).
+- **The clock of the video timing**: nextreg 11h bits 2:0, VGA 0 to 6 at
+  28.0, 28.57, 29.46, 30, 31, 32 and 33 MHz, 7 HDMI (VGA 0's clock, as
+  above). The CPU and the ULA run from that clock, so VGA 1 to 6 speed the
+  whole machine up, its TV frames too. The register is written only in the
+  Next's config mode (a change resets the machine).
+
+The 128K frame thus comes:
+
+| nextreg 11h | 50 Hz | 60 Hz |
+|---|---|---|
+| VGA 0, HDMI | 49.4 Hz | 58.2 Hz |
+| VGA 1 | 50.4 | 59.3 |
+| VGA 2 | 51.9 | 61.2 |
+| VGA 3 | 52.9 | 62.3 |
+| VGA 4 | 54.7 | 64.4 |
+| VGA 5 | 56.4 | 66.5 |
+| VGA 6 | 58.2 | 68.5 |
+
+Until 0.4.0-rc4 every one of them waited three TV frames: a game frame
+of 43.8 to 60.8 ms, 20 % fast at the nominal 60 Hz. Now
+`plat_frame_sync` (platform/zx/plat_zx.c, the 128K build) waits as many
+TV frames as 60 ms holds. A table gives each mode's TV frames per 60 ms
+in 256ths. They add up, and a frame waits a TV frame more where they
+carry. At 58.2 Hz that is 3.49 TV frames, 3 and 4 by turns (the C64's and
+the ST's 4,3,4,3,4 at a true 60 Hz); at VGA 6 and 60 Hz, 4.11, a 5 now
+and then. VGA 0, VGA 1 and HDMI at 50 Hz keep exactly three (60.8 and
+59.6 ms, within 1.3 %, as before).
+
+- **Which machine**: bank 6 sets bit 1 of 5DBFh (`ZX128_TURBO_AT`,
+  next to bit 0, the turbo) when it finds a Next. `plat_init` clears the
+  byte first, as it lies in the BASIC loader's area. On a Next the game
+  reads nextreg 05h and 11h after every frame sync: F3 takes effect from
+  the next game frame. Elsewhere the mode is 0: three TV frames.
+- **What follows the rate**: late frames (as many TV frames as the frame
+  should take, or more), the run-ahead's `plat_frame_idle` (the TV frames
+  still to come times a TV frame's ms, rounded down, + 1: 41, 21, 1 at
+  50 Hz), the match's silence (`PLAT_CLOCK16_10S`: the TV frames of 10 s,
+  500 to 685), `ZX_TEST`'s late count, and the round's box and the title,
+  which count game frames.
+- **What does not**: the AY tones end by FRAMES, so at 60 Hz they are up
+  to a sixth shorter (a step's tone ends at the next TV frame in any
+  case). `plat_delay` (one TV frame, the network's waits) and the ESP
+  driver's timeouts in bank 6 (1 s, 3 s and 10 s guards in FRAMES) shorten
+  by the same factor, at most to 0.73 at VGA 6 and 60 Hz.
+- **The eLeMeNt** has no 60 Hz mode. Its Programmer's Reference 1.28 lists
+  every ZXi register and hotkey. The machine timings of e_zxi_000 (48K,
+  128K/+2, +2A, Pentagon, Didaktik) are all 50 Hz; e_zxi_01F (DVI) has
+  only a legacy-DVI bit and an "INT frame synchronization" bit. Its only
+  NTSC setting is the SID chip's clock (e_zxi_019). It stays at three TV
+  frames, as do the 48K build and the plain 128K.
+- **Cost**: 169 bytes of the 128K's program (+2 in bank 6): the game ends
+  at F734h, 1,900 bytes under its limit (2,069 before). The 48K build is
+  unchanged, byte for byte.
+
+`tools/zxemu.py` models both settings: `NEXT_HZ=60` (nextreg 05h, which a
+test may also flip while the machine runs) and `NEXT_TIMING` (the clock
+of nextreg 11h). A TV frame is then 60192 or 70908 of the CPU's 3.5 MHz
+T-states in 28 / clock times as much real time, run through the turbo's
+quanta. A TV frame shorter than one of the package's frames (60 Hz at
+3.5 MHz) is a shortened quantum, whose interrupt the emulator raises
+itself (the package takes none that far into its frame).
+`tools/lockstep_zx.py` counts late frames by the machine's `tv_need` and
+prints each machine's mean game frame.
+
+Measured in `tools/zxemu.py` (December 2026; a game frame from sync to
+sync, in ms of 3.5 MHz T-states):
+
+| Next | before | now |
+|---|---|---|
+| a local game (dm4 replayed), 50 Hz, VGA 0 | 60.7 | 60.7 (three TV frames) |
+| the same at 60 Hz | 51.6 | 60.0 (3 and 4 by turns) |
+| 60 Hz, HDMI | | 60.0 |
+| 50 Hz, VGA 6 | | 60.0 |
+| 60 Hz, VGA 6 | | 60.0 (4, a 5 in nine) |
+| 60 Hz at 3.5 MHz (no turbo) | | 64.6 (late frames, as at 50 Hz: 61.9) |
+| F3 at frame 250 (50 to 60 Hz) | | 60.7, then 60.1 |
+| two Nexts at 60 Hz, four players on dm4 | | 60.00 |
+| a Next at 60 Hz against a 48K, run-ahead | | 60.02, lead up to 5 |
+
+All seven recordings replay at 60 Hz with no mismatch, and the CI's 128K
+and Next matches pass. With `NEXT_HZ=60` too: CONNECTION LOST 10.8 s after
+the cut (581 TV frames).
