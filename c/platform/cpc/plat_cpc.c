@@ -395,6 +395,10 @@ cc_pair:
 ; one pixel line: HL = glyph line, DE = screen, BC = lookup row; HL + 1, DE + 800h
 cc_one:
     ld   a,(hl)
+    defb 0xee               ; xor n: the glyph inverted (cpc_cell_inv FFh, plat_hud_own) or not
+    PUBLIC _cpc_cell_inv
+_cpc_cell_inv:
+    defb 0
     inc  hl
     push hl
     push af
@@ -459,6 +463,29 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_AR
     cd_x = x + k; cd_y = HUD_ROW; cd_code = code;
     cpc_cell();
   }
+  cpc_scheme_ovr = 0xff;
+}
+
+/* after the flush, a network match: this machine's player's entry on the
+ * status line in inverse video in the player's scheme (black letters on a
+ * bar of its colour). Redrawn as plat_hud_colour's cells: when a cell's
+ * code changed (the flush drew it plain) or the screen was cleared. */
+extern uint8_t cpc_cell_inv;                      /* (cpc_cell's xor of the glyph: FFh inverse) */
+static uint16_t own_gen = 0x100;
+static uint8_t own_seen[MAX_PLAYERS][12];
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) ASM_ARGS {
+  uint8_t k, code, *seen = own_seen[player];
+  if (own_gen != screen_gen) { memset(own_seen, 0xff, sizeof(own_seen)); own_gen = screen_gen; }
+  cpc_scheme_ovr = cpc_player_schemes[player];
+  cpc_cell_inv = 0xff;
+  for (k = 0; k < n && k < 12; k++) {
+    code = shadow_vram[row_off[HUD_ROW] + x + k];
+    if (seen[k] == code) continue;
+    seen[k] = code;
+    cd_x = x + k; cd_y = HUD_ROW; cd_code = code;
+    cpc_cell();
+  }
+  cpc_cell_inv = 0;
   cpc_scheme_ovr = 0xff;
 }
 

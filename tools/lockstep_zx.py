@@ -41,6 +41,8 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
                                          longer (ms). Waits for late inputs to time them in: B_SLOW=10 B stands
                                          still 10 ms at each of its flushes (slower than A: A waits in each frame),
                                          B_STOP=150 and 150 ms at every 25th; A walks round (12 frames a way)
+  SHOTS=5,9,40 ...                       each machine's screen at those frames of a match (at the flush: the
+                                         frame before's picture with its colours): build/zx_own_<name>_<frame>.png
   STACK_MIN=100 ...                      fail when the stack watermark leaves fewer bytes unused above the program
   PREDDUMP=build/pd.bin ...              A's predict_players calls (the own-player prediction, the Z80 assembly):
                                          its state before and the picture after, for the C version to redo
@@ -107,6 +109,7 @@ NMACH = int(E('MACHINES', 2))
 MODE, CLEAR_AT = int(E('MODE', 1)), int(E('CLEAR_AT', 0))
 NAME = E('PLAYER_NAME', '')
 HP = 16
+SHOTS = {int(v) for v in E('SHOTS', '').split(',') if v}
 UP, DOWN, RIGHT, LEFT, FIRE = 0x01, 0x02, 0x04, 0x08, 0x10
 SETS = ({0x01: 'Q', 0x02: 'A', 0x08: 'O', 0x04: 'P', 0x10: 'SPACE'},      # key set A (local player 1)
         {0x01: '9', 0x02: '8', 0x08: '6', 0x04: '7', 0x10: '0'})          # key set B (local player 2)
@@ -138,6 +141,7 @@ class Mach:
         self.abort = 0                                      # the first abort seen in a match
         self.gone = {}                                      # seed -> [(the players gone as bits, frame, emulated time)]
         self.cleared = set()                                # the matches whose stage CLEAR_AT cleared
+        self.shot = set()                                   # (seed, frame) screenshots taken (SHOTS)
         self.SYNC = self.S('_plat_frame_sync')
         t = self.S('_run_match') if re.search(r'^_run_match\s', text, re.M) else -1; binary = open(os.path.join(build, 'bomber'), 'rb').read()   # after run_game's call of run_match:
         i = binary.find(bytes([0xcd, t & 0xff, t >> 8]))   # the match's end, its net_abort the reason
@@ -217,6 +221,8 @@ def on_flush(m):
         sd = m.r16('_match_seed')
         if f >= HP: m.seen[(sd, (f // HP) * HP)] = m.r16('_state_hash').to_bytes(2, 'little').hex()
         m.last[sd] = max(m.last.get(sd, 0), f)
+        if f in SHOTS and (sd, f) not in m.shot:              # the screen as it is at this flush (the frame before's)
+            m.shot.add((sd, f)); m.z.screenshot(f'build/zx_own_{m.name}_{f:03d}.png')
         if CLEAR_AT and f == CLEAR_AT and sd not in m.cleared and not m.ra: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now(); m.d_clear = m.r8('_net_delay')
         if CLEAR_AT and sd in m.cleared and not hasattr(m, 't_next') and m.r8('_stage') > 1:
             m.t_next = m.z.now()                            # the next stage's first frame: the bonus count done

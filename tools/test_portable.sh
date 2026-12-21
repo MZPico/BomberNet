@@ -50,7 +50,15 @@ for r in tests/recordings/*.bnr; do
     printf '%-36s d=%u   %s\n' "$r" $d "${out:-no result}"
   done
 done
+for r in tests/recordings/*.bnr; do                             # the own figures' blink and status-line bars (sim.c SIM_OWN):
+  for o in 1 6; do                                                # players 1, and 2 and 3, as this machine's, the prediction on
+    out=$(SIM_REPLAY=$r SIM_OWN=$o SIM_PREDICT=3 build/portable/sim_native 2>&1)
+    st=$?; out=$(echo "$out" | grep -E "replay: end|^own:" | tr '\n' ' ')
+    case "$st $out" in "0 "*" 0 mismatches"*" 0 wrong"*) ;; *) fail=1 ;; esac
+    printf '%-36s own=%u  %s\n' "$r" $o "${out:-no result}"
+  done
+done
 out=$(SIM_PREDSPAN=1 build/portable/sim_native)                 # the prediction's span at its edges (core/netplay.c)
 case "$out" in *" 0 wrong"*) ;; *) fail=1 ;; esac
 echo "$out"
-[ $fail = 0 ] && echo "all recordings replay alike, little- and big-endian, and with the prediction" || { echo "FAILED"; exit 1; }
+[ $fail = 0 ] && echo "all recordings replay alike, little- and big-endian, with the prediction and with own figures" || { echo "FAILED"; exit 1; }

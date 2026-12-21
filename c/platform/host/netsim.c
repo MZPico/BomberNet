@@ -158,6 +158,7 @@ uint8_t plat_input_allowed(uint8_t input) {
 const char *const plat_kbd_a_alt_name = "CURSOR AND CR   ";
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) { (void)x; (void)y; (void)player; }
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) { (void)x; (void)n; (void)player; (void)blank; }
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t p) { (void)x; (void)n; (void)p; }
 
 /* returns 1 for a key change: the rest waits for the next frame, so that every key state is seen
  * by at least one frame however late this process runs (a tap must never vanish in one read) */

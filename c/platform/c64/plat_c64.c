@@ -298,6 +298,17 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
   for (; n; n--, x++) COLOUR[HUD_ROW * SCREEN_W + x] = player_colours[player];
 }
 
+/* a network match: this machine's player's entry in inverse video (the screen code 80h above,
+ * tools/make_c64_tables.py) in the player's colour, a bar with black letters; every frame (the flush
+ * draws a changed cell plain) */
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) {
+  uint8_t c = player_colours[player], e = (uint8_t)(x + n);
+  for (; x != e; x++) {                           /* (8-bit indices: absolute,x on the 6502) */
+    (SCREEN + HUD_ROW * SCREEN_W)[x] = (uint8_t)(c64_game_code[(shadow_vram + HUD_ROW * SCREEN_W)[x]] | 0x80);
+    (COLOUR + HUD_ROW * SCREEN_W)[x] = c;
+  }
+}
+
 /* PAL has 312 lines (the raster counter reaches 311), NTSC 262 or 263 */
 static uint8_t is_ntsc(void) {
   uint8_t m = 0;

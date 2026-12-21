@@ -688,6 +688,18 @@ hc_put:
   __endasm;
 }
 
+/* after the flush, a network match: this machine's player's entry on the
+ * status line, the bar's squares under it in the player's colour (BRIGHT
+ * paper, black ink; white on the blue). Its edge squares share pixels with
+ * the cells beside it, which are blank (platform.h). */
+static const uint8_t own_attrs[MAX_PLAYERS] = {0x60, 0x70, 0x78, 0x4f};
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) ASM_ARGS {
+  uint8_t px = (uint8_t)(x * 6), pe = (uint8_t)((uint8_t)(x + n) * 6 - 1);   /* 8 bits (plat_player_colour) */
+  uint8_t a = px >> 3, e = pe >> 3, c = own_attrs[player];
+  uint8_t *p = (uint8_t *)0x5ae1 + a;   /* row 23, column SCR_LEFT */
+  for (; a <= e; a++) *p++ = c;
+}
+
 /* flush_screen: draw_buf -> screen, groups of four cells (three screen
  * bytes). A game frame compares only the groups marked in dirty[]
  * (core/game.h), and the status row; a title frame all of them, and clears

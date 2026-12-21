@@ -448,9 +448,11 @@ void flush_screen(void) {
 #ifdef ATARI_TEST
   t_fl = now();
 #endif
-  { uint8_t k; for (k = 0; k < 4; k++) REG(0x2c0 + k) = player_colours[k]; }   /* a flash's colour back */
   sprites_field();
   atari_flush_game();
+  { uint8_t k; for (k = 0; k < 4; k++) REG(0x2c0 + k) = player_colours[k]; }   /* a flash's colour back, after the flush:
+                                                     players_colours sets it again at once (the own blink, several frames
+                                                     long, would show the player's colour at every VBI in the flush) */
 #ifdef NETTEST_TIME
   if (atari_sio_time > nt_max) nt_max = atari_sio_time;   /* SIO time a frame: average, longest of 16 */
   nt_sum += atari_sio_time; atari_sio_time = 0;
@@ -499,6 +501,15 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
   hc[0] = c0; hc[1] = c1;
   halve(PLAYER_MEM(player) + FIELD_TOP + 192, atari_text_font + (atari_text_code[c0] << 3),
         atari_text_font + (atari_text_code[c1] << 3));
+}
+
+/* a network match: this machine's player's entry in inverse video (mode 2's bit 7: a light bar, dark
+ * letters; one colour for the whole status line, no room for more), its lives in its colour by the
+ * sprite (plat_hud_colour), over the bar */
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) {
+  uint8_t *s = atari_screen + 960 + x;
+  (void)player;
+  for (; n; n--) *s++ |= 0x80;
 }
 
 void plat_init(void) {

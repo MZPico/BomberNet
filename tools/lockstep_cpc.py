@@ -18,6 +18,8 @@ as run_match returns, a relay's DESYNC - MATCH VOID among them) fails the run.
                                          volume set to 0 again; TONE_MAX=40: fail when one sounds longer (ms)
   B_SLOW=10 B_STOP=150 ...               B stands still 10 ms at each of its flushes in the match (slower than A: A waits
                                          for its inputs in each frame) and 150 ms at every 25th
+  SHOTS=5,9,40 ...                       each machine's screen at those frames of the match (at the flush: the
+                                         frame before's picture with its colours): build/cpc_own_<name>_<frame>.png
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -120,6 +122,8 @@ ended = {}                                                      # machine -> (fr
 REASON = {0: 'its end', 2: 'the relay ended it', 4: 'DESYNC - MATCH VOID', 5: 'dropped by the relay', 7: 'BREAK (a forfeit)',
           9: 'CONNECTION LOST'}
 seed0 = a.read16(MSD)
+SHOTS = {int(v) for v in os.environ.get('SHOTS', '').split(',') if v}
+shot = set()
 for c in (a, b): c.set_breakpoint(F); c.set_breakpoint(RET)
 end_t = {nm: c.now() + 120 * 4_000_000 for nm, c in MS_.items()}   # emulated time: 300 frames take about 20 s
 late = None                                                     # one machine's match over: the other's end within 10 s
@@ -144,6 +148,8 @@ while not all(nm in ended or c.read16(FN) >= N + HP for nm, c in MS_.items()):
             f, sd = c.read16(FN), c.read16(MSD)
             if f >= HP: seen[nm][(sd, f // HP * HP)] = c.read16(SH).to_bytes(2, 'little').hex()
             last[nm][sd] = max(last[nm].get(sd, 0), f)
+            if f in SHOTS and (nm, sd, f) not in shot:          # the screen as it is at this flush (the frame before's)
+                shot.add((nm, sd, f)); c.screenshot(f'build/cpc_own_{nm}_{f:03d}.png')
         elif pc == RET and nm not in ended and c.read8(NA):     # run_game reads net_abort here and clears it
             ended[nm] = (c.read16(FN), c.read8(NAB))
 for c in (a, b): c.clear_breakpoint(RET)

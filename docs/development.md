@@ -109,6 +109,23 @@ made on the PC replay on each build with identical state hashes.
 `port-zx-spectrum.md` records how the Spectrum port was planned and
 measured.
 
+**The own figures** (network matches only, display only: nothing of it is
+hashed, saved by the run-ahead or sent). At a round's or a stage's start
+the figures of the players at this machine blink for 2.4 s: four frames
+in `PLAYER_FLASH`'s colour (the bomb's; white for the player whose colour
+that is), four in their own, where the figure is shown (the own-player
+prediction's cells, `pred_at`). `players_colours` forgets those cells'
+codes in `shadow_vram` after colouring them, so the next flush draws them
+anew in their own colours (the Atari, whose sprites carry the colour, puts
+the colour registers back after every flush). For the whole match each of
+those players' entries in the status line is a bar in the player's colour
+(`plat_hud_own`): the paper on the MZ-800 and the Spectrum; the glyphs in
+inverse video in the player's colour on the C64, the CPC, the Amiga, the
+ST, the PC and the browser (the C64's and the Amiga tables' glyph 80h above
+each, `tools/make_c64_tables.py`, `tools/make_amiga_tables.py`; the CPC's
+cell renderer inverts the glyph); ANTIC's inverse video on the Atari, whose
+status line has one colour, the player's lives on the bar in its colour.
+
 ## Network
 
 | Device | Machine | Transport to the relay |
@@ -186,7 +203,7 @@ measurements and the reasoning behind the delay rule: `net-timing.md`.
 | `tools/lobby_test.py` | lasting rooms with networked machines on the PC (`c/platform/host/netsim.c`; `netsim_ra` runs ahead as the browser does) through a relay of its own: the lobby, and the gone marker (a machine killed, stopped or forfeiting; a co-op stage clear at different speeds, or with a delay switch in flight, marks nobody; a run-ahead and a lockstep survivor; CONNECTION LOST with player 1 gone), and the run-ahead's guess of a machine 90 ms further away (`guess_ra`: never off the agreed path) |
 | `tools/set_relay.py` | not a test: points a release file (Spectrum, CPC, Atari, C64, Amiga, ST, PC) at another relay; `release.yml` sets a pre-release's to staging |
 | `tools/amiga_test.py`, `tools/amiga_play.py`, `tools/amiga_match.py`, `tools/amiga_icon_test.py` | the Amiga build in FS-UAE: a recording replayed (from `DH0:` or the ADF), the inputs played, two Amigas in a match, the icons and a start from Workbench |
-| `tools/test_portable.sh` | the PC simulator natively and on big-endian PowerPC (qemu), replaying `tests/recordings`: the core's byte-order check |
+| `tools/test_portable.sh` | the PC simulator natively and on big-endian PowerPC (qemu), replaying `tests/recordings`: the core's byte-order check; and `SIM_OWN=mask` (`c/platform/host/sim.c`): a recording's players taken as this machine's, the blink and the status-line bars checked cell by cell |
 | `tools/sim6502.py` | the core on a 6502 (llvm-mos and its simulator, `c/platform/sim6502`): a recording replayed with its hashes checked, frames timed in cycles |
 | `tools/netbench.py` | network timing of a real-time match, local relay or production, including the play page (`tools/web_join.mjs`, `tools/netproxy.py`) |
 | `tools/browser_match.mjs` | two browser tabs play a match on the site |
@@ -210,6 +227,14 @@ mkdir -p build
 for r in tests/recordings/*.bnr; do SIM_REPLAY=$r SIM_REHASH=build/$(basename $r) c/build/sim 1000000; done
 cp build/*.bnr tests/recordings/                         # (check coop2-score.bnr still changes a score: test_portable.sh)
 ```
+
+A test build with `-DOWN_TEST=mask` (`CFLAGS_ATARI`, `CFLAGS_C64`, `CFLAGS_PC`,
+...) takes those players as the machine's own in every game, a replay's
+too: its hashes must stay those of the recording, and its pictures show
+the blink and the bars. `SHOTS=5,9` makes `tools/lockstep_zx.py`,
+`tools/lockstep_cpc.py` and `tools/lockstep_test.py` save each machine's
+screen at those frames of a match; `SHOTS=1`, `tools/c64_match.py` in the
+blink and after it.
 
 The emulator paths come from `$MZ800EMU` (default
 `~/src/mz800emu/build/build-mz800emu/mz800emu`) and `$FUSEX`. The network tests

@@ -2,7 +2,7 @@
 #ifndef TABLES_H
 #define TABLES_H
 #include <stdint.h>
-extern const uint8_t amiga_glyphs[928];
+extern const uint8_t amiga_glyphs[1656];
 extern const uint8_t amiga_game_glyph[256], amiga_game_colour[256], amiga_title_glyph[256], amiga_title_colour[256];
 extern const uint16_t amiga_palette[16];
 #endif

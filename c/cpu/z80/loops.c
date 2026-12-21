@@ -641,6 +641,19 @@ pp_heard:
     or   a
     sbc  hl,de
     ret  z
+#ifdef OWN_SHOWN
+    ld   hl,(_pp_v+0)                          ; the figure elsewhere: its cells for the blink (player.c pred_at,
+    ld   bc,_pred_at-_pred_owed                ; pred_moved)
+    add  hl,bc
+    ld   (hl),e
+    ld   bc,MAX_PLAYERS
+    add  hl,bc
+    ld   (hl),d
+    ld   a,(_pp_v+11)
+    ld   hl,_pred_moved
+    or   (hl)
+    ld   (hl),a
+#endif
     ld   a,(_pp_v+11)
     ld   c,a
     ld   hl,_player_flash

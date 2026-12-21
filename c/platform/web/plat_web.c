@@ -172,6 +172,12 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
   for (; n; n--, x++) cell(x, HUD_ROW, amiga_game_glyph[shadow_vram[HUD_ROW * SCREEN_W + x]], (uint8_t)(8 + player));
 }
 
+/* a network match: this machine's player's entry, every frame as the lives: in inverse video (the
+ * glyph 80h above, tools/make_amiga_tables.py) in the player's colour, a bar with black letters */
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) {
+  for (; n; n--, x++) cell(x, HUD_ROW, (uint8_t)(amiga_game_glyph[shadow_vram[HUD_ROW * SCREEN_W + x]] | 0x80), (uint8_t)(8 + player));
+}
+
 /* ---- menus and input ---- */
 const char *const plat_joy_names[PLAT_JOY_TYPES] = {"NONE    ", "GAMEPAD "};
 const char *const plat_kbd_a_alt_name = "CURSOR AND RET  ";

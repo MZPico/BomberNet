@@ -20,6 +20,8 @@ and the state hashes of both instances are compared at every flush.
                            room); then both play
   RELAY_TCP_PORT=18811     the relay's TCP port, if not 8766 (a config of its own is written
                            for the emulators)
+  SHOTS=5,9                each machine's screen at those frames of a match (at the flush: the
+                           frame before's picture with its colours): build/mz_own_<name>_<frame>.png
 """
 import sys, os, base64, time, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -120,8 +122,14 @@ def play(players, steps, seen, end=False, idle_keys=None):
             if m not in players: continue
             f = m.r16(FN)
             if f >= HP and m.r8(TM) == 0: seen[m.name][(m.r16(SEED), (f // HP) * HP)] = m.rd(SH, 2).hex()
+            if f in SHOTS and (m.name, m.r16(SEED), f) not in shot and m.r8(TM) == 0:   # the screen at this flush
+                shot.add((m.name, m.r16(SEED), f)); m.e.screenshot(f'build/mz_own_{m.name}_{f:03d}.png')
         if n > 20000: raise SystemExit('FAILED: the match did not end')
     for m in players: m.keys(set())
+
+
+SHOTS = {int(v) for v in os.environ.get('SHOTS', '').split(',') if v}   # SHOTS=5,9: the screens at those frames
+shot = set()
 
 
 def compare(seen, label):

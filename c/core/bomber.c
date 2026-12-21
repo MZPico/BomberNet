@@ -126,13 +126,18 @@ static void hud_update(void) {
 #endif
 
 /* after the flush: each player's lives icon and count in the player's colour,
- * like the player's number (the idea: Milan Stava's ESP-01 Spectrum port) */
+ * like the player's number (the idea: Milan Stava's ESP-01 Spectrum port);
+ * in a network match the entries of this machine's players, all of each
+ * (its number to its count), as bars in their colours (plat_hud_own) */
 void hud_colours(void) {
   static uint8_t i, x, step, blank;                  /* static: smaller code on the Z80 (sccz80 above all) */
   if (title_mode || player_count < 2) return;
   x = 10; step = 13; blank = 3;                      /* the lives icon and count, see draw_hud_multi */
   if (player_count > 2) { x = 7; step = 10; blank = 2; }           /* the score on the left */
-  for (i = 0; i < player_count; i++, x += step) plat_hud_colour(x, 2, i, blank);
+  for (i = 0; i < player_count; i++, x += step) {
+    plat_hud_colour(x, 2, i, blank);
+    if (OWN(i)) plat_hud_own(x + 3 - step, step - 1, i);   /* the entry: the icon is at its step - 3 */
+  }
 }
 
 /* Every 20 frames: time -= 10. At zero the bricks and items vanish. */
@@ -894,6 +899,7 @@ static void stage_start(void) {
   }
   if (hash_period) compute_state_hash();
   title_mode = 0;
+  own_blink = OWN_BLINK_FRAMES;       /* this machine's figures blink (display only, game.h) */
 }
 
 static void time_bonus(void) {

@@ -337,6 +337,11 @@ uint8_t net_runahead_lead(void);              /* frames the screen is ahead of t
 #endif
 extern uint8_t pred_ring[PRED_WIN][4];        /* our keys sent, by frame & (PRED_WIN - 1) (NET_BYTES each) */
 extern uint8_t pred_from, pred_n;            /* predict_players: the frames to apply, from pred_from (its low byte) */
+#ifndef PLAT_PLAYER_SPRITES                   /* (a sprite's colour is the player's, wherever it is: no cells needed) */
+#define OWN_SHOWN 1
+extern uint8_t pred_moved;                    /* predict_players: a bit per figure it drew elsewhere, at pred_at; */
+extern uint8_t pred_at[2][MAX_PLAYERS];       /* x, then y (players_colours clears the bits: the blink's cells) */
+#endif
 void predict_players(void);                   /* the local figures after pred_n more frames */
 #ifndef PLAT_ASM_PREDICT
 uint8_t pred_span(uint16_t to, uint16_t at);  /* frames to - at, 0 when at >= to, at most PRED_WIN (netplay.c) */
@@ -377,6 +382,24 @@ void players_stage_reset(void);               /* standing, alive, at their start
 void player_killed(player_t *p);              /* deathmatch credit when a player starts dying */
 void players_colours(void);              /* after flush: dying sprites keep the player colour */
 void hud_colours(void);                       /* after flush: each player's lives in the player colour */
+/* The own figures in a network match (display only: not hashed, not in the
+ * snapshot, nothing sent): OWN(i), player i is played on this machine
+ * (never in a local game); own_blink counts down the frames of the blink at
+ * a round's (a stage's) start: those figures in PLAYER_FLASH's colour, four
+ * frames on, four off (players_colours); their entries on the status line
+ * in their colours for the whole match (plat_hud_own). */
+#define OWN_BLINK_FRAMES 41           /* 2.4 s: five blinks of 4 frames, 4 apart (players_colours); the first frame
+                                         after stage_start is off: its picture has no figures yet */
+extern uint8_t own_blink;
+#ifdef HOST
+extern uint8_t host_own;                      /* (player.c) a replay's players taken as this machine's (sim.c SIM_OWN) */
+#define OWN(i) (host_own ? host_own >> (i) & 1 : net_active && net_table[i] >> 2 == net_slot)
+#elif defined(OWN_TEST)                       /* a test build's (-DOWN_TEST=1): these players taken as this machine's
+                                                 in every game, a replay's too (its pictures: tools/atari_test.py) */
+#define OWN(i) (OWN_TEST >> (i) & 1)
+#else
+#define OWN(i) (net_active && net_table[i] >> 2 == net_slot)
+#endif
 void draw_players(void);
 void players_anim_step(void);
 void check_pickups(void);

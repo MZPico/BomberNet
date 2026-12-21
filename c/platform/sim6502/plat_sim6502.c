@@ -52,6 +52,9 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
   (void)blank;
   for (; n; n--, x++) vattr[HUD_ROW * SCREEN_W + x] = (uint8_t)(player + 1);
 }
+void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) {
+  for (; n; n--, x++) vattr[HUD_ROW * SCREEN_W + x] = (uint8_t)(0x10 | (player + 1));
+}
 
 static int cmp(const void *a, const void *b) {
   uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;

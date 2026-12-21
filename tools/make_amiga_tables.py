@@ -45,10 +45,12 @@ glyphs, index = [bytes(8)], {bytes(8): 0}
 
 
 def glyph_number(display, inverse=False):
-    g = bytes(int(f'{b:08b}'[::-1], 2) ^ (0xff if inverse else 0) for b in cg[display * 8: display * 8 + 8])   # MZ: bit 0 leftmost
+    """a glyph's number below 80h; its inverse video 80h above it (the title's inverse text, and the game's
+    status-line bar of a network match's own player: plat_hud_own)"""
+    g = bytes(int(f'{b:08b}'[::-1], 2) for b in cg[display * 8: display * 8 + 8])   # MZ: bit 0 leftmost
     if g not in index:
         index[g] = len(glyphs); glyphs.append(g)
-    return index[g]
+    return index[g] | (0x80 if inverse else 0)
 
 
 numbers, colours = {}, {}
@@ -62,6 +64,10 @@ for name in ('game', 'title'):
             if player_of(c) is not None: colours[name][c] = PLAYER_COLOURS[player_of(c)]
         for p, c in enumerate((0xae, 0xaf, 0xbc, 0xbd)):   # the status line's '1'..'4' (core/game.c: player_digit_codes)
             colours[name][c] = PLAYER_COLOURS[p]
+
+
+assert len(glyphs) <= 128, len(glyphs)
+glyphs += [bytes(8)] * (128 - len(glyphs)) + [bytes(b ^ 0xff for b in g) for g in glyphs]   # 80h + n: n in inverse video
 
 
 def carray(ctype, name, data, per=16):
@@ -85,4 +91,4 @@ open(os.path.join(out, 'tables.h'), 'w').write(
     f'extern const uint8_t amiga_glyphs[{8 * len(glyphs)}];\n'
     'extern const uint8_t amiga_game_glyph[256], amiga_game_colour[256], amiga_title_glyph[256], amiga_title_colour[256];\n'
     'extern const uint16_t amiga_palette[16];\n#endif\n')
-print(f'{len(glyphs)} glyphs')
+print(f'{len(glyphs)} glyphs ({len(glyphs) - 128} and their inverse video)')
