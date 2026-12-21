@@ -234,13 +234,22 @@ uint16_t zx_ticks_10s = 500;                      /* PLAT_CLOCK16_10S */
 static uint8_t tv_need = 3, tv_acc, tv_ms = 20;   /* this game frame's TV frames, the 256ths carried, a TV frame's ms */
 
 /* the game frame to come: its TV frames, by the mode (on a Next: nextreg
- * 05h bit 2, 60 Hz, and 11h bits 2:0, the video timing; else 0) */
+ * 05h bit 2, 60 Hz, but not with nextreg 03h's Pentagon display timing,
+ * which forces 50 Hz (its 71680 T-states: 48.8 Hz at VGA 0, three TV
+ * frames of 61.4 ms); and 11h bits 2:0, the video timing; else 0) */
 static void tv_next(void) __naked {
   __asm
     ld   a,(0x5dbf)         ; ZX128_TURBO_AT bit 1: a Next
     and  2
     jr   z,tn_mode          ; A = 0, VGA 0 at 50 Hz
     ld   bc,0x243b
+    ld   a,0x03             ; the machine: bits 6:4 the display timing
+    out  (c),a
+    inc  b
+    in   a,(c)
+    and  0x40               ; 100 Pentagon, which forces 50 Hz
+    ld   d,a
+    dec  b
     ld   a,0x11
     out  (c),a
     inc  b
@@ -253,6 +262,11 @@ static void tv_next(void) __naked {
     inc  b
     in   a,(c)
     and  4
+    inc  d
+    dec  d
+    jr   z,tn_hz
+    xor  a                  ; Pentagon: 50 Hz, whatever bit 2 says
+tn_hz:
     add  a,a
     or   e                  ; 60 Hz x 8 + the timing
 tn_mode:
