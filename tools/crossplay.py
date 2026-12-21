@@ -699,10 +699,12 @@ def play(end):
                 k = WALL[i] if m is winner else 'fire'
                 if (n % 80 < 4) if m is winner else (n % 12 < 4): m.press(k)
                 else: m.release(k)
-        run(1, *([m for m in ms if m is not staller] if stall and n % stall[1] < stall[0] else ms))
+        ran = [m for m in ms if m is not staller] if stall and n % stall[1] < stall[0] else ms
+        run(1, *ran)
         if tl and n % 40 == 0:
             for m in ms: m.release(turn[n // 40 % 4 - 1]); m.press(turn[n // 40 % 4])
         for m in tl:                                  # (TONELEN) the TV frames each step tone was seen in
+            if m not in ran: continue                 # (stalled: no TV frame of its own, no sample)
             if m.step_tone_on(): cur[id(m)] += 1
             elif cur[id(m)]: runs[id(m)].append(cur[id(m)]); cur[id(m)] = 0
         if CUT_AT and cut is None and ms[-1].r16('_frame_no') >= CUT_AT:
@@ -744,7 +746,7 @@ def play(end):
         if n % 500 == 0: print(f'frames {now_frames}', flush=True)
         if end and n > 30000: sys.exit('the match did not end')
     for m in tl:
-        r = runs[id(m)]; most = int(os.environ.get('TONE_FRAMES_MAX', 1))
+        r = runs[id(m)] + ([cur[id(m)]] if cur[id(m)] else []); most = int(os.environ.get('TONE_FRAMES_MAX', 1))   # (and one still on)
         hist = {k: r.count(k) for k in sorted(set(r))}
         ok = bool(r) and max(r) <= most
         print(('ok:   ' if ok else 'FAIL: ') + f'TONELEN: {nm(m)}\'s step tones, {len(r)} seen: in how many TV frames '

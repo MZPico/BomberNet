@@ -1271,7 +1271,7 @@ def tonelen(port):
             timed, long_ = timed - t0[m][0], long_ - t0[m][1]
             st = [int(v) for v in m.get('steps').split(',')]
             print(f'  {m.name} ({"run-ahead" if m is a else "lockstep"}): {timed:.0f} tones, {long_:.0f} of them 15 ms '
-                  f'or more too long, the longest {longest:.0f} ms; {st[1]} own steps sounded ahead', flush=True)
+                  f'or more too long, the longest {longest:.0f} ms (cut ones too); {st[1]} own steps sounded ahead', flush=True)
             assert timed >= 20, f'{m.name}: only {timed:.0f} tones'
             assert long_ * 10 <= timed, f'{m.name}: {long_:.0f} tones sounded on in a wait (the longest {longest:.0f} ms)'
                                                             # (a few: a frame late on a busy host, no wait in it: the tone
