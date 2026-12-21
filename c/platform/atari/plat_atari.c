@@ -417,6 +417,8 @@ static void title_icons(void) {
   }
 }
 
+static void colours_back(void) { uint8_t k; for (k = 0; k < 4; k++) REG(0x2c0 + k) = player_colours[k]; }
+
 void flush_screen(void) {
   uint16_t i;
   flushes++;
@@ -448,11 +450,11 @@ void flush_screen(void) {
 #ifdef ATARI_TEST
   t_fl = now();
 #endif
+  if (!(own_blink && net_active)) colours_back();     /* a drop pose's flash: back before the flush, as it was */
   sprites_field();
   atari_flush_game();
-  { uint8_t k; for (k = 0; k < 4; k++) REG(0x2c0 + k) = player_colours[k]; }   /* a flash's colour back, after the flush:
-                                                     players_colours sets it again at once (the own blink, several frames
-                                                     long, would show the player's colour at every VBI in the flush) */
+  colours_back();                                     /* the own blink's after it: players_colours sets it again at
+                                                         once (else every VBI in the flush showed the player's colour) */
 #ifdef NETTEST_TIME
   if (atari_sio_time > nt_max) nt_max = atari_sio_time;   /* SIO time a frame: average, longest of 16 */
   nt_sum += atari_sio_time; atari_sio_time = 0;

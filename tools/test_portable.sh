@@ -51,7 +51,7 @@ for r in tests/recordings/*.bnr; do
   done
 done
 for r in tests/recordings/*.bnr; do                             # the own figures' blink and status-line bars (sim.c SIM_OWN):
-  for o in 1 6; do                                                # players 1, and 2 and 3, as this machine's, the prediction on
+  for o in 1 6 15; do                                             # player 1; 2 and 3; all four as this machine's (the prediction on)
     out=$(SIM_REPLAY=$r SIM_OWN=$o SIM_PREDICT=3 build/portable/sim_native 2>&1)
     st=$?; out=$(echo "$out" | grep -E "replay: end|^own:" | tr '\n' ' ')
     case "$st $out" in "0 "*" 0 mismatches"*" 0 wrong"*) ;; *) fail=1 ;; esac

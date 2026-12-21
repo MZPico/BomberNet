@@ -242,6 +242,10 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
   static const uint8_t attrs[MAX_PLAYERS] = {0x40, 0x60, 0x70, 0x10};
   vattr[y * SCREEN_W + x] = (player & PLAYER_FLASH) ? ((player & 3) == 3 ? 0x70 : 0x10) : attrs[player & 3];
   painted[y * SCREEN_W + x] = 1;
+  if (host_own && !title_mode && shadow_vram[y * SCREEN_W + x] == 0xff) {   /* a cell coloured from a forgotten code */
+    if (own_bad < 5) printf("own: frame %u, cell %u,%u coloured with its code forgotten\n", frame_no, x, y);
+    own_bad++;
+  }
 }
 
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
