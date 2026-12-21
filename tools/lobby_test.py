@@ -518,7 +518,9 @@ def forfeithash(port, ra=False):
     delay of 4 (the relay takes a hash of a frame the machine has sent its keys for: at a delay of 1 the hash
     was dropped): the forfeiting machine simulates that frame without its vector (net_abort: no keys) and must
     not send its hash, which differs from the others' (both keys missing); before, the match was void as a
-    desync. ra: B runs ahead"""
+    desync. ra: B runs ahead; its BREAK comes at its first look with 47 agreed frames or more (frame_no counts
+    agreed frames only, but a catch-up takes several without a look: 47 or a frame or two later), and the check
+    is that a run-ahead machine simulates nothing after it gives up (it never did: this passed before too)"""
     if ra: build_ra()
     r = Relay(port + 70, RELAY_COUNTDOWN_S=2, RELAY_DELAY=4)
     try:
@@ -528,13 +530,13 @@ def forfeithash(port, ra=False):
         start(a, (a, b))
         a.cmd(f'mkeys {WALL[0]:x}'); b.cmd(f'mkeys {WALL[1]:x}')   # (into the corner's wall: keys down, nobody moves)
         wait(lambda: b.title() and b.has('MATCH RUNNING - YOU PLAY NEXT'), 15, 'B: forfeited, in the lobby while A plays on')
-        assert b.brk_at == [47], f'B: BREAK at {b.brk_at}'
+        assert len(b.brk_at) == 1 and (47 <= b.brk_at[0] <= 50 if ra else b.brk_at[0] == 47), f'B: BREAK at {b.brk_at}'
         b.brk(False)
         time.sleep(2.0)
         log = open(os.path.join(ROOT, 'build', f'lobby_relay_{port + 70}.log')).read()
         gone = [l for l in log.splitlines() if 'slot 1 gone' in l]
-        print(f'  B forfeited in frame 47 ({gone[0].split(": ", 1)[1] if gone else "not gone"}); A at frame {a.get("frame")}', flush=True)
-        assert gone and int(gone[0].split()[-1]) > 48, 'B had not sent its keys past frame 48: the hash would be dropped anyway'
+        print(f'  B forfeited in frame {b.brk_at[0]} ({gone[0].split(": ", 1)[1] if gone else "not gone"}); A at frame {a.get("frame")}', flush=True)
+        assert gone and int(gone[0].split()[-1]) > b.brk_at[0] + 1, f'B had not sent its keys past frame {b.brk_at[0] + 1}: the hash would be dropped anyway'
         assert 'DESYNC' not in log and not a.has('DESYNC'), 'the forfeit voided the match as a desync'
         assert not a.title() and a.get('abort') == '0', ('A plays on', a.st)
         a.brk(True); time.sleep(0.5); a.brk(False)
