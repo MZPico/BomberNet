@@ -18,11 +18,14 @@ The title screen shows `0.4.0-RC5` at the bottom right.
 **New in rc5:** in a network match your own figures blink at the start of
 every round, and your entry in the status line is a bar in your player's
 colour (on the Atari XL a light bar, with the lives in your colour); local
-games look as before. The step sounds no longer turn into long beeps when
-the network is slow. The ZX Spectrum Next keeps the game's speed at 60 Hz
-and at the faster VGA settings. A machine that leaves a match at the wrong
-moment no longer ends it in DESYNC for the others (if that machine runs
-rc5). **rc5 plays with rc4** (the same build): update when you like.
+games look as before. On the MZ-800, the ZX Spectrum 128K, Next and
+eLeMeNt, the CPC and the Atari XL a step sounds as a short click again when
+the network is slow (in rc4 it could turn into a long beep). The ZX
+Spectrum Next keeps the game's speed at 60 Hz and at the faster VGA
+settings. A machine that gives up a match (BREAK, or a lost connection) at
+an unlucky moment no longer ends it in DESYNC for the others; this works
+only when that machine runs rc5. **rc5 plays with rc4** (the same build),
+but please update every machine to get that fix.
 
 **New in rc4:** your own player's step sounds as soon as your figure moves
 (in rc3 it came after the input delay); the ZX Spectrum 128K, the Next and
@@ -129,13 +132,22 @@ Please try:
     jump back, and whether it bothers you.
     From rc4 on its step sounds when the figure moves, too: does any step
     sound twice, a step you never made, or a step with no sound?
-    From rc5 on the steps should stay short clicks even on a slow network.
+    From rc5 on the steps should stay short clicks even on a slow network
+    (in rc4 the MZ-800, the Spectrum 128K, Next and eLeMeNt, the CPC and
+    the Atari XL could beep long).
 13. **Which player am I?** (from rc5 on) In a network match your own
     figures blink for a moment at the start of each round, and your entry
     in the status line is a bar in your colour. Is it clear which figure is
     yours, also with two players at one machine? Does any other figure
-    blink, or does a figure keep the wrong colour afterwards? In a game on
-    your own nothing should blink.
+    blink, or does a figure keep the wrong colour after the blink? In a
+    local game (NETWORK OFF) nothing should blink, and the status line
+    looks as before. Please name the machine (and on a PC the graphics:
+    VGA, EGA or CGA) in your report.
+14. **Giving up a match** (from rc5 on). In a match of two to four
+    machines, press BREAK (ESC, or RUN/STOP on the C64) on one machine at
+    a random moment, several times. The others should play on, or the
+    match should end as usual, and never show DESYNC. If you see DESYNC,
+    tell us which version each machine ran.
 
 ## Tell us how it went
 
