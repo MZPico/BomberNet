@@ -228,7 +228,9 @@ static void frame_logic_(void) {
   frame_no++;
   if (hash_period) {
     hash_frame_step();
-    if (net_active && (frame_no % hash_period) == 0) net_hash(frame_no, state_hash);
+    /* (not after net_abort: BREAK, a failed command or the silence came before this frame's vector, which
+       was simulated without keys; its hash would void the match as a desync) */
+    if (net_active && !net_abort && (frame_no % hash_period) == 0) net_hash(frame_no, state_hash);
   }
 }
 
