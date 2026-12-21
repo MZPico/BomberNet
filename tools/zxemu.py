@@ -41,7 +41,8 @@ speed register (reads FFh).
 
 The Next's video rate: NEXT_HZ=60 starts it at 60 Hz (nextreg 05h bit 2,
 which a test may also change while the machine runs, as F3 does): the 128K
-frame is then 60192 T-states, not 70908. And the clock of the video timing
+frame is then 60192 T-states, not 70908. NEXT_PENTAGON=1: nextreg 03h's
+Pentagon display timing, 71680 T-states and 50 Hz whatever 05h says. And the clock of the video timing
 (NEXT_TIMING, nextreg 11h: VGA 0 to 6 28 to 33 MHz, HDMI VGA 0's) runs the
 whole machine: a TV frame is 70908 (60192) of the CPU's T-states at 3.5 MHz,
 in 70908 x 28 / clock MHz (60192 x ...) T-states of real time. Away from
@@ -281,7 +282,8 @@ class NextEsp(Esp01):
 
     def __init__(self, z, relay, timing=0):
         self.nr_sel = 0
-        self.nregs = {0x00: 0x0a, 0x02: 0x00, 0x05: 0x04 if os.environ.get('NEXT_HZ') == '60' else 0x00,
+        self.nregs = {0x00: 0x0a, 0x02: 0x00, 0x03: 0x44 if os.environ.get('NEXT_PENTAGON') else 0x22,   # bits 6:4 the timing
+                      0x05: 0x04 if os.environ.get('NEXT_HZ') == '60' else 0x00,
                       0x07: 0x00, 0x11: timing, 0x7f: 0xff, 0x83: 0xff}
         self.uart_sel, self.frame, self.prescaler = 0x00, 0x18, 0
         self.garbled = 0                           # bytes sent while the UART was set wrong
@@ -298,7 +300,8 @@ class NextEsp(Esp01):
     def tv(self):
         """(the CPU's T-states at 3.5 MHz in a TV frame, the TV frame's length in real 3.5 MHz T-states):
         nextreg 05h bit 2 (60 Hz) and the clock of nextreg 11h"""
-        t = 60192 if self.nregs[0x05] & 4 else 70908
+        t = (71680 if (self.nregs[0x03] & 0x70) == 0x40 else         # the Pentagon's display timing forces 50 Hz
+             60192 if self.nregs[0x05] & 4 else 70908)
         clk = self.SYS_CLK[self.nregs[0x11] & 7]
         return t, (t if clk == 28000000 else t * 28000000 / clk)
 

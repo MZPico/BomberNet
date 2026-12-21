@@ -321,8 +321,10 @@ A game frame is 60 ms, three TV frames of the ROM's FRAMES (5C78h, the
 IM 1 interrupt) at 50 Hz. The Next's frame interrupt can come faster, from
 two settings:
 
-- **50/60 Hz**: nextreg 05h bit 2 (0 = 50 Hz, 1 = 60 Hz; the Pentagon
-  timing forces 50). F3 toggles it at any time (nextreg 06h bit 5, on after
+- **50/60 Hz**: nextreg 05h bit 2 (0 = 50 Hz, 1 = 60 Hz). The Pentagon
+  display timing (nextreg 03h bits 6:4 = 100) forces 50 Hz whatever the bit
+  reads, so the game reads 03h too and counts a Pentagon-timed Next as
+  50 Hz: 71680 T-states, 48.8 Hz at VGA 0, three TV frames of 61.4 ms. F3 toggles it at any time (nextreg 06h bit 5, on after
   a soft reset). At 60 Hz the 128K frame has 264 lines instead of 311:
   60192 T-states instead of 70908 (the core's zxula_timing.vhd).
 - **The clock of the video timing**: nextreg 11h bits 2:0, VGA 0 to 6 at
@@ -375,8 +377,8 @@ and then. VGA 0, VGA 1 and HDMI at 50 Hz keep exactly three (60.8 and
   only a legacy-DVI bit and an "INT frame synchronization" bit. Its only
   NTSC setting is the SID chip's clock (e_zxi_019). It stays at three TV
   frames, as do the 48K build and the plain 128K.
-- **Cost**: 169 bytes of the 128K's program (+2 in bank 6): the game ends
-  at F734h, 1,900 bytes under its limit (2,069 before). The 48K build is
+- **Cost**: 185 bytes of the 128K's program (+2 in bank 6): the game ends
+  at F744h, 1,884 bytes under its limit (2,069 before). The 48K build is
   unchanged, byte for byte.
 
 `tools/zxemu.py` models both settings: `NEXT_HZ=60` (nextreg 05h, which a
@@ -401,6 +403,7 @@ sync, in ms of 3.5 MHz T-states):
 | 60 Hz, VGA 6 | | 60.0 (4, a 5 in nine) |
 | 60 Hz at 3.5 MHz (no turbo) | | 64.6 (late frames, as at 50 Hz: 61.9) |
 | F3 at frame 250 (50 to 60 Hz) | | 60.7, then 60.1 |
+| Pentagon timing, 05h bit 2 set (`NEXT_PENTAGON=1 NEXT_HZ=60`) | | 61.4 (three TV frames; 71.4 if bit 2 counted) |
 | two Nexts at 60 Hz, four players on dm4 | | 60.00 |
 | a Next at 60 Hz against a 48K, run-ahead | | 60.02, lead up to 5 |
 
