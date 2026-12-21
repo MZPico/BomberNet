@@ -7,7 +7,7 @@ reference relay of its own, with short time limits.
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
-forfeit, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
+forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
@@ -511,6 +511,40 @@ def hostforfeit(port):
     start(a, (a, b))
     end_match((a, b))
     compare((a, b), 'the next match')
+
+
+def forfeithash(port, ra=False):
+    """BREAK in the frame before a hashed one (frame_no 16k - 1 at its start), both players' keys down, at a
+    delay of 4 (the relay takes a hash of a frame the machine has sent its keys for: at a delay of 1 the hash
+    was dropped): the forfeiting machine simulates that frame without its vector (net_abort: no keys) and must
+    not send its hash, which differs from the others' (both keys missing); before, the match was void as a
+    desync. ra: B runs ahead"""
+    if ra: build_ra()
+    r = Relay(port + 70, RELAY_COUNTDOWN_S=2, RELAY_DELAY=4)
+    try:
+        a, b = Machine('A', port + 70), Machine('B', port + 70, binary=NETSIM_RA if ra else NETSIM)
+        code = host(a); join(b, code)
+        b.cmd('brkat 47')                                   # its frame 47 unagreed: its hash of 48 would differ
+        start(a, (a, b))
+        a.cmd(f'mkeys {WALL[0]:x}'); b.cmd(f'mkeys {WALL[1]:x}')   # (into the corner's wall: keys down, nobody moves)
+        wait(lambda: b.title() and b.has('MATCH RUNNING - YOU PLAY NEXT'), 15, 'B: forfeited, in the lobby while A plays on')
+        assert b.brk_at == [47], f'B: BREAK at {b.brk_at}'
+        b.brk(False)
+        time.sleep(2.0)
+        log = open(os.path.join(ROOT, 'build', f'lobby_relay_{port + 70}.log')).read()
+        gone = [l for l in log.splitlines() if 'slot 1 gone' in l]
+        print(f'  B forfeited in frame 47 ({gone[0].split(": ", 1)[1] if gone else "not gone"}); A at frame {a.get("frame")}', flush=True)
+        assert gone and int(gone[0].split()[-1]) > 48, 'B had not sent its keys past frame 48: the hash would be dropped anyway'
+        assert 'DESYNC' not in log and not a.has('DESYNC'), 'the forfeit voided the match as a desync'
+        assert not a.title() and a.get('abort') == '0', ('A plays on', a.st)
+        a.brk(True); time.sleep(0.5); a.brk(False)
+        wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
+        compare((a, b), 'up to the forfeit')
+    finally:
+        r.close()
+
+
+def forfeithash_ra(port): forfeithash(port, ra=True)
 
 
 def caps(port):
@@ -1348,7 +1382,7 @@ def tones(port):
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'forfeithash': forfeithash, 'forfeithash_ra': forfeithash_ra, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,

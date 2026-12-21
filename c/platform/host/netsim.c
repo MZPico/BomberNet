@@ -20,6 +20,9 @@
  *                    the match is over (a test's keys must not start the next match)
  *   brkidle          BREAK down (and held) from the second frame running without logic and no box
  *                    (a stage's or a round's idle frames); prints "B frame"
+ *   brkat <n>        BREAK down (and held) from the game frame that starts with frame_no n, in a
+ *                    match (n = 16k - 1: the frame forfeited is a hashed one, and its hash must
+ *                    not go out: tools/lobby_test.py forfeithash); prints "B frame"
  *   clearat <n>      the stage cleared in game frame n (stage_cleared set at the end of that agreed
  *                    frame's logic: give every machine of the match the same n, or they differ)
  *   quit
@@ -56,6 +59,7 @@ static uint8_t type_pos, type_tick;
 static unsigned long ms_frame = 60;
 static unsigned clear_at;
 static uint8_t mkeys_on, brk_idle;
+static unsigned brk_at;
 #ifdef PLAT_RUNAHEAD
 uint8_t plat_frame_idle = 20;
 static unsigned ra_shown, ra_wrong, ra_off;
@@ -83,7 +87,13 @@ static void bot_step(void) {
 }
 uint8_t plat_keys_a(void) { return (bot_on && !title_mode && net_active) ? bot_keys : keys_a; }
 uint8_t plat_keys_b(void) { return keys_b; }
-uint8_t plat_break(void) { return break_down; }
+uint8_t plat_break(void) {
+  if (brk_at && !title_mode && net_active && frame_no == brk_at) {   /* (frame_break: the frame's first look) */
+    break_down = 1; brk_at = 0;
+    printf("B %u\n", frame_no);
+  }
+  return break_down;
+}
 uint8_t plat_key_char(void) {
   if (break_down) return 0x1b;
   if (ret_down) return 13;                       /* RETURN/ENTER */
@@ -169,6 +179,7 @@ static int command(char *l) {
     return 1;
   }
   else if (!strcmp(a, "brkidle")) brk_idle = 1;
+  else if (!strcmp(a, "brkat") && b) brk_at = (unsigned)atoi(b);
   else if (!strcmp(a, "keys") && b) keys_a = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "keysb") && b) keys_b = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "brk") && b) break_down = (uint8_t)atoi(b);
