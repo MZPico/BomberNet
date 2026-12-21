@@ -378,8 +378,8 @@ and then. VGA 0, VGA 1 and HDMI at 50 Hz keep exactly three (60.8 and
   NTSC setting is the SID chip's clock (e_zxi_019). It stays at three TV
   frames, as do the 48K build and the plain 128K.
 - **Cost**: 185 bytes of the 128K's program (+2 in bank 6): the game ends
-  at F744h, 1,884 bytes under its limit (2,069 before). The 48K build is
-  unchanged, byte for byte.
+  at F74Ch after #110, 1,876 bytes under its limit (2,061 without this).
+  The 48K build is unchanged, byte for byte.
 
 `tools/zxemu.py` models both settings: `NEXT_HZ=60` (nextreg 05h, which a
 test may also flip while the machine runs) and `NEXT_TIMING` (the clock
