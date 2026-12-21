@@ -4,9 +4,9 @@
 colour monitor or TV (low resolution), with TOS in ROM or EmuTOS. A 520 ST
 keeps about 180 KB free beside the game.
 
-**Files:** `bombernet-0.3.1-atari-st.st`, a bootable floppy image (a
+**Files:** `bombernet-<version>-atari-st.st`, a bootable floppy image (a
 single-sided 360 KB disk, which every ST drive reads), and
-`bombernet-0.3.1-atari-st.prg`, the program by itself.
+`bombernet-<version>-atari-st.prg`, the program by itself.
 
 ## Loading
 

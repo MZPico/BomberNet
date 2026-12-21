@@ -5,8 +5,8 @@ memory, a CGA, EGA or VGA card. Sound through the PC speaker, or an AdLib or
 Sound Blaster's FM chip when one is found. An XT at 4.77 MHz keeps up on a
 CGA or an EGA.
 
-**Files:** `bombernet-0.3.1-pc-dos.exe`, the program (`BOMBER.EXE`), and
-`bombernet-0.3.1-pc-dos.img`, a 360 KB floppy image with the program and its
+**Files:** `bombernet-<version>-pc-dos.exe`, the program (`BOMBER.EXE`), and
+`bombernet-<version>-pc-dos.img`, a 360 KB floppy image with the program and its
 `README.TXT` (a data disk, not a boot disk).
 
 ## Loading
