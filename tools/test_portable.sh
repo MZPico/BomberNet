@@ -58,6 +58,12 @@ for r in tests/recordings/*.bnr; do                             # the own figure
     printf '%-36s own=%u  %s\n' "$r" $o "${out:-no result}"
   done
 done
+for o in 1 15; do                                               # a blink that never ends (SIM_OWN_LONG): figures meet in it
+  out=$(SIM_REPLAY=tests/recordings/coop2-score.bnr SIM_OWN=$o SIM_OWN_LONG=1 SIM_PREDICT=3 build/portable/sim_native 2>&1)
+  st=$?; out=$(echo "$out" | grep -E "replay: end|^own:" | tr '\n' ' ')
+  case "$st $out" in "0 "*" 0 mismatches"*" 0 wrong"*) ;; *) fail=1 ;; esac
+  printf '%-36s own=%u long %s\n' tests/recordings/coop2-score.bnr $o "${out:-no result}"
+done
 out=$(SIM_PREDSPAN=1 build/portable/sim_native)                 # the prediction's span at its edges (core/netplay.c)
 case "$out" in *" 0 wrong"*) ;; *) fail=1 ;; esac
 echo "$out"

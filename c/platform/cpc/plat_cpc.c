@@ -471,11 +471,9 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_AR
  * bar of its colour). Redrawn as plat_hud_colour's cells: when a cell's
  * code changed (the flush drew it plain) or the screen was cleared. */
 extern uint8_t cpc_cell_inv;                      /* (cpc_cell's xor of the glyph: FFh inverse) */
-static uint16_t own_gen = 0x100;
-static uint8_t own_seen[MAX_PLAYERS][12];
+static uint8_t own_seen[MAX_PLAYERS][12];          /* (all FFh again at a cleared screen's flush: flush_screen) */
 void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) ASM_ARGS {
   uint8_t k, code, *seen = own_seen[player];
-  if (own_gen != screen_gen) { memset(own_seen, 0xff, sizeof(own_seen)); own_gen = screen_gen; }
   cpc_scheme_ovr = cpc_player_schemes[player];
   cpc_cell_inv = 0xff;
   for (k = 0; k < n && k < 12; k++) {
@@ -501,6 +499,11 @@ void flush_screen(void) __naked {
     jr   z,fs_scan
     xor  a
     ld   (_screen_cleared),a
+    ld   hl,_own_seen           ; plat_hud_own draws its cells again
+    ld   de,_own_seen+1
+    ld   bc,MAX_PLAYERS*12-1
+    ld   (hl),0xff
+    ldir
     di
     ld   (fs_sp),sp
     ld   sp,0               ; C000h..FFFFh: pushed from the top down
