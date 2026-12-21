@@ -35,6 +35,11 @@ gone) apart; a run-ahead build's lead (the frames its picture is ahead of the ag
   KEYS=build/ref/dm4.bnr ...             the players' keys from a recording (A's local players
                                          are its players 1 and 2, B's 3 and 4): a busy match
   QUIET=1 ...                            tones off
+  TONELEN=1 ...                          (A a 128K) how long A's tones sound: the AY's channel A (the steps), from
+                                         its volume set to 0 again, in the match; TONE_MAX=45: fail when one sounds
+                                         longer (ms). Waits for late inputs to time them in: B_SLOW=10 B stands
+                                         still 10 ms at each of its flushes (slower than A: A waits in each frame),
+                                         B_STOP=150 and 150 ms at every 25th; A walks round (12 frames a way)
   STACK_MIN=100 ...                      fail when the stack watermark leaves fewer bytes unused above the program
   PREDDUMP=build/pd.bin ...              A's predict_players calls (the own-player prediction, the Z80 assembly):
                                          its state before and the picture after, for the C version to redo
@@ -776,6 +781,7 @@ if KEYS:
     for m in MS: DRIVE[m] = recorded(0 if m is a else 2)
 else:
     DRIVE[a], DRIVE[b] = walker('P'), walker('O')            # both walk: inputs cross the network
+    if E('TONELEN'): DRIVE[a] = lambda m, f: {'PAQO'[f // 12 % 4]}   # (A walks round: right, down, left, up; more steps)
 kl = None
 if E('KEYLAG'):
     kl = KeyLag(a, int(E('KEYLAG'))); DRIVE[a] = kl.drive
@@ -800,6 +806,8 @@ done = {m: 0 for m in MS}
 cut_t = cut_after = None
 end = a.z.now() + 120 * 3500000
 t_start = {m: m.z.now() for m in MS}                       # (the machines' clocks drifted apart in the lobby)
+if E('TONELEN'): a.z.log_ay()
+B_SLOW, B_STOP, b_flushes = int(E('B_SLOW', 0)), int(E('B_STOP', 0)), 0
 while min(done.values()) < N and a.z.now() < end:
     t_min = min(m.z.now() - t_start[m] for m in MS)
     for m in MS:
@@ -846,6 +854,9 @@ while min(done.values()) < N and a.z.now() < end:
         if kl and m is a and pc is not None: kl.hit(pc)
         if pc == m.F:
             on_flush(m); done[m] += 1
+            if m is b and (B_SLOW or B_STOP) and m.in_match():   # B stands still a while (t_start back: it seems ahead,
+                b_flushes += 1                                   # and waits while the others run on)
+                t_start[b] -= int((B_SLOW + (B_STOP if b_flushes % 25 == 0 else 0)) * 3546.9)
             if m is a and BREAK_AT and done[a] == BREAK_AT: DRIVE.pop(a); a.keys(('CAPS SHIFT', 'SPACE'))
             if m is a and BREAK_AT and done[a] == BREAK_AT + 17: a.keys(())
             if m is a and CUT_AT and done[a] == CUT_AT and cut_t is None:
@@ -871,6 +882,21 @@ if len(work) > 20:
     for n_, t in sorted(prof.items(), key=lambda x: -x[1]):
         print(f'   {n_:22} {t / len(work) / 3500.0:5.2f} ms per frame, {pcalls[n_] / len(work):5.1f} calls')
 ra_summary()
+if E('TONELEN'):                                            # A's channel A: volume up .. volume 0 (in the match)
+    on, lens = None, []
+    for t, r, v in a.z.ay_log:
+        if r != 8: continue
+        if v and on is None: on = t
+        elif v and on is not None: lens.append((t - on, 'cut')); on = t   # (a new step: the old one cut)
+        elif not v and on is not None: lens.append((t - on, 'end')); on = None
+    ends = sorted(x / 3546.9 for x, k in lens if k == 'end')
+    if ends:
+        tmax = float(E('TONE_MAX', 45))
+        print(f'TONELEN: A\'s channel A, {len(ends)} tones ended ({len(lens) - len(ends)} cut by the next): '
+              f'min {ends[0]:.1f} ms, median {ends[len(ends) // 2]:.1f}, 90% {ends[int(len(ends) * .9)]:.1f}, max {ends[-1]:.1f}; '
+              f'over {tmax:.0f} ms: {sum(x > tmax for x in ends)}', flush=True)
+        check(ends[-1] <= tmax, f'TONELEN: every tone {tmax:.0f} ms or less')
+    else: check(False, 'TONELEN: tones on channel A')
 if kl:
     sp = a.z.turbo() * 3.5
     kl.report(f'A ({sp:.1f} MHz, {"run-ahead" if a.ra and a.r8("_net_runahead_cap") else "lockstep"}, delay {a.r8("_net_delay")})')

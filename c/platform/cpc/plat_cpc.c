@@ -138,27 +138,26 @@ uint8_t plat_break(void) {                 /* ESC */
 }
 
 /* ---- time ---- */
-static void tones_due(void);
 static uint8_t last_tick;
 
 void plat_frame_sync(void) {               /* a game frame is three TV frames: 18 interrupts */
-  do { tones_due(); input_hold(); }        /* (keys pressed meanwhile: core/input.c; also after a late */
+  do { plat_tones_due(); input_hold(); }   /* (keys pressed meanwhile: core/input.c; also after a late */
   while ((uint8_t)(cpc_ticks - last_tick) < 18);   /* frame, which does not wait: the lobby's after a match) */
-  tones_due();                             /* (a tone that ends at the tick ends now) */
+  plat_tones_due();                        /* (a tone that ends at the tick ends now) */
   last_tick = cpc_ticks;
 }
 
 void plat_delay(void) {                    /* one TV frame */
   uint8_t t = cpc_ticks;
-  while ((uint8_t)(cpc_ticks - t) < 6) tones_due();
-  tones_due();
+  while ((uint8_t)(cpc_ticks - t) < 6) plat_tones_due();
+  plat_tones_due();
 }
 
 /* ---- sound: the MZ's tones on the AY, the game running on ----
  * MZ: frequency = 1108400 / ratio for len * 3340 T-states of 3.55 MHz
  * (len * 0.94 ms). AY: period = 1 MHz / (16 * frequency) = ratio * 0.0564.
  * The original stands still while a tone sounds; here the AY sounds by
- * itself and tones_due silences it when its time is up, in the waits of
+ * itself and plat_tones_due silences it when its time is up, in the waits of
  * the frame sync and plat_delay (300 Hz ticks). A channel per kind, as on
  * the 128K Spectrum (from Milan Stava's ESP-01 port), so that sounds
  * overlap: len 14 (steps, menus) on A, 12 (bombs) on B, the rest on C. */
@@ -188,7 +187,7 @@ static void ay(uint8_t reg, uint8_t val) { ay_reg = reg; ay_val = val; ay_write(
 
 static uint8_t tone_on, tone_end[3];                 /* channels sounding (bits), the tick each ends */
 
-static void tones_due(void) {
+void plat_tones_due(void) {           /* (also the network's waits: PLAT_TONES_DUE) */
   static uint8_t ch;
   if (!tone_on) return;
   for (ch = 0; ch < 3; ch++)

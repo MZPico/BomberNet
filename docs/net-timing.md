@@ -393,6 +393,34 @@ dropped, the picture goes back to the agreed frame (as many frames as the
 lead), and those frames, shown again, are quiet (their sounds had played). The
 other players' steps and every other sound (bombs, fire, deaths, pickups)
 stay where they were; the tones are the same, as long, and one a step.
+
+A tone must also end in the network's waits (after 0.4.0-rc4). Where only
+the program ends a tone, by looking at a clock in the frame sync's wait and
+in `plat_delay` (the MZ-800's 8253, the AY of the 128K, the Next and the
+CPC, the Atari's POKEY), the step the prediction takes sounds at the end of
+a frame's logic, before the next frame's wait for its inputs. When the
+other machine was slower or the link uneven, the frame sync ran late (no
+wait there) and the frame waited in `net_lockstep_poll` instead: the step
+sounded until the next frame sync, a frame or a whole wait long. Now both
+waits for an agreed frame (the lockstep's and the run-ahead's, netplay.c)
+end a tone whose time is up (`PLAT_TONES_DUE`, core/platform.h). The ZX
+48K's beeper holds the program while it sounds; the C64, the PC, the Amiga
+and the ST count their tones down in an interrupt; the browser's tones are
+timed by its audio clock: none of these was affected. The other machine
+stood still now and then, or ran slower, so that this one waited (every
+tone of the walking player, own steps and others):
+
+| Machine (tool) | 0.4.0-rc4 | now |
+|---|---|---|
+| MZ-800 (`TONELEN=1 STALL=4:12 tools/crossplay.py 400 zx mz`: the 8253 read every TV frame) | 109 of 121 step tones seen in 3 to 10 TV frames (40 to 200 ms) | all 122 seen in 1 TV frame (under 20 ms) |
+| ZX 128K, lockstep (`TONELEN=1 B_SLOW=15 B_STOP=150 RUNAHEAD=0 tools/lockstep_zx.py`) | median 81 ms, max 261 | median 17 ms, max 19 |
+| ZX Next, run-ahead (the same, `A_NEXT=1`) | median 81 ms, max 261 | median 16 ms, max 37 |
+| CPC (`TONELEN=1 B_SLOW=15 B_STOP=150 tools/lockstep_cpc.py 600`) | median 83 ms, max 236 | median 13 ms, max 23 |
+
+(The Spectrums' AY tone ends at the first look at the ROM's 20 ms frame
+counter after its time: 13 to 37 ms for the step's 13.) `tools/lobby_test.py
+tonelen` keeps it so: netsim times each tone as these machines would, and a
+slow third machine makes the walkers wait in every frame.
 Key down to the step's sound
 (`TONELAG=40 tools/lockstep_zx.py`, a local relay at `RELAY_DELAY`; one tap,
 one step, nobody else moving; median):

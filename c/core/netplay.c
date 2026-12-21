@@ -244,6 +244,8 @@ void net_lockstep_poll(void) {
   }
 #endif
   while (!net_abort) {
+    PLAT_TONES_DUE();                             /* (a tone sounded before the wait, the step the prediction took:
+                                                     ends in its time, not after the late input; platform.h) */
     if (net_poll(net_frame, &avail, keys) != 0) { net_fail(); break; }
     if (avail != 0xffff && avail >= net_frame) {
 #ifndef PLAT_NET_FOLLOW_ONLY
@@ -378,6 +380,7 @@ uint8_t net_runahead_step(void) {
   cap = lead_max < net_runahead_cap ? lead_max : net_runahead_cap;
   if (cap > net_delay) cap = net_delay;
   while (!net_abort && net_frame <= target) {           /* the agreed frames */
+    PLAT_TONES_DUE();                             /* (as the lockstep's wait) */
     if (net_poll(net_frame, &avail, keys) != 0) { net_fail(); break; }
     if (avail != 0xffff && avail >= net_frame) {
       if (!noted) {                               /* in time: frames early + 1, for the delay's adjustment */

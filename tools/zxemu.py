@@ -388,8 +388,17 @@ class ZX(zx.Spectrum):
                 for i in range(14): mem[0x10000 + 0x3e00 + 3 * i] = 0xc3
         if bank6: self.write(0xc000, open(bank6, 'rb').read(), ram_page=6)
 
+    def log_ay(self):
+        """from now on the AY's register writes in self.ay_log: (now(), register, value)
+        (tools/lockstep_zx.py TONELEN: how long the tones sound)"""
+        self.ay_log, self.ay_reg = [], 0
+        self.set_on_output_callback(self._output)
+
     def _output(self, addr, value):
-        if (addr & 0xff) == 0x3b: self.esp.port_out(addr & 0xffff, value)
+        if getattr(self, 'ay_log', None) is not None:
+            if addr & 0xc002 == 0xc000: self.ay_reg = value          # FFFDh: the register
+            elif addr & 0xc002 == 0x8000: self.ay_log.append((self.now(), self.ay_reg, value))   # BFFDh: its value
+        if self.esp and (addr & 0xff) == 0x3b: self.esp.port_out(addr & 0xffff, value)
 
     def _input(self, addr):
         if self.esp and (addr & 0xff) == 0x3b: return self.esp.port_in(addr & 0xffff)

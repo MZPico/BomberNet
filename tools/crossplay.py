@@ -38,6 +38,13 @@ TV frame is 20 ms of waiting, and it stands still while it is read.
   MODE=0                                co-op (default 1, deathmatch)
   GAP=100                               the C64 stops polling the network for 5 s at game frame 100
   C64_NET=uci                           the C64 on an Ultimate's network (else a WiC64)
+  STALL=8:25                            (the walk) the last joiner stands still for 8 TV frames in every 25: the others
+                                        wait for its inputs
+  TONELEN=1                             (the walk) how long an MZ-800's step tones sound: its 8253 gate (mz_tone_on, the
+                                        step's RATIO) read after every TV frame; a tone seen in two TV frames or more
+                                        sounded 20 ms or more (the step's is 13 ms): fails on any (TONE_FRAMES_MAX=1).
+                                        Every machine walks round (right, down, left, up: 40 TV frames each), the
+                                        host first stalled with STALL then
 Needs the local relay (relay/relay.py) on 8765 (WebSocket) and 8766 (TCP),
 and the machines' builds (build/c, build/zx, build/cpc, ...).
 """
@@ -89,6 +96,11 @@ class MZ:
     def release(self, k): self.e.release(self.keys.get(k, k))
     def close(self): self.e.close()
     def flush_frame(self): return self.r8('_title_mode') == 0
+    def step_tone_on(self):                         # (TONELEN) the gate on with a step's RATIO (core/player.c step_tone)
+        if not hasattr(self, 'TONE_ON'): self.TONE_ON = sym_from_map('build/c/bomber.map', '_mz_tone_on')
+        on = base64.b64decode(self.e.mem(self.TONE_ON, 1)['data_b64'])[0]
+        r = base64.b64decode(self.e.mem(0x11a1, 2)['data_b64'])
+        return on and r[0] == 0x0a and r[1] in (2, 3)
 
 
 class Spectrum:
@@ -662,7 +674,7 @@ def play(end):
     but one bombs itself where it stands (and its fire leaves a round's box), the one left (a PC if there is
     one: its test build drops no bombs) pushes into its corner's wall now and then. CUT_AT: the last joiner
     stops there (no more TV frames for it), and the others play on"""
-    global GAP
+    global GAP, TONE_FAIL
     ms = list(everyone)
     cut, gone_at = None, {}
     if not end and not os.environ.get('NOWALK'):
@@ -670,6 +682,13 @@ def play(end):
     winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
     start = [m.r16('_frame_no') for m in ms]
     still, last, n = 0, None, 0
+    stall = [int(x) for x in os.environ['STALL'].split(':')] if os.environ.get('STALL') and not end else None
+    tl = [m for m in ms if m.kind == 'MZ'] if os.environ.get('TONELEN') and not end else []
+    staller = ms[0] if tl else ms[-1]                 # (STALL: the last joiner; with TONELEN the host)
+    turn = ('right', 'down', 'left', 'up')
+    if tl:
+        for m in ms: m.release('walk'); m.press(turn[0])
+    runs = {id(m): [] for m in tl}; cur = {id(m): 0 for m in tl}
     while True:
         if end:
             if all(m.r8('_title_mode') == 1 for m in ms): break
@@ -680,7 +699,12 @@ def play(end):
                 k = WALL[i] if m is winner else 'fire'
                 if (n % 80 < 4) if m is winner else (n % 12 < 4): m.press(k)
                 else: m.release(k)
-        run(1, *ms)
+        run(1, *([m for m in ms if m is not staller] if stall and n % stall[1] < stall[0] else ms))
+        if tl and n % 40 == 0:
+            for m in ms: m.release(turn[n // 40 % 4 - 1]); m.press(turn[n // 40 % 4])
+        for m in tl:                                  # (TONELEN) the TV frames each step tone was seen in
+            if m.step_tone_on(): cur[id(m)] += 1
+            elif cur[id(m)]: runs[id(m)].append(cur[id(m)]); cur[id(m)] = 0
         if CUT_AT and cut is None and ms[-1].r16('_frame_no') >= CUT_AT:
             cut = ms.pop()                            # no more TV frames for it: its link dead, its connection open
             t = cut.rd('_net_table', 4); sl = cut.r8('_net_slot')
@@ -719,8 +743,15 @@ def play(end):
         if out: print('left the match early: ' + ', '.join(nm(m) for m in out) + f' at frames {now_frames}', flush=True); break
         if n % 500 == 0: print(f'frames {now_frames}', flush=True)
         if end and n > 30000: sys.exit('the match did not end')
+    for m in tl:
+        r = runs[id(m)]; most = int(os.environ.get('TONE_FRAMES_MAX', 1))
+        hist = {k: r.count(k) for k in sorted(set(r))}
+        ok = bool(r) and max(r) <= most
+        print(('ok:   ' if ok else 'FAIL: ') + f'TONELEN: {nm(m)}\'s step tones, {len(r)} seen: in how many TV frames '
+              + ', '.join(f'{k}: {v}' for k, v in hist.items()) + f' (20 ms each; {most} allowed)', flush=True)
+        if not ok: TONE_FAIL = True
     for m in ms:
-        for k in ('walk', 'fire') + WALL: m.release(k)
+        for k in ('walk', 'fire') + WALL + (turn if tl else ()): m.release(k)
     if end: run(150, *ms)                  # the logs' last lines
     for m in ms: collect(m)
     if CUT_AT:
@@ -761,12 +792,13 @@ for i, m in enumerate(joins):
     join_room(m, i + 1, code, from_list=(LIST == JOINS[i] and m.kind in READABLE))
 run(60, *everyone)
 fail = False
+TONE_FAIL = False
 for k in range(MATCHES):
     match[0] = k
     start_match()
     gone_ok = play(end=MATCHES > 1 or bool(CUT_AT))
     total, bad = compare(f'match {k + 1}')
-    fail = fail or bad or not total or not gone_ok or (MATCHES == 1 and not CUT_AT and any(m.r8('_title_mode') == 1 for m in everyone))
+    fail = fail or TONE_FAIL or bad or not total or not gone_ok or (MATCHES == 1 and not CUT_AT and any(m.r8('_title_mode') == 1 for m in everyone))
     if MATCHES > 1 or CUT_AT:
         rd = next((m for m in (everyone[:-1] if CUT_AT else everyone) if m.kind in READABLE), None)   # the result as the relay
         if rd is None and CUT_AT: print('(no survivor whose lobby can be read: the result not checked)', flush=True)   # tells it

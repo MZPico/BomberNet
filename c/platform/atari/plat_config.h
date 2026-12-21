@@ -12,4 +12,6 @@
 #define PLAT_CLOCK (*(volatile uint8_t *)0x14)   /* RTCLOK, +1 every vertical blank: the match's silence (core/netplay.c) */
 extern uint8_t ntsc;            /* 60 Hz (plat_atari.c) */
 #define PLAT_CLOCK_QUARTER (ntsc ? 15 : 12)
+void plat_tones_due(void);      /* POKEY's tones whose time is up: off (plat_atari.c); */
+#define PLAT_TONES_DUE() plat_tones_due()   /* the network's waits too (core/platform.h) */
 #endif
