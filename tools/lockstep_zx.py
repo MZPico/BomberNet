@@ -808,6 +808,7 @@ end = a.z.now() + 120 * 3500000
 t_start = {m: m.z.now() for m in MS}                       # (the machines' clocks drifted apart in the lobby)
 if E('TONELEN'): a.z.log_ay()
 B_SLOW, B_STOP, b_flushes = int(E('B_SLOW', 0)), int(E('B_STOP', 0)), 0
+t_match = None                                              # (TONELEN) A's first flush in the match: its tones from then on
 while min(done.values()) < N and a.z.now() < end:
     t_min = min(m.z.now() - t_start[m] for m in MS)
     for m in MS:
@@ -854,6 +855,7 @@ while min(done.values()) < N and a.z.now() < end:
         if kl and m is a and pc is not None: kl.hit(pc)
         if pc == m.F:
             on_flush(m); done[m] += 1
+            if m is a and t_match is None and a.in_match() and a.r8('_net_active'): t_match = a.z.now()
             if m is b and (B_SLOW or B_STOP) and m.in_match():   # B stands still a while (t_start back: it seems ahead,
                 b_flushes += 1                                   # and waits while the others run on)
                 t_start[b] -= int((B_SLOW + (B_STOP if b_flushes % 25 == 0 else 0)) * 3546.9)
@@ -885,17 +887,20 @@ ra_summary()
 if E('TONELEN'):                                            # A's channel A: volume up .. volume 0 (in the match)
     on, lens = None, []
     for t, r, v in a.z.ay_log:
-        if r != 8: continue
+        if r != 8 or t_match is None or t < t_match: continue
         if v and on is None: on = t
         elif v and on is not None: lens.append((t - on, 'cut')); on = t   # (a new step: the old one cut)
         elif not v and on is not None: lens.append((t - on, 'end')); on = None
+    if on is not None: lens.append((a.z.now() - on, 'open'))   # (still sounding at the end: as long as so far)
     ends = sorted(x / 3546.9 for x, k in lens if k == 'end')
+    every = sorted(x / 3546.9 for x, k in lens)                # (a cut one sounded as long as it did too)
     if ends:
         tmax = float(E('TONE_MAX', 45))
-        print(f'TONELEN: A\'s channel A, {len(ends)} tones ended ({len(lens) - len(ends)} cut by the next): '
-              f'min {ends[0]:.1f} ms, median {ends[len(ends) // 2]:.1f}, 90% {ends[int(len(ends) * .9)]:.1f}, max {ends[-1]:.1f}; '
-              f'over {tmax:.0f} ms: {sum(x > tmax for x in ends)}', flush=True)
-        check(ends[-1] <= tmax, f'TONELEN: every tone {tmax:.0f} ms or less')
+        print(f'TONELEN: A\'s channel A, {len(ends)} tones ended ({sum(k == "cut" for x, k in lens)} cut by the next, '
+              f'{sum(k == "open" for x, k in lens)} still on): min {ends[0]:.1f} ms, median {ends[len(ends) // 2]:.1f}, '
+              f'90% {ends[int(len(ends) * .9)]:.1f}, max {ends[-1]:.1f}; the longest of all {every[-1]:.1f}; '
+              f'over {tmax:.0f} ms: {sum(x > tmax for x in every)}', flush=True)
+        check(every[-1] <= tmax, f'TONELEN: every tone {tmax:.0f} ms or less (cut and still on too)')
     else: check(False, 'TONELEN: tones on channel A')
 if kl:
     sp = a.z.turbo() * 3.5

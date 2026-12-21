@@ -413,8 +413,8 @@ tone of the walking player, own steps and others):
 | Machine (tool) | 0.4.0-rc4 | now |
 |---|---|---|
 | MZ-800 (`TONELEN=1 STALL=4:12 tools/crossplay.py 400 zx mz`: the 8253 read every TV frame) | 109 of 121 step tones seen in 3 to 10 TV frames (40 to 200 ms) | all 122 seen in 1 TV frame (under 20 ms) |
-| ZX 128K, lockstep (`TONELEN=1 B_SLOW=15 B_STOP=150 RUNAHEAD=0 tools/lockstep_zx.py`) | median 81 ms, max 261 | median 17 ms, max 19 |
-| ZX Next, run-ahead (the same, `A_NEXT=1`) | median 81 ms, max 261 | median 16 ms, max 37 |
+| ZX 128K, lockstep (`A_BUILD=build/zx128 B_BUILD=build/zx128 RUNAHEAD=0 TONELEN=1 B_SLOW=15 B_STOP=150 tools/lockstep_zx.py 500`) | median 81 ms, max 261 | median 17 ms, max 19 |
+| ZX Next, run-ahead (`A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 TONELEN=1 B_SLOW=15 B_STOP=150 tools/lockstep_zx.py 500`) | median 81 ms, max 261 | median 16 ms, max 37 |
 | CPC (`TONELEN=1 B_SLOW=15 B_STOP=150 tools/lockstep_cpc.py 600`) | median 83 ms, max 236 | median 13 ms, max 23 |
 
 (The Spectrums' AY tone ends at the first look at the ROM's 20 ms frame

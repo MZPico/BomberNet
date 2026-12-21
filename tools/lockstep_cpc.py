@@ -171,18 +171,20 @@ fails = ([f'{len(mism)} hash mismatches'] if mism else []) + [f'{nm}: the match 
          f'{REASON.get(ended[nm][1], ended[nm][1])}' for nm in ended] + ([f'A\'s lobby: {why}'] if why else []) + ([f'only {len(common)} hashed frames compared'] if len(common) < want else []) \
         + [f'{nm} not at frame {N + HP} (at {c.read16(FN)})' for nm, c in MS_.items() if nm not in ended and c.read16(FN) < N + HP]
 if TONELEN:                                                     # A's channel A: volume up .. volume 0, in the match
-    on, ends, cut = None, [], 0
+    on, ends, every, cut = None, [], [], 0                      # every: the ended, the cut and the one still on
     for t, r, v in a.tones:
         if r != 8 or t < t_match: continue
-        if v and on is not None: cut += 1; on = t
+        if v and on is not None: cut += 1; every.append((t - on) / 4000); on = t   # (a cut one sounded so long too)
         elif v: on = t
         elif on is not None: ends.append((t - on) / 4000); on = None
-    ends.sort()
+    if on is not None: every.append((a.now() - on) / 4000)       # (still sounding at the end: as long as so far)
+    every += ends
+    ends.sort(); every.sort()
     tmax = float(os.environ.get('TONE_MAX', 40))
     if ends:
-        print(f'TONELEN: A\'s channel A, {len(ends)} tones ended ({cut} cut by the next): min {ends[0]:.1f} ms, '
-              f'median {ends[len(ends) // 2]:.1f}, 90% {ends[int(len(ends) * .9)]:.1f}, max {ends[-1]:.1f}; '
-              f'over {tmax:.0f} ms: {sum(x > tmax for x in ends)}', flush=True)
-    if not ends or ends[-1] > tmax: fails.append(f'TONELEN: a tone over {tmax:.0f} ms' if ends else 'TONELEN: no tones')
+        print(f'TONELEN: A\'s channel A, {len(ends)} tones ended ({cut} cut by the next, {int(on is not None)} still on): '
+              f'min {ends[0]:.1f} ms, median {ends[len(ends) // 2]:.1f}, 90% {ends[int(len(ends) * .9)]:.1f}, max {ends[-1]:.1f}; '
+              f'the longest of all {every[-1]:.1f}; over {tmax:.0f} ms: {sum(x > tmax for x in every)}', flush=True)
+    if not ends or every[-1] > tmax: fails.append(f'TONELEN: a tone over {tmax:.0f} ms' if ends else 'TONELEN: no tones')
 if fails: sys.exit('FAIL: ' + '; '.join(fails))
 print('passed')

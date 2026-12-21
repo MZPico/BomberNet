@@ -97,9 +97,10 @@ extern uint16_t host_syncs;
  * program looks (the MZ-800's 8253, the AY of the 128K and the CPC, POKEY):
  * a tone is due len * 0.94 ms after its start and ends at the first look
  * after that, in the frame sync's wait (as the busy wait does, at once)
- * or in a network wait (PLAT_TONES_DUE, core/platform.h). The longest heard,
+ * or in a network wait (PLAT_TONES_DUE, core/platform.h). The longest heard
+ * (one cut by the next tone too: it sounded as long),
  * and how many sounded 15 ms or more past their time (tools/lobby_test.py
- * tonelen: none, however long a late input keeps a frame waiting). A new
+ * tonelen: next to none, however long a late input keeps a frame waiting). A new
  * tone cuts one still sounding (one tone generator, the MZ's). */
 static struct timespec tone_t0;
 static double tone_due;                          /* ms after tone_t0; 0: no tone */
@@ -108,10 +109,10 @@ static double tone_max;
 static double ms_between(const struct timespec *a, const struct timespec *b) {
   return (double)(b->tv_sec - a->tv_sec) * 1000.0 + (double)(b->tv_nsec - a->tv_nsec) / 1e6;
 }
-static void tone_ended(double len, int cut) {
+static void tone_ended(double len) {            /* (ended, or cut by the next: either way it sounded len ms) */
   tones_timed++;
   if (len > tone_max) tone_max = len;
-  if (!cut && len >= tone_due + 15) tones_long++;
+  if (len >= tone_due + 15) tones_long++;
   tone_due = 0;
 }
 void host_tones_due(void) {
@@ -119,7 +120,7 @@ void host_tones_due(void) {
   double t;
   if (!tone_due) return;
   clock_gettime(CLOCK_MONOTONIC, &now);
-  if ((t = ms_between(&tone_t0, &now)) >= tone_due) tone_ended(t, 0);
+  if ((t = ms_between(&tone_t0, &now)) >= tone_due) tone_ended(t);
 }
 void plat_tone(uint16_t ratio, uint8_t len) {
   if (ratio == 0x0a0a) tones++;
@@ -129,14 +130,14 @@ void plat_tone(uint16_t ratio, uint8_t len) {
     if (len == 14 && (ratio & 0xff) == 0x0a) step_tones++;
     host_tone_played = host_old_played = 1;       /* (core/player.c: the 48K's first tone of a frame, now and before) */
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (tone_due) tone_ended(ms_between(&tone_t0, &now), 1);
+    if (tone_due) tone_ended(ms_between(&tone_t0, &now));
     tone_t0 = now; tone_due = len * 0.94;
   }
 }
 static void tone_in_wait(const struct timespec *now, const struct timespec *until) {   /* a wait to until: */
   double t;                                      /* a tone due in it ends then (the busy wait's look) */
   if (tone_due && ms_between(&tone_t0, until) >= tone_due)
-    tone_ended((t = ms_between(&tone_t0, now)) > tone_due ? t : tone_due, 0);
+    tone_ended((t = ms_between(&tone_t0, now)) > tone_due ? t : tone_due);
 }
 void plat_delay(void) {
   struct timespec now, until;
