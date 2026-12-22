@@ -6,7 +6,13 @@ how it is tested. The player's view is in the [README](../README.md).
 The continuous integration (GitHub Actions) builds every machine on each pull
 request (`.github/workflows/build.yml`), runs the deterministic tests
 (`test.yml`) and the real emulators (`emulators.yml`, also nightly), and a
-tag `v*` drafts a release with every machine's files (`release.yml`).
+tag `v*` of a commit on main drafts a release with every machine's files
+(`release.yml`), once all three have passed for it and each file has been
+read as its machine reads it (`tools/ci/check_release.py`: the tapes' block
+checksums, the ADF through amitools' `xdftool`, the D64 through VICE's
+`c1541`, the ST and PC floppies through `fsck.fat` and mtools, the CPC disk's
+CP/M directory, and the relay each names; a pre-release's files patched back
+to the public relay must be the builds, byte for byte).
 A tag with a suffix, `v0.4.0-rc1` or `v0.4.0-rc2`, drafts a **pre-release**
 for testers instead: every file's relay set to `staging.mzpico.com:80` by
 `tools/set_relay.py` (the MZ-800 takes its card's, the browser its site's),
@@ -210,6 +216,7 @@ measurements and the reasoning behind the delay rule: `net-timing.md`.
 | `tools/fresh_test.sh` | a match does not depend on what the machine played before (`c/platform/host/fresh_test.c`; in CI's host job): each match fresh, then after other matches (deaths, later stages, rounds, a machine gone), with the same hashes; `tools/host_sources.sh` is the core's file list it shares with `tools/build_host.sh` |
 | `tools/lobby_test.py` | lasting rooms with networked machines on the PC (`c/platform/host/netsim.c`; `netsim_ra` runs ahead as the browser does) through a relay of its own: the lobby, and the gone marker (a machine killed, stopped or forfeiting; a co-op stage clear at different speeds, or with a delay switch in flight, marks nobody; a run-ahead and a lockstep survivor; CONNECTION LOST with player 1 gone), and the run-ahead's guess of a machine 90 ms further away (`guess_ra`: never off the agreed path) |
 | `tools/set_relay.py` | not a test: points a release file (Spectrum, CPC, Atari, C64, Amiga, ST, PC) at another relay; `release.yml` sets a pre-release's to staging |
+| `tools/ci/check_release.py` | the release's files (`release.yml`, with the public relay and with staging's): each container read by a tool of its own, not `set_relay.py` (`xdftool`, `c1541`, `fsck.fat` and mtools, a TAP, XEX and CP/M reader), the program in it the same as the plain file, the relay it names |
 | `tools/amiga_test.py`, `tools/amiga_play.py`, `tools/amiga_match.py`, `tools/amiga_icon_test.py` | the Amiga build in FS-UAE: a recording replayed (from `DH0:` or the ADF), the inputs played, two Amigas in a match, the icons and a start from Workbench |
 | `tools/test_portable.sh` | the PC simulator natively and on big-endian PowerPC (qemu), replaying `tests/recordings`: the core's byte-order check; and `SIM_OWN=mask` (`c/platform/host/sim.c`): a recording's players taken as this machine's, the blink and the status-line bars checked cell by cell |
 | `tools/sim6502.py` | the core on a 6502 (llvm-mos and its simulator, `c/platform/sim6502`): a recording replayed with its hashes checked, frames timed in cycles |
