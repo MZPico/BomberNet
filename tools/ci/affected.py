@@ -134,7 +134,8 @@ JOBS = {
         'web': J('web', 'net', [APT, DISP, RELAY, RETRY]),                  # a match only
         'st': J('st', RN, [APT, DISP, RELAY, RETRY]),
         'amiga': J('amiga', RN, [APT, DISP, RELAY, RETRY]),
-        'c64': J('c64', RN, [APT, RELAY, RETRY, SIZES]),
+        'c64': J('c64', ['build', *RN], [APT, RELAY, RETRY, SIZES]),   # build too: the size check of its network build
+                                                                      # (build/c64nt, the biggest C64 build: a longer GAME_VERSION)
         'atari': J('atari', 'replay', [APT, DISP, RETRY]),                  # a replay only
         'cross': [(J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'web pc'}),   # each one hosting
                   (J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'pc web'})],

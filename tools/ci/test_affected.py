@@ -67,7 +67,8 @@ check('vice.py: the C64 too', 'emulators.c64' in runs(['tools/vice.py']), True)
 # a version bump (c/core/version.h): every build, its size check and the host tests; no test of a network or an emulator
 builds = {f'build.{j}' for j, v in JOBS['build'].items() if not isinstance(v, list)} | {
     f'build.{j}:{list(e.values())[0]}' for j, v in JOBS['build'].items() if isinstance(v, list) for _, e in v}
-check('the version alone', runs(['c/core/version.h']), builds | {'test.portable'})
+check('the version alone', runs(['c/core/version.h']), builds | {'test.portable', 'emulators.c64'})   # (its build/c64nt size check)
+check('the version: the C64 network build checked for size', 'emulators.c64' in runs(['c/core/version.h']), True)
 check('the version: every build', builds <= runs(['c/core/version.h']) and len(builds) == 12, True)
 check('the version with the game code: everything', runs(['c/core/version.h', 'c/core/game.h']), every)
 # a push to main: what passed on the pull request for the same tree does not run again
