@@ -113,6 +113,8 @@ def self_test():
     """the parser, and changed_recordings / main on a scratch repository: exit 0 when right"""
     import tempfile
     global ROOT
+    for k in ('GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME'):   # hermetic: the scratch repository's own commits, never the API
+        os.environ.pop(k, None)
     bad = []
     def check(what, got, want):
         if got != want: bad.append(f'{what}: {got!r} != {want!r}')
