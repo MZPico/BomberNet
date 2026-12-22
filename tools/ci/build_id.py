@@ -111,7 +111,7 @@ def main(argv):
 
 def self_test():
     """the parser, and changed_recordings / main on a scratch repository: exit 0 when right"""
-    import tempfile
+    import contextlib, io, tempfile
     global ROOT
     for k in ('GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME'):   # hermetic: the scratch repository's own commits, never the API
         os.environ.pop(k, None)
@@ -124,6 +124,8 @@ def self_test():
     for text in ['#define BUILD_ID (BASE + 1)', '#define BUILD_IDX 5', '/* none */', '#define BUILD_ID']:
         try: parse_build_id(text); bad.append(f'{text!r}: no Unreadable')
         except Unreadable: pass
+    def quiet_main(base):                        # (its ::error lines would annotate the pull request)
+        with contextlib.redirect_stdout(io.StringIO()): return main([base, 'HEAD'])
     with tempfile.TemporaryDirectory() as d:
         ROOT = d
         def sh(*a): git(*a)
@@ -137,7 +139,7 @@ def self_test():
         def case(what, want, steps):
             sh('checkout', '-q', '-B', 't', base)
             for s in steps: s()
-            commit(what); check(what, main([base, 'HEAD']), want)
+            commit(what); check(what, quiet_main(base), want)
         mv = lambda: sh('mv', 'tests/recordings/a.bnr', 'tests/recordings/b.bnr')
         case('a recording modified', 1, [lambda: write('tests/recordings/a.bnr', bytes(range(200)) * 5 + b'x')])
         case('renamed only', 0, [mv])
@@ -147,7 +149,7 @@ def self_test():
         case('modified, BUILD_ID gone', 1, [lambda: write('tests/recordings/a.bnr', b'y'), lambda: write(GAME_H, b'/* moved */\n')])
         case('modified, BUILD_ID an expression', 1, [lambda: write('tests/recordings/a.bnr', b'y'), lambda: write(GAME_H, b'#define BUILD_ID (B + 1)\n')])
         sh('checkout', '-q', '-B', 't', base); write('tests/recordings/a.bnr', b'y'); commit('modified\n\nRecordings-Only: keys re-recorded')
-        check('modified with the trailer', main([base, 'HEAD']), 0)
+        check('modified with the trailer', quiet_main(base), 0)
     print('build_id self-test: ' + ('ok' if not bad else 'FAILED\n  ' + '\n  '.join(bad)))
     return 1 if bad else 0
 
