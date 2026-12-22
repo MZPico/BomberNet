@@ -3,6 +3,7 @@
 #define PLAT_CONFIG_H
 #define PLAT_ROWS 25
 #define PLAT_JOY_TYPES 3
+#define PLAT_NO_CLOCK 1         /* no CONNECTION LOST after 10 s of silence (core/netplay.c): the tests time their own */
 #define JOY_800  1
 #define JOY_1X03 2
 extern uint8_t host_tone_played;   /* the ZX 48K's rule, for the tests: the first tone of a game frame heard only (core/player.c) */

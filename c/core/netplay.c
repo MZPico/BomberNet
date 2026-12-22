@@ -129,8 +129,19 @@ static void adapt_window(const uint8_t *k) {
  * 8 bits, PLAT_CLOCK_QUARTER ticks a quarter second, counted to NET_SILENT:
  * all the quarters passed since the last check (a slow device's 16 polls
  * may take seconds; they must stay under the clock's wrap, 256 ticks).
- * Neither: no limit. The timer starts with each wait, and again with each
- * agreed frame the run-ahead takes. */
+ * Neither: no limit, which a machine must ask for with PLAT_NO_CLOCK (the
+ * host programs, the 6502 simulator): else a port without a clock would
+ * wait for a dead link for ever. The timer starts with each wait, and again
+ * with each agreed frame the run-ahead takes. */
+#if !defined(PLAT_CLOCK16) && !defined(PLAT_CLOCK) && !defined(PLAT_NO_CLOCK)
+#error "plat_config.h: PLAT_CLOCK16 (with PLAT_CLOCK16_10S) or PLAT_CLOCK (with PLAT_CLOCK_QUARTER), else a match never notices a dead link (the 10 s CONNECTION LOST); PLAT_NO_CLOCK: none, deliberately (docs/portability.md)"
+#endif
+#if defined(PLAT_CLOCK16) && !defined(PLAT_CLOCK16_10S)
+#error "plat_config.h: PLAT_CLOCK16 needs PLAT_CLOCK16_10S, its ticks in 10 s"
+#endif
+#if defined(PLAT_CLOCK) && !defined(PLAT_CLOCK16) && !defined(PLAT_CLOCK_QUARTER)
+#error "plat_config.h: PLAT_CLOCK needs PLAT_CLOCK_QUARTER, its ticks in a quarter second"
+#endif
 #if defined(PLAT_CLOCK16)
 static uint16_t w_tick;
 #define WAIT_START() (w_tick = (uint16_t)(PLAT_CLOCK16))
