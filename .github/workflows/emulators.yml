@@ -1,7 +1,7 @@
 # The real emulators, in real time, under Xvfb: what the deterministic tests
-# (test.yml) cannot show. On every pull request and push to main, and every
+# (test.yml) cannot show. On every pull request and push to main, every
 # night (a new runner image, browser or package breaks things with no commit
-# of ours). An emulator in real time on a shared machine can stumble, so each
+# of ours), and in the release (release.yml: its draft waits for them). An emulator in real time on a shared machine can stumble, so each
 # test gets a second chance (tools/ci/retry.sh) and the run's summary lists
 # what passed. A pull request runs the jobs of the platforms it touches
 # (tools/ci/affected.py). The gate at the end, "emulators result", is the
@@ -17,14 +17,15 @@ on:
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
+  workflow_call:                                # the release workflow runs it too (every job: tools/ci/changes.sh)
 
 defaults:
   run:
     shell: bash
 
 concurrency:                                    # a pull request's new push cancels its run; main's and the nightly's all finish
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-emulators-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}   # (called
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}                                                      # by release.yml: the caller's name)
 
 env:
   AMIGA_DISPLAY: ':97'

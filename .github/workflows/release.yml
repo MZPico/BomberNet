@@ -1,7 +1,9 @@
-# A tag vX.Y.Z: the version checked against the game's (GAME_VERSION in
-# c/core/version.h), every target built and every test run (the build and test
-# workflows), the files gathered under one naming scheme with their SHA-256
-# sums, and a DRAFT release made for them. Publishing it stays a person's
+# A tag vX.Y.Z: its commit on main, the version checked against the game's
+# (GAME_VERSION in c/core/version.h), every target built and every test run
+# (the build, test and emulators workflows, side by side), the files gathered
+# under one naming scheme, each checked as its machine reads it (its container
+# by a tool of its own, the relay it names: tools/ci/check_release.py), with
+# their SHA-256 sums, and a DRAFT release made for them. Publishing it stays a person's
 # decision (the release page's "Publish").
 # A tag with a suffix, vX.Y.Z-rc1 or vX.Y.Z-b1 (GAME_VERSION "X.Y.Z-rc1": at most 9 characters, the title's room), is a
 # pre-release for testers: every file's relay is the staging one
@@ -19,7 +21,7 @@ on:
 
 jobs:
   version:
-    name: the tag matches the game's version
+    name: the tag is on main and matches the game's version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -27,6 +29,14 @@ jobs:
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+      - name: the tag's commit is on main (what was merged, its checks passed there)
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          git fetch -q --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || {
+            echo "::error::the tag $GITHUB_REF_NAME ($GITHUB_SHA) is not on main: tag a commit of main"; exit 1; }
+          echo "$GITHUB_SHA is on main"
       - id: v
         shell: bash
         run: |
@@ -51,9 +61,13 @@ jobs:
     needs: version
     uses: ./.github/workflows/test.yml
 
+  emulators:                                    # the real emulators in real time, on test builds of this commit
+    needs: version
+    uses: ./.github/workflows/emulators.yml
+
   release:
     name: draft release
-    needs: [version, build, test]
+    needs: [version, build, test, emulators]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -68,7 +82,7 @@ jobs:
         run: |
           v=${{ needs.version.outputs.version }}
           mkdir dist
-          put() { [ -f "$1" ] || { echo "::error::missing $1"; exit 1; }; cp "$1" "dist/bombernet-$v-$2"; }
+          put() { [ -f "$1" ] || { echo "::error::missing $1"; exit 1; }; cp "$1" "dist/bombernet-$v-$2"; echo "$1 bombernet-$v-$2" >> built.txt; }
           put artifacts/mz/bomber.mzf          mz800.mzf
           put artifacts/zx/bomber.tap          zx-spectrum-48k.tap
           put artifacts/zx128/bomber.tap       zx-spectrum-128k-esp01.tap
@@ -93,6 +107,46 @@ jobs:
           python3 tools/set_relay.py $files "$relay"
           [ "$(python3 tools/set_relay.py $files | grep -c ": $relay\$")" = "$(echo "$files" | wc -l)" ] || {
             echo "::error::not every file names $relay"; exit 1; }
+      - name: toolchain versions
+        shell: bash
+        run: |
+          grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
+          echo "VICE_PATCH_HASH=$(sha256sum tools/c64/vice-3.9-bombernet.patch | cut -c1-16)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4            # the C64 tests' VICE (emulators.yml), for its c1541
+        id: vice
+        with:
+          path: ~/vice-dist
+          key: vice-2-${{ env.VICE_VERSION }}-${{ env.VICE_PATCH_HASH }}
+      - name: the files, checked as their machines read them (both relays)
+        shell: bash
+        run: |
+          # each file with the public relay and with staging's, whichever ships: patched back to the public relay,
+          # every file must be its build's, byte for byte (the MZ-800's and the browser's never change); then each
+          # set's containers read by tools of their own and the relay they name (tools/ci/check_release.py)
+          tools/ci/apt.sh mtools dosfstools $([ "${{ steps.vice.outputs.cache-hit }}" = true ] || echo vice)
+          python3 -m venv /tmp/amitools && /tmp/amitools/bin/pip install -q "amitools==$AMITOOLS_VERSION"
+          export XDFTOOL=/tmp/amitools/bin/xdftool C1541=$(ls ~/vice-dist/bin/c1541 2>/dev/null || command -v c1541)
+          mkdir -p check/production check/staging
+          cp dist/* check/production/ && cp dist/* check/staging/
+          relayed() { ls "$1"/bombernet-* | grep -v -e '-mz800\.mzf$' -e '-web\.zip$'; }
+          python3 tools/set_relay.py $(relayed check/production) api.mzpico.com:80 > /dev/null
+          python3 tools/set_relay.py $(relayed check/staging) staging.mzpico.com:80 > /dev/null
+          while read -r built name; do
+            cmp "$built" "check/production/$name" || { echo "::error::$name with the public relay is not its build, $built"; exit 1; }
+          done < built.txt
+          mkdir check/web && unzip -q check/production/bombernet-*-web.zip -d check/web
+          for f in bombernet.html bombernet.js bombernet.wasm; do cmp "artifacts/web/$f" "check/web/$f"; done
+          echo "every file with the public relay is its build's"
+          if [ "${{ needs.version.outputs.prerelease }}" = true ]; then ship=staging; else ship=production; fi
+          for f in dist/bombernet-*; do cmp "$f" "check/$ship/${f#dist/}"; done      # (the shipped set is one of the two)
+          rc=0
+          for r in production:api.mzpico.com:80 staging:staging.mzpico.com:80; do
+            echo "::group::${r%%:*} (${r#*:})"
+            python3 tools/ci/check_release.py "check/${r%%:*}" "${r#*:}" || rc=1
+            echo "::endgroup::"
+          done
+          [ $rc = 0 ] && echo "- the files, both relays: checked (tools/ci/check_release.py); the shipped ones: $ship's" >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
       - name: the sums and the notes
         shell: bash
         run: |
@@ -124,7 +178,7 @@ jobs:
           NOTES
           else
             cat > notes.md <<NOTES
-          BomberNet $v for every machine. Built and tested by the release workflow; the files' SHA-256 sums are in SHA256SUMS.
+          BomberNet $v for every machine. Built by the release workflow, which also ran every test of this commit (the emulators' too, on their own test builds) and read each file as its machine will (its disk or tape checked by a tool of its own, the relay it names); the files' SHA-256 sums are in SHA256SUMS.
 
           | Machine | File |
           |---|---|
