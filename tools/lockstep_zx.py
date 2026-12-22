@@ -90,7 +90,8 @@ deathmatch: the losers drop bombs where they stand, the winner pushes into its c
                                          (and the ESP-01's emulation) make the emulators' speeds differ by seconds:
                                          alike machines then, or a relay with a long RELAY_GONE_S
   CUT_START=1 ...                        the last machine's link goes silent in the countdown: it never
-                                         sends a frame, the others get its gone marker from frame 0
+                                         sends a frame, the others get its gone marker from frame 0; it
+                                         notices the dead link (CONNECTION LOST), its close lost too
 The wall-time budget (a pacing slowdown fails instead of passing slowly; only hashes are compared):
   WALL_BASE_S=60 WALL_FLUSH_MS=150 ...   fail as soon as the run has taken longer than WALL_BASE_S plus WALL_FLUSH_MS
                                          per flush of A so far, times MACHINES/2 (a CI runner takes 20 to 60 ms a flush
@@ -606,9 +607,11 @@ if CUT_START:                                               # the last machine s
     until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')
     tap(a, 'SPACE', 4)
     until(lambda: z.has('MATCH STARTS IN') or z.has('SIT OUT'), 300, f'{z.name}: the countdown')
-    z.z.cut = True
+    z.z.cut = True                                          # (its close lost too: zxemu.drop)
     rest = MS[:-1]
-    until(lambda: all(m.in_match() for m in rest), 1500, 'the match started on ' + ' '.join(m.name for m in rest))
+    lost = []                                               # the silent machine notices: CONNECTION LOST (netdev_soft.c)
+    until(lambda: (z.has('CONNECTION LOST') and lost.append(1)) or all(m.in_match() for m in rest), 1500,
+          'the match started on ' + ' '.join(m.name for m in rest))
     seed = a.r16('_match_seed')
     t = a.z.now()
     for m in rest: DRIVE[m] = walker('P')
@@ -622,6 +625,9 @@ if CUT_START:                                               # the last machine s
     fire_out(rest) if len(rest) == 1 else play_out(rest, winner_machine=rest[-1])   # (the last seated is the silent one)
     common, mism = compare(seed, rest, 'the match')
     check(common and not mism, 'the others played the match out')
+    if not lost: frames(600, lambda: z.has('CONNECTION LOST'))
+    check(lost or z.has('CONNECTION LOST') or z.r8('_s_unheard') > 2,      # (> 2: link_lost called, netdev_soft.c)
+          f'{z.name} noticed its dead link in the lobby (ROOM CLOSED OR CONNECTION LOST)')
     finish()
 
 def on_sync(m):

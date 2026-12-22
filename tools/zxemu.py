@@ -121,7 +121,7 @@ class Esp01:
         self.echo, self.cipmode, self.transparent = True, 0, False
         self.line = bytearray()
         self.plus, self.last_tx = 0, 0
-        if getattr(self, 'sock', None): self.sock.close()
+        if getattr(self, 'sock', None): self.z.drop(self.sock)
         self.sock = None
         self.commands = []
 
@@ -194,7 +194,7 @@ class Esp01:
         elif c in ('AT+CIPMUX=0', 'AT+CIPDINFO=0', 'AT+CIPRECVMODE=0', 'AT+CIPRECVMODE=1'): self.say(ok)
         elif c in ('AT+CIPMODE=0', 'AT+CIPMODE=1'): self.cipmode = int(c[-1]); self.say(ok)
         elif c == 'AT+CIPCLOSE':
-            if self.sock: self.sock.close(); self.sock = None; self.say('CLOSED\r\n' + ok)
+            if self.sock: self.z.drop(self.sock); self.sock = None; self.say('CLOSED\r\n' + ok)
             else: self.say('\r\nERROR\r\n')
         elif c.startswith('AT+CIPSTART="TCP","'):
             m = re.match(r'AT\+CIPSTART="TCP","([^"]+)",(\d+)$', c)
@@ -389,6 +389,7 @@ class ZX(zx.Spectrum):
         self.spectranet = spectranet
         self.relay = relay
         self.cut = False                           # True: the network link goes silent, the connection kept open
+        self.kept = []                             # the sockets the machine closed while cut: their close lost too
                                                    # (a Wi-Fi lost under the modem): nothing in, nothing out
         self.socks = {}
         self.sn_calls = 0
@@ -482,7 +483,7 @@ class ZX(zx.Spectrum):
                 self.rxlog = (getattr(self, 'rxlog', b'') + d)[-3000:]
             elif fn == 0x3e03:                     # CLOSE A = fd
                 s = self.socks.pop(a, None)
-                if s: s.close()
+                if s: self.drop(s)
                 self._sn_return()
             elif fn >= 0x4000:                     # a routine of the game's own, run paged in: tcp_spectranet.c's
                 s = self.socks[a]                  # rx_size (A = fd -> NZ = the W5100's RX_RSR not 0)
@@ -513,6 +514,12 @@ class ZX(zx.Spectrum):
             self.hit = False
             return True
         return False
+
+    def drop(self, sock):
+        """the machine closes a connection: with the link cut, the close is lost on the way too (the socket
+        kept open, silent, as a real dead link leaves the relay's end)"""
+        if self.cut: self.kept.append(sock)
+        else: sock.close()
 
     def now(self):
         """T-states since start (69888 per TV frame, 70908 on the 128K). A quantum

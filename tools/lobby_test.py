@@ -695,27 +695,83 @@ def coalesce(port):
     wait(lambda: not a.has('2 PC'), 5, 'B gone from A\'s list')
 
 
+class PongOnly:
+    """a TCP proxy to the relay that can turn deaf (deaf = True): from then on the relay's WebSocket frames to the
+    machine are dropped but its pongs, so its link stays alive to netdev_soft.c (#120) while the lobby hears
+    nothing; the machine's own frames go up as before"""
+    def __init__(self, port, target):
+        self.deaf = False
+        self.srv = socket.create_server(('127.0.0.1', port))
+        threading.Thread(target=self._accept, args=(target,), daemon=True).start()
+
+    def _accept(self, target):
+        while True:
+            try: c, _ = self.srv.accept()
+            except OSError: return
+            r = socket.create_connection(('127.0.0.1', target))
+            threading.Thread(target=self._pipe, args=(c, r), daemon=True).start()
+            threading.Thread(target=self._down, args=(r, c), daemon=True).start()
+
+    @staticmethod
+    def _pipe(a, b):
+        while True:
+            try:
+                d = a.recv(65536)
+                if not d: b.shutdown(socket.SHUT_WR); return
+                b.sendall(d)
+            except OSError: return
+
+    def _down(self, a, b):
+        buf, head = b'', True
+        while True:
+            try: d = a.recv(65536)
+            except OSError: d = b''
+            if not d:
+                try: b.shutdown(socket.SHUT_WR)
+                except OSError: pass
+                return
+            buf += d
+            if head:                                   # the HTTP upgrade's answer, as it is
+                if b'\r\n\r\n' not in buf: continue
+                k = buf.index(b'\r\n\r\n') + 4
+                b.sendall(buf[:k]); buf, head = buf[k:], False
+            while len(buf) >= 2:                       # whole frames (the relay's: unmasked)
+                n, k = buf[1] & 0x7f, 2
+                if n == 126: n, k = int.from_bytes(buf[2:4], 'big'), 4
+                elif n == 127: n, k = int.from_bytes(buf[2:10], 'big'), 10
+                if len(buf) < k + n: break
+                f, buf = buf[:k + n], buf[k + n:]
+                if not self.deaf or b'"pong"' in f[k:]:
+                    try: b.sendall(f)
+                    except OSError: return
+
+    def close(self): self.srv.close()
+
+
 def deaf(port):
-    """the relay goes silent in the countdown: BREAK still leaves the room after a few seconds"""
+    """the relay deaf to B in the countdown, its pongs still coming (the link alive): BREAK, which goes to the relay,
+    does nothing at first; once nothing has come for 170 lobby frames (LB_DEAF) it leaves the room. (A relay
+    silent altogether is the lost link: see lost)"""
     r = Relay(port + 30, RELAY_COUNTDOWN_S=30)
+    px = PongOnly(port + 35, port + 30)
     try:
-        a, b = Machine('A', port + 30), Machine('B', port + 30)
+        a, b = Machine('A', port + 30), Machine('B', port + 35)
         code = host(a); join(b, code)
         wait(lambda: a.has('SPACE START'), 10, 'A: SPACE START')
         a.tap(SPACE)
         wait(lambda: b.has('PRESS BREAK TO SIT OUT'), 10, 'B: the countdown')
-        os.kill(r.p.pid, signal.SIGSTOP)                    # silent, its sockets open
+        px.deaf = True                                      # nothing but pongs from here on
         time.sleep(0.5)
-        b.brk(True); time.sleep(0.3); b.brk(False)           # BREAK goes to the relay: nothing happens
+        b.brk(True); time.sleep(0.3); b.brk(False)           # BREAK goes to the relay: nothing comes back
         time.sleep(0.5)
         assert not b.menu(), 'B left at once'
         time.sleep(4)
+        assert not b.menu() and not b.has('CONNECTION LOST'), 'B left without BREAK: its pongs did not keep the link'
         b.brk(True); time.sleep(0.3); b.brk(False)           # nothing heard for 170 frames: BREAK leaves
-        wait(b.menu, 5, 'B on the title after BREAK with the relay silent')
+        wait(b.menu, 5, 'B on the title after BREAK with the relay deaf')
+        assert not any('CONNECTION LOST' in l for l in b.log), 'B took the deaf relay for a lost link'
     finally:
-        try: os.kill(r.p.pid, signal.SIGCONT)
-        except OSError: pass
-        r.close()
+        px.close(); r.close()
 
 
 def lost(port):
