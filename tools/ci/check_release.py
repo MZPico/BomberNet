@@ -34,6 +34,7 @@ def field(name, data, want):
     k = data.find(MARK)
     if k < 0: raise Bad('no relay field')
     if data.find(MARK, k + 1) >= 0: raise Bad('the relay field twice')
+    if len(data) < k + 10 + HOST: raise Bad('the relay field is cut short')
     host = data[k + 8:k + 8 + HOST]
     h = host.split(b'\0')[0]
     if host[len(h):].strip(b'\0'): raise Bad(f'bytes after the host {h!r} in its field')
@@ -54,7 +55,8 @@ def tap(d):
         x = 0
         for v in b: x ^= v
         if x: raise Bad(f'the block at {i}: its checksum is wrong')
-        if hdr is not None and b[0] != 0 and hdr != n - 2: raise Bad(f'the block at {i}: {n - 2} bytes, its header says {hdr}')
+        if hdr is not None and b[0] == 0: raise Bad(f'the block at {i}: a header, but the one before has no block')
+        if hdr is not None and hdr != n - 2: raise Bad(f'the block at {i}: {n - 2} bytes, its header says {hdr}')
         hdr = (b[12] | b[13] << 8) if b[0] == 0 and n == 19 else None
         out.append(bytes(b[1:-1]))
         i += 2 + n
@@ -140,7 +142,7 @@ def fat(path):
            if l.strip() and not l.startswith('fsck.fat ') and 'Leaving filesystem unchanged' not in l
            and not re.match(r"\s*(Volume label '.*' stored in root directory and label '.*' stored in boot sector and different\.|Auto-copying volume label from root directory to boot sector\.)$", l)
            and not re.match(r'.*: \d+ files, \d+/\d+ clusters$', l)]
-    if r.returncode > 1 or out: raise Bad('fsck.fat: ' + ' / '.join(out or [f'exit {r.returncode}']))
+    if r.returncode not in (0, 1) or out: raise Bad('fsck.fat: ' + ' / '.join(out or [f'exit {r.returncode}']))
 
 
 def main(dirname, want):
