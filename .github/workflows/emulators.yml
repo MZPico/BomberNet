@@ -391,6 +391,8 @@ jobs:
       MZ800EMU: /home/runner/mz800emu/bin/mz800emu
       DISPLAY: ':97'                    # headless, but SDL still opens its video (an invisible X display)
     steps:
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END; as its timeout-minutes)
+        run: echo "PAR_END=$(( $(date +%s) + ${{ github.event_name == 'schedule' && 40 || 20 }} * 60 - 90 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - name: toolchain versions
         run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"

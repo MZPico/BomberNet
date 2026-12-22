@@ -91,6 +91,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END; as its timeout-minutes)
+        run: echo "PAR_END=$(( $(date +%s) + 10 * 60 - 90 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0                        # the v0.3.1 tag: its relay, for RELAY TOO OLD (tools/lobby_test.py)
@@ -120,6 +122,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END; as its timeout-minutes)
+        run: echo "PAR_END=$(( $(date +%s) + 15 * 60 - 90 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0                        # the v0.3.1 tag, for the mixed-version matches

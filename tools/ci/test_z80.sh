@@ -5,7 +5,8 @@
 #   tools/ci/test_z80.sh [par.py options]     every test, side by side (tools/ci/par.py: -j N, --shard I/N, --only REGEX);
 #                                             each match with a relay of its own (tools/ci/with_relay.sh)
 # Needs build/venv with relay/requirements.txt and the emulators (zx, z80, numpy, pillow; versions: toolchains.env).
-# The list: the longest first (seconds on a CI runner, alone, in the comments).
+# The list: the longest first (seconds on a CI runner, alone, in the comments). Each task's time limit: 240 s (PAR_TIMEOUT;
+# the longest seen 82); with the job's setup (about 120 s) short of test.yml's timeout-minutes (15), its PAR_END beyond.
 set -e
 cd "$(dirname "$0")/../.."
 if [ "$1" = build ]; then                                  # build [this] [v031]: these only (CI: what its cache lacks)
@@ -29,6 +30,7 @@ RC="tools/ci/with_relay.sh --ws-ping-interval 300 --ws-ping-timeout 300"
 L="$PY tools/lockstep_zx.py"
 N128="A_BUILD=build/zx128 B_BUILD=build/zx128"
 P4="PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr"
+export PAR_TIMEOUT=${PAR_TIMEOUT:-240}
 exec python3 tools/ci/par.py --port "${Z80_PORT:-21000}" "$@" - <<EOF
 # co-op: a stage's end, its bonus count, under the run-ahead (66)
 ra_coop: $R -- env MODE=0 CLEAR_AT=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 QUIET=1 LEAD_MIN=2 $L 900

@@ -8,7 +8,8 @@
 #                                              binary input lines), and each scenario of the lobby (tools/lobby_test.py, its own relays)
 # Needs build/venv with relay/requirements.txt, and the v0.3.1 tag (lobby_test.py old_relay: its relay).
 # Every test of test_rooms.py and every scenario of lobby_test.py runs (their --list): a new one with no time below
-# counts as 20 s. The times: seconds on a CI runner, alone.
+# counts as 20 s. The times: seconds on a CI runner, alone. Each task's time limit: 200 s (PAR_TIMEOUT; the longest
+# seen 100, rooms_1); with the job's setup (about 15 s) short of test.yml's timeout-minutes (10), its PAR_END beyond.
 set -e
 cd "$(dirname "$0")/../.."
 if [ "$1" = build ]; then
@@ -51,4 +52,5 @@ for s, line in sorted(out, key=lambda x: -x[0]): print(line)
 EOF
 }
 tasks > build/relay_tasks.txt
+export PAR_TIMEOUT=${PAR_TIMEOUT:-200}
 exec python3 tools/ci/par.py --port "${RELAY_TASK_PORT:-10000}" "$@" build/relay_tasks.txt
