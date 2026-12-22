@@ -388,11 +388,12 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).mz }}   # the entries: tools/ci/affected.py
     env:
+      JOB_MINUTES: ${{ (github.event_name == 'schedule' || github.workflow == 'release' && github.event_name == 'push') && 40 || 20 }}   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
       MZ800EMU: /home/runner/mz800emu/bin/mz800emu
       DISPLAY: ':97'                    # headless, but SDL still opens its video (an invisible X display)
     steps:
-      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END; as its timeout-minutes)
-        run: echo "PAR_END=$(( $(date +%s) + ${{ github.event_name == 'schedule' && 40 || 20 }} * 60 - 90 ))" >> "$GITHUB_ENV"
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END)
+        run: echo "PAR_END=$(( $(date +%s) + JOB_MINUTES * 60 - 90 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - name: toolchain versions
         run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
@@ -453,7 +454,7 @@ jobs:
       # on the Spectrum, which plays the match out), and in the nightly run two matches played out, leaving and joining
       - name: ${{ matrix.test }}
         env:
-          NIGHTLY: ${{ (github.event_name == 'schedule' || github.workflow == 'release' && github.event_name == 'push') && '1' || '' }}   # (a tag's release: not its dry run)
+          NIGHTLY: ${{ env.JOB_MINUTES == '40' && '1' || '' }}   # the nightly's tests, also a tag's release (not its dry run): its 40 minutes
         run: |
           tools/ci/test_mz.sh "${{ matrix.test }}" -j 4
           echo "- MZ-800, ${{ matrix.test }}: passed" >> "$GITHUB_STEP_SUMMARY"

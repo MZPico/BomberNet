@@ -9,7 +9,8 @@
 # Needs MZ800EMU (and a display: DISPLAY), build/venv with relay/requirements.txt; for cross-play the Python emulators.
 # The times: seconds on a CI runner, alone. Each task's time limit (tools/ci/par.py: "name [S]", else 300 s) covers
 # both tries of retry.sh (each try half of it): the longest in a list, plus the job's setup (about 130 s; 480 s when
-# mz800emu is built anew), short of emulators.yml's timeout-minutes (20; the nightly run 40), its PAR_END beyond.
+# mz800emu is built anew), short of emulators.yml's timeout-minutes (20; 40 for the nightly run and a tag's release, which also play
+# two_matches), its PAR_END beyond.
 set -e
 cd "$(dirname "$0")/../.."
 if [ "$1" = build ]; then

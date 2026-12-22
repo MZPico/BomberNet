@@ -164,6 +164,14 @@ for wf, jobs in JOBS.items():
         have = set().union(*entries(spec))
         lacking = {s for s in named if s not in have and touches(s) & have == set()}
         check(f'{wf}.{job}: the tools/ci it runs touch it', lacking, set())
+# a job whose PAR_END (tools/ci/par.py) comes from JOB_MINUTES: that the very expression of its timeout-minutes
+for wf in JOBS:
+    text = open(os.path.join(ROOT, '.github', 'workflows', f'{wf}.yml')).read()
+    for job, block in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', text.split('\njobs:\n', 1)[1], re.S | re.M):
+        if 'PAR_END=' not in block: continue
+        val = lambda k: (re.search(rf'^ +{k}: (.+?)(?:\s+#.*)?$', block, re.M) or [None, None])[1]
+        check(f'{wf}.{job}: its PAR_END from JOB_MINUTES, its timeout-minutes', (val('JOB_MINUTES'), 'JOB_MINUTES * 60' in block),
+              (val('timeout-minutes'), True))
 check('every use is a path that exists', {u for u in USED if not os.path.exists(os.path.join(ROOT, u))}, set())
 print('affected: ok' if ok else 'affected: FAILED')
 sys.exit(0 if ok else 1)

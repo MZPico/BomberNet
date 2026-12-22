@@ -5,6 +5,7 @@
 # within its limit); neither set, none. A try that needed its second chance says so in a warning, its task named.
 t=${RETRY_TIMEOUT:-}
 [ -n "$t" ] || [ -z "${TASK_TIMEOUT:-}" ] || t=$(( (TASK_TIMEOUT - 15) / 2 ))
+[ -z "$t" ] || [ "$t" -ge 30 ] || { echo "retry.sh: $t s a try is too short (at least 30: TASK_TIMEOUT 75, RETRY_TIMEOUT 30)" >&2; exit 2; }
 who=${TASK:+$TASK: }
 try() {
   if [ -n "$t" ]; then
@@ -18,5 +19,5 @@ try "$@" && exit 0
 echo "::warning::${who}failed once, retrying: $*"
 sleep 5
 try "$@"; rc=$?
-[ $rc -ne 0 ] || echo "::warning::${who}passed on its second try: $*"
+[ $rc -ne 0 ] || echo "::warning::${who}passed on its second try (retry.sh): $*"
 exit $rc

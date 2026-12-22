@@ -74,7 +74,7 @@ def finish(p, rc, why=''):
     out = open(log, errors='replace').read()
     if out and not out.endswith('\n'): out += '\n'
     ok = rc == 0
-    retried = ok and '::warning::' in out             # (retry.sh: its second chance needed)
+    retried = ok and 'passed on its second try (retry.sh)' in out   # (its second chance needed)
     done.append((name, ok, secs, retried))
     head = f'{"passed" if ok else "FAILED"}: {name} ({secs:.0f} s{", " + why if why else ""}){" after a retry" if retried else ""}'
     if ok and GHA: print(f'::group::{head}\n$ {cmd}\n{out}::endgroup::', flush=True)
