@@ -67,4 +67,16 @@ done
 out=$(SIM_PREDSPAN=1 build/portable/sim_native)                 # the prediction's span at its edges (core/netplay.c)
 case "$out" in *" 0 wrong"*) ;; *) fail=1 ;; esac
 echo "$out"
+# a local game left by BREAK with a figure dying: the title and its menu get no figure's colour (sim.c
+# SIM_BREAK_DYING; core/player.c players_colours, #122); local games in a row: a seed each (SIM_SEEDS, #123)
+for p in 1 2; do
+  st=0; out=$(SIM_PLAYERS=$p SIM_BREAK_DYING=1 build/portable/sim_native 40000 2>&1) || st=$?
+  out=$(echo "$out" | grep -E "^break_dying:")
+  case "$st $out" in "0 break_dying:"*" 0 cells"*) ;; *) fail=1 ;; esac
+  printf '%-36s %s\n' "BREAK while dying, $p players" "${out:-no result}"
+done
+out=$(SIM_SEEDS=1 build/portable/sim_native 20000 2>&1 | grep "^game seed")
+n=$(echo "$out" | grep -c .); u=$(echo "$out" | sort -u | grep -c .)
+[ "$n" -ge 3 ] && [ "$n" = "$u" ] || fail=1
+printf '%-36s %s games, %s seeds\n' "local games in a row" "$n" "$u"
 [ $fail = 0 ] && echo "all recordings replay alike, little- and big-endian, with the prediction and with own figures" || { echo "FAILED"; exit 1; }

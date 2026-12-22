@@ -8,7 +8,7 @@ reference relay of its own, with short time limits.
   tools/lobby_test.py --list               the scenarios' names
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
-forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
+forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
@@ -718,6 +718,28 @@ def deaf(port):
         r.close()
 
 
+def lost(port):
+    """a link that dies without an error in a quiet lobby (the relay stopped, its sockets open: a transparent
+    ESP-01 or a modem whose network went): the heartbeats go unanswered, ROOM CLOSED OR CONNECTION LOST and
+    the title on both (netdev_soft.c, #120); a quiet lobby with the relay there never trips it"""
+    r = Relay(port + 90)
+    try:
+        a, b = Machine('A', port + 90), Machine('B', port + 90)
+        code = host(a); join(b, code)
+        wait(lambda: a.has('2 PC'), 5, 'A sees B')
+        time.sleep(4 * 64 * int(MS) / 1000 + 2)              # quiet, the relay answering: four heartbeats and more
+        assert a.has('2 PC') and b.has(f'ROOM {code}') and not (a.menu() or b.menu()), 'a quiet lobby left: ' + a.text()
+        os.kill(r.p.pid, signal.SIGSTOP)                    # silent, its sockets open
+        t = time.monotonic()
+        wait(lambda: a.has('CONNECTION LOST') and b.has('CONNECTION LOST'), 4 * 64 * int(MS) / 1000 + 5, 'CONNECTION LOST on both')
+        print(f'  lost after {time.monotonic() - t:.1f} s (heartbeat {64 * int(MS) / 1000:.2f} s)', flush=True)
+        wait(lambda: a.menu() and b.menu(), 10, 'both on the title')
+    finally:
+        try: os.kill(r.p.pid, signal.SIGCONT)
+        except OSError: pass
+        r.close()
+
+
 def members(port):
     """B leaves between matches, C joins, then B again: three play"""
     a, b, c = Machine('A', port), Machine('B', port), Machine('C', port)
@@ -1385,7 +1407,7 @@ def tones(port):
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'forfeithash': forfeithash, 'forfeithash_ra': forfeithash_ra, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'forfeithash': forfeithash, 'forfeithash_ra': forfeithash_ra, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'lost': lost, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,

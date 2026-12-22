@@ -76,6 +76,12 @@ uint8_t data[WIN][NET_SLOTS][NET_BYTES];
 static struct { uint8_t from, len, data[32]; } msgq[MSGQ];
 static uint8_t mq_head, mq_tail;
 static uint8_t pend, pend_done, pend_err;
+/* The lobby's heartbeat (IDLE, a message of one byte 80h to the relay, about every 4 s of a quiet lobby,
+ * core/bomber.c) is answered by both relays with a pong, which is all a quiet lobby hears. A link that died
+ * without an error (a transparent ESP-01, a modem, a packet driver retransmitting) says nothing more, so:
+ * the third IDLE since the relay's last line, two heartbeats unanswered, is a link lost (the lobby shows
+ * ROOM CLOSED OR CONNECTION LOST; #120). */
+static uint8_t s_unheard;               /* IDLEs sent since the relay's last line */
 char outbuf[WS_HDR + WS_LINE_MAX];              /* the frame header goes in front (fmt_input: outbuf + 8) */
 #define out (outbuf + WS_HDR)
 
@@ -311,6 +317,7 @@ static void bin_input(const uint8_t *b, uint8_t n) {
  * next read (input_hold, core/input.c), which a slow lobby loop would miss. */
 static void line(const char *l) {
   input_hold();
+  s_unheard = 0;                        /* the relay is there (a pong too: handle_line ignores it) */
   handle_line(l);
 }
 
@@ -471,6 +478,7 @@ uint8_t net_hash(uint16_t frame, uint16_t hash) {
 uint8_t net_msg_send(uint8_t to, const uint8_t *d, uint8_t len) {
   char *p;
   if (s_state < NETST_INROOM) return E_NOROOM;
+  if (len == 1 && *d == 0x80 && ++s_unheard > 2) link_lost();   /* the lobby's IDLE, unanswered twice (above) */
   if (len > 32) len = 32;
   p = put_s(out, "{\"op\":\"msg\",\"to\":");
   p = to == 0xff ? put_s(p, "-1") : put_u(p, to);

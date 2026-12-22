@@ -237,6 +237,8 @@ void players_colours(void) {
   static uint8_t forget, fx[MAX_PLAYERS], fy[MAX_PLAYERS], *q;
   forget = 0;
 #endif
+  if (title_mode) return;                 /* the title and the lobby: no figures (players[] keeps the last match's,
+                                             a dying one's colour would land in the menu box; #122) */
   blink = own_blink && (--own_blink & 4);
   for (i = 0, bit = 1; i < MAX_PLAYERS; i++, bit <<= 1) {
     p = &players[i];

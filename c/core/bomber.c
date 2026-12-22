@@ -865,7 +865,11 @@ static void title_screen(void) {
   for (;;) {
     while (menu_keys() & KEY_SPACE) title_frame();     /* release a held SPACE first */
     do { title_frame(); } while (!(menu_keys() & KEY_SPACE));
-    if (menu_net == NET_OFF || net_device != NETDEV_NET) return;
+    if (menu_net == NET_OFF || net_device != NETDEV_NET) {   /* a local game: a seed of its own, from the frames
+                                         the title ran (a replay brings its own seed; #123) */
+      if (!replay_active) match_seed += title_ticks;
+      return;
+    }
     menu_prev_keys |= KEY_SPACE;                      /* the entry opens on the press: its edges start from it */
     if (menu_item == MENU_NAME_ROW) {                 /* SPACE on NAME: the name, then the cursor on top (SPACE starts) */
       lobby_enter_code(menu_name, NAME_LEN);

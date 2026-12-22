@@ -148,6 +148,8 @@ jobs:
           EMSDK=~/emsdk python3 tools/build_web.py
           MATCHES=2 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 30
           echo "- browser-browser match: passed" >> "$GITHUB_STEP_SUMMARY"
+          HIDE=1 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 10   # a hidden tab: a forfeit in a match only
+          echo "- a hidden tab: passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: tail -50 build/relay.log || true; tail -30 build/chromium.log || true
 

@@ -11,6 +11,10 @@ their state hashes (every 16th frame) are compared, and the pace measured.
   LOCAL_HOST=2 LOCAL_JOIN=2             the players at each machine (the LOCAL row; default 1 each)
   MATCHES=2                             matches in a row in the room (default 1): each one played to its end
                                         after the first SECS (A drops bombs, B waits), hashes compared in each
+  HIDE=1                                the host's tab hidden (its focus emulation off: the joiner's tab is in
+                                        front) for 8 s in the lobby, which must keep it in the room, then in the
+                                        match after SECS: the host must forfeit 5 s on, as with BREAK (plat_web.c,
+                                        #118), back in the room's lobby, while the joiner plays on
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -44,6 +48,12 @@ class Web:
         return {f - 1: '%04x' % h for f, h in (self.t.eval('Module.bombernetHashes || []') or [])}   # f - 1's hash
 
     def tap(self, k='Space'): self.t.tap(k); time.sleep(0.25)
+    def hide(self, hidden):
+        """a background tab (the other one in front) is hidden but for the focus emulation (webpage.Tab)"""
+        self.t.call('Emulation.setFocusEmulationEnabled', enabled=not hidden)
+        time.sleep(0.2)
+        assert self.t.eval('document.hidden') == hidden, f'{self.label}: document.hidden is not {hidden}'
+
     def close(self): self.t.close()
 
 
@@ -105,6 +115,11 @@ if __name__ == '__main__':
             time.sleep(0.2)
         time.sleep(2)
         bad = 0
+        if os.environ.get('HIDE'):                    # hidden in the lobby: nothing happens
+            host.hide(True); time.sleep(8); host.hide(False)
+            if host.state().get('code', '').strip() != code or host.state().get('title') != '1':
+                sys.exit(f'the host left the room with its tab hidden in the lobby: {host.state()}')
+            print('hidden 8 s in the lobby: still in the room', flush=True)
         for match in range(int(os.environ.get('MATCHES', 1))):
             h0, j0 = len(host.hashes()), len(join.hashes())
             start(host, join)
@@ -114,6 +129,16 @@ if __name__ == '__main__':
             time.sleep(SECS)
             hs, js = host.state(), join.state()
             fps = (int(hs['frame']) - f0) / (time.monotonic() - t0)
+            if os.environ.get('HIDE'):                # hidden in the match: a forfeit 5 s on, as BREAK's
+                host.hide(True); th = time.monotonic()
+                while host.state().get('title') != '1' and time.monotonic() - th < 20: time.sleep(0.1)
+                gone = time.monotonic() - th
+                host.hide(False)
+                time.sleep(1)
+                st, js2 = host.state(), join.state()
+                print(f'hidden in the match: the host forfeited after {gone:.1f} s (in the room {st.get("code")}, '
+                      f'in its lobby: {st.get("title") == "1"}); the joiner plays on: {js2.get("title") == "0"}', flush=True)
+                if not 4.5 <= gone <= 10 or st.get('code', '').strip() != code or st.get('title') != '1' or js2.get('title') != '0': bad = 1
             if match + 1 < int(os.environ.get('MATCHES', 1)):
                 finish(host, join)
                 for _ in range(100):                    # the relay's result in the lobby: a win, never a void
