@@ -1,0 +1,74 @@
+#!/bin/bash
+# The Spectrum and the CPC in the Python emulators (test.yml's z80 job; locally the same):
+#   tools/ci/test_z80.sh build                the builds it plays (z88dk in Docker, tools/ci/z88dk): build/zx, build/zx128,
+#                                             build/cpc and v0.3.1's build/v031/build/zx, side by side
+#   tools/ci/test_z80.sh [par.py options]     every test, side by side (tools/ci/par.py: -j N, --shard I/N, --only REGEX);
+#                                             each match with a relay of its own (tools/ci/with_relay.sh)
+# Needs build/venv with relay/requirements.txt and the emulators (zx, z80, numpy, pillow; versions: toolchains.env).
+# The list: the longest first (seconds on a CI runner, alone, in the comments).
+set -e
+cd "$(dirname "$0")/../.."
+if [ "$1" = build ]; then
+  export PATH="$PWD/tools/ci/z88dk:$PATH"
+  [ -d build/v031 ] || git worktree add -q build/v031 v0.3.1
+  exec tools/ci/build_z80.sh zx:build/zx zx128:build/zx128 cpc:build/cpc zx:build/v031/build/zx
+fi
+PY=build/venv/bin/python
+R=tools/ci/with_relay.sh                                   # the relay as it ships
+RR="tools/ci/with_relay.sh RELAY_COUNTDOWN_S=2"            # the lasting room's runs: a short countdown
+# a link gone silent: WebSocket pings 5 minutes apart, as the emulators run slower than real time, and the
+# default (a ping every 20 s, 20 s to answer) hangs up on the silent machine before its 10 s (emulated) run out
+RC="tools/ci/with_relay.sh --ws-ping-interval 300 --ws-ping-timeout 300"
+L="$PY tools/lockstep_zx.py"
+N128="A_BUILD=build/zx128 B_BUILD=build/zx128"
+P4="PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr"
+exec python3 tools/ci/par.py --port "${Z80_PORT:-21000}" "$@" - <<EOF
+# co-op: a stage's end, its bonus count, under the run-ahead (66)
+ra_coop: $R -- env MODE=0 CLEAR_AT=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 QUIET=1 LEAD_MIN=2 $L 900
+# a link gone silent mid-match, 48K, 128K and Next: A ends with CONNECTION LOST in about 10 s, its players gone
+# on the others, who play on (42, 35, 36, 35, 9; the co-op one 21: a stage cleared, its bonus count, marks nobody)
+cut_4machines: $RC -- env CUT_AT=200 MACHINES=4 QUIET=1 $L 600
+cut_128k_next: $RC -- env CUT_AT=200 $N128 A_NEXT=1 B_NEXT=1 QUIET=1 $L 600
+cut_128k: $RC -- env CUT_AT=200 $N128 QUIET=1 $L 600
+cut_48k: $RC -- env CUT_AT=200 QUIET=1 $L 600
+cut_coop: $RC -- env MODE=0 CLEAR_AT=60 CUT_AT=300 QUIET=1 $L 900
+cut_start: $RC -- env CUT_START=1 QUIET=1 $L
+# the 128K build on a Next with its ESP (36, 35, 22, 19, 19, 16; at 60 Hz, at 60 Hz at 3.5 MHz)
+match_128k_4p: $R -- env $N128 $P4 QUIET=1 STACK_MIN=100 $L 600
+next_60hz_4p: $R -- env NEXT_HZ=60 $N128 A_NEXT=1 B_NEXT=1 $P4 QUIET=1 STACK_MIN=100 $L 600
+next_4p: $R -- env $N128 A_NEXT=1 B_NEXT=1 $P4 QUIET=1 STACK_MIN=100 $L 600
+next_60hz_3mhz: $R -- env NEXT_HZ=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 $L 200
+next_hdmi: $R -- env $N128 A_NEXT=1 B_NEXT=1 NEXT_TIMING=7 QUIET=1 $L 200
+next_b: $R -- env $N128 B_NEXT=1 QUIET=1 $L 200
+next_vs_48k: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx QUIET=1 A_NEXT=1 $L 200
+# the run-ahead on the Next and the eLeMeNt at turbo against 48K lockstep machines, none on a plain 128K (an MB03+'s)
+# (28, 27, 20, 12, 10, 10)
+ra_element_4p: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx $P4 QUIET=1 LEAD_MIN=2 LATE_MAX=2 $L 600
+ra_next_4p: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 $P4 QUIET=1 LEAD_MIN=2 LATE_MAX=2 $L 600
+ra_next_vs_mb03: $R -- env $N128 A_NEXT=1 B_MB03=1 QUIET=1 $L 300
+ra_mb03: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx A_MB03=1 QUIET=1 LEAD_MAX=0 $L 300
+ra_next_no_turbo: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 $L 200
+ra_element_no_speed: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx ELEMENT_NO_SPEED=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 $L 200
+# the CPC (36)
+cpc_match: $R -- $PY tools/lockstep_cpc.py 300
+# the lasting room: matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit (27 .. 6)
+room_sitout: $RR -- env SITOUT=1 QUIET=1 $L 100
+room_matches: $RR -- env MATCHES=3 QUIET=1 $L
+room_away: $RR -- env AWAY=1 QUIET=1 $L 100
+room_4machines: $RR -- env MACHINES=4 QUIET=1 $L 200
+room_forfeit: $RR -- env BREAK_AT=40 QUIET=1 $L 300
+room_code: $RR -- env CODE=ANNA PLAYER_NAME=ANNA QUIET=1 $L 100
+room_cancel: $RR -- env CANCEL=1 QUIET=1 $L 100
+room_list: $RR -- env JOIN=LIST QUIET=1 $L 100
+# 48K matches: 4 players with the stack watermark, 2 players (13, 9)
+match_48k_4p: $R -- env $P4 QUIET=1 STACK_MIN=150 $L 600
+match_48k: $R -- env QUIET=1 $L 300
+# replays of every recording (8, 2); the 128K's run-ahead snapshot in bank 4 on its own (parts on the buffer's edges)
+replays_zx: for r in tests/recordings/*.bnr; do echo "== \$r"; $PY tools/replay_zx.py "\$r" | tail -1 || exit 1; done
+replays_cpc: for r in tests/recordings/*.bnr; do echo "== \$r"; $PY tools/replay_cpc.py "\$r" | tail -1 || exit 1; done
+zx128_snap: $PY tools/zx128_snap_test.py build/zx128
+# BomberNet 0.3.1: two in a classic room on this relay; against this build both ways, BUILD MISMATCH (4, 4, 0)
+v031_classic: $R -- env A_BUILD=build/v031/build/zx B_BUILD=build/v031/build/zx QUIET=1 $L 300
+v031_b: $R -- env B_BUILD=build/v031/build/zx QUIET=1 $L
+v031_a: $R -- env A_BUILD=build/v031/build/zx QUIET=1 $L
+EOF

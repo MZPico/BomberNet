@@ -2,7 +2,7 @@
 """tools/ci/affected.py's rules: which files touch which platforms, and the jobs that then run."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from affected import ALL, JOBS, plan, touched_by, touches
+from affected import ALL, JOBS, plan, touched_by, touches, without
 
 ok = True
 
@@ -63,5 +63,19 @@ check('the disk image maker: ST and PC', touches('tools/make_st_disk.py'), {'st'
 for m in ('tools/crossplay.py', 'tools/emu.py', 'tools/zxemu.py', 'tools/cpcemu.py', 'tools/vice.py'):
     check(f'{m}: every cross-play match', runs([m]) >= cross_all, True)
 check('vice.py: the C64 too', 'emulators.c64' in runs(['tools/vice.py']), True)
+# a version bump (c/core/version.h): every build, its size check and the host tests; no test of a network or an emulator
+builds = {f'build.{j}' for j, v in JOBS['build'].items() if not isinstance(v, list)} | {
+    f'build.{j}:{list(e.values())[0]}' for j, v in JOBS['build'].items() if isinstance(v, list) for _, e in v}
+check('the version alone', runs(['c/core/version.h']), builds | {'test.portable'})
+check('the version: every build', builds <= runs(['c/core/version.h']) and len(builds) == 12, True)
+check('the version with the game code: everything', runs(['c/core/version.h', 'c/core/game.h']), every)
+# a push to main: what passed on the pull request for the same tree does not run again
+full = plan('emulators', ALL)
+spectrum = plan('emulators', touched_by(['c/platform/zx/plat_zx.c']))
+rest = without(full, spectrum)
+check('main after a Spectrum pull request: its MZ entries gone', [e['test'] for e in rest['mz']['include']], ['replays and a match', 'mz cpc'])
+check('main after a Spectrum pull request: the rest stays', {k for k, v in rest.items() if v}, set(full))
+check('main after a full pull request: nothing', {k for k, v in without(full, full).items() if v}, set())
+check('main after a docs pull request: everything', without(full, plan('emulators', set())), full)
 print('affected: ok' if ok else 'affected: FAILED')
 sys.exit(0 if ok else 1)

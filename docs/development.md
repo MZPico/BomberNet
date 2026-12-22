@@ -13,7 +13,7 @@ for testers instead: every file's relay set to `staging.mzpico.com:80` by
 notes that say it is a test build, and the last release kept "Latest". The
 tag always equals `GAME_VERSION`, which the title shows in at most 9
 characters (`0.4.0-RC1` then, without the V): `release.yml` and a check in
-`game.h` refuse a longer one.
+`c/core/version.h` refuse a longer one.
 Pinned tool versions: `tools/ci/toolchains.env`.
 
 **A release whose `BUILD_ID` changed** (`c/core/game.h`) needs on mzpico.com,
@@ -78,7 +78,8 @@ c/platform/   one directory per machine: mz, zx, host (the PC simulator)
 
 | path | content |
 |---|---|
-| `c/core/game.h` | constants, records (`player_t`, `enemy_t`, `bomb_t`, `ftimer_t`), globals, prototypes, `GAME_VERSION`, `BUILD_ID` (bump on any change of the simulation or the protocol) |
+| `c/core/game.h` | constants, records (`player_t`, `enemy_t`, `bomb_t`, `ftimer_t`), globals, prototypes, `BUILD_ID` (bump on any change of the simulation or the protocol) |
+| `c/core/version.h` | `GAME_VERSION`, alone: a version bump runs only the builds, their size checks and the host tests (`tools/ci/affected.py`) |
 | `c/core/platform.h` | **what a port implements**: key sets, joysticks, text-entry key, frame sync, tone, screen flush, player colour, menu texts naming the machine's keys; optional assembly versions of core loops |
 | `c/core/netdev.h` | **the network as ten calls**: status, create, join, leave, ready, send, poll, hash, message send and receive |
 | `c/core/bomber.c` | title and menu, lobby, stage life cycle, status line, frame order as in the original main loop |

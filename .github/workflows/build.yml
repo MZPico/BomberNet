@@ -15,41 +15,34 @@ defaults:
     shell: bash                                 # named: then bash runs with -e -o pipefail (unnamed: -e only, and a failing
                                                 # command piped into tail would pass)
 
-concurrency:
-  group: ${{ github.workflow }}-build-${{ github.ref }}   # (called by release.yml: the caller's name, a group of its own)
-  cancel-in-progress: true
+concurrency:                                    # a pull request's new push cancels its run; main's runs all finish
+  group: ${{ github.workflow }}-build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}   # (called
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}                                                  # by release.yml: the caller's name)
 
 jobs:
   changes:
     name: what changed
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+      actions: read                             # a push to main: what a pull request already passed (the artifact)
     outputs:
       run: ${{ steps.c.outputs.run }}
+      tree: ${{ steps.c.outputs.tree }}
     steps:
       - uses: actions/checkout@v4
-      - id: c                                   # the jobs this change needs (tools/ci/affected.py): a pull request runs those of
-        env:                                    # the platforms it touches; a push, the nightly run, a manual one, the release,
-          GH_TOKEN: ${{ github.token }}         # and a pull request labelled full-ci run them all
-        run: |
-          all=--all; : > /tmp/files
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            n=${{ github.event.pull_request.number }}
-            labels=$(gh api "repos/${{ github.repository }}/issues/$n/labels" --jq '.[].name')
-            grep -qx full-ci <<< "$labels" || all=
-            gh api "repos/${{ github.repository }}/pulls/$n/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/files
-            cat /tmp/files                      # (a renamed file by both its names; the API lists at most 3000 files)
-            [ "$(wc -l < /tmp/files)" -lt 3000 ] || all=--all
-          fi
-          python3 tools/ci/test_affected.py
-          python3 tools/ci/affected.py build $all < /tmp/files
+      - id: c                                   # the jobs this change needs (tools/ci/affected.py, tools/ci/changes.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/changes.sh build
 
   lint:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/lint_core.py
@@ -59,6 +52,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).host
     name: host simulator
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: tools/build_host.sh
@@ -70,6 +64,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).z80
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).z80 }}   # the entries: tools/ci/affected.py
@@ -99,6 +94,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).mos
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).mos }}   # the entries: tools/ci/affected.py
@@ -119,7 +115,7 @@ jobs:
           tar -xJf /tmp/llvm-mos.tar.xz -C ~
       - name: c1541 (the C64's disk image; VICE's package, no ROMs needed)
         if: matrix.dir == 'c64'
-        run: sudo apt-get -o Acquire::Retries=10 update -q && sudo apt-get -o Acquire::Retries=10 install -y -q --no-install-recommends vice
+        run: tools/ci/apt.sh --no-install-recommends vice
       - name: build
         run: C1541=$(command -v c1541 || true) LLVM_MOS=~/llvm-mos python3 tools/${{ matrix.script }}
       - name: memory budget
@@ -135,6 +131,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).amiga
     name: Amiga
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -158,13 +155,11 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).st
     name: Atari ST
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: cross-mint (ppa:vriviere/ppa)
-        run: |
-          sudo add-apt-repository -y ppa:vriviere/ppa
-          sudo apt-get -o Acquire::Retries=10 update -q
-          sudo apt-get -o Acquire::Retries=10 install -y -q cross-mint-essential
+        run: tools/ci/apt.sh --ppa ppa:vriviere/ppa cross-mint-essential
       - name: build
         run: python3 tools/build_st.py --st
       - uses: actions/upload-artifact@v4
@@ -180,6 +175,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).pc
     name: IBM PC (DOS)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -212,6 +208,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).web
     name: browser (WebAssembly)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -242,9 +239,21 @@ jobs:
     if: always()                                # the one check branch protection requires: every job passed or was skipped
     needs: [changes, lint, host, z80, mos, amiga, st, pc, web]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null
+      - name: what passed, for main (tools/ci/changes.sh)   # a push to main of this very tree runs only the rest
+        if: github.event_name == 'pull_request'
+        env:
+          RUN: ${{ needs.changes.outputs.run }}
+        run: printf '%s\n' "$RUN" > passed.json
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: passed-build-${{ needs.changes.outputs.tree }}
+          path: passed.json
+          retention-days: 30

@@ -20,6 +20,9 @@ as run_match returns, a relay's DESYNC - MATCH VOID among them) fails the run.
                                          for its inputs in each frame) and 150 ms at every 25th
   SHOTS=5,9,40 ...                       each machine's screen at those frames of the match (at the flush: the
                                          frame before's picture with its colours): build/cpc_own_<name>_<frame>.png
+  WALL_BASE_S=60 WALL_FRAME_MS=250 ...   the wall-time budget (a pacing slowdown fails instead of passing slowly): fail
+                                         as soon as the run has taken longer than WALL_BASE_S plus WALL_FRAME_MS per
+                                         game frame A has played (a CI runner: about 60 ms a frame); WALL_FRAME_MS=0: none
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -130,10 +133,24 @@ late = None                                                     # one machine's 
 B_SLOW, B_STOP = int(os.environ.get('B_SLOW', 0)), int(os.environ.get('B_STOP', 0))
 b_hold, b_flushes, t_match = 0, 0, a.now()                       # B still until A's time reaches b_hold
 TONELEN, WALK, a_flushes = os.environ.get('TONELEN'), ('RIGHT', 'DOWN', 'LEFT', 'UP'), 0
+WALL_BASE, WALL_FRAME = float(os.environ.get('WALL_BASE_S', 60)), float(os.environ.get('WALL_FRAME_MS', 250)) / 1000
+
+
+def wall_budget():
+    """the run's time so far against its budget (A's game frames so far): over it, the run fails here"""
+    secs, f = time.time() - t0, a.read16(FN)
+    if WALL_FRAME and secs > WALL_BASE + WALL_FRAME * f:
+        sys.exit(f'FAIL: too slow: {secs:.0f} s for {f} frames of A, over the budget of {WALL_BASE + WALL_FRAME * f:.0f} s '
+                 f'(WALL_BASE_S {WALL_BASE:g} + WALL_FRAME_MS {1000 * WALL_FRAME:g} a frame): a pacing slowdown?')
+
+
+loops = 0
 while not all(nm in ended or c.read16(FN) >= N + HP for nm, c in MS_.items()):
     if ended and late is None: late = {nm: c.now() + 10 * 4_000_000 for nm, c in MS_.items()}
     if late and any(c.now() > late[nm] for nm, c in MS_.items()): break
     if any(c.now() > end_t[nm] for nm, c in MS_.items()): break
+    loops += 1
+    if loops % 200 == 0: wall_budget()
     for nm, c in MS_.items():
         if c is b and a.now() < b_hold: continue
         pc = c.step()
@@ -165,6 +182,7 @@ common = sorted(k for k in set(seen['A']) & set(seen['B']) if all(last[m].get(k[
 mism = [k for k in common if seen['A'][k] != seen['B'][k]]
 for k in common: print(f'frame {k[1]}: A {seen["A"][k]} B {seen["B"][k]} {"MISMATCH" if k in mism else "ok"}')
 want = max(1, N // HP - 2)                                      # (300 frames: 17 blocks whole on both)
+wall_budget()
 print(f'done: {N} frames, {len(common)} hashed frames compared (at least {want}), {len(mism)} mismatches; '
       f'match seed {seed0:04x}; {time.time() - t0:.0f} s')
 a.screenshot('build/cpc_net_A.png'); b.screenshot('build/cpc_net_B.png')

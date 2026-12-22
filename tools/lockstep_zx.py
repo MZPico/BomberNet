@@ -91,6 +91,10 @@ deathmatch: the losers drop bombs where they stand, the winner pushes into its c
                                          alike machines then, or a relay with a long RELAY_GONE_S
   CUT_START=1 ...                        the last machine's link goes silent in the countdown: it never
                                          sends a frame, the others get its gone marker from frame 0
+The wall-time budget (a pacing slowdown fails instead of passing slowly; only hashes are compared):
+  WALL_BASE_S=60 WALL_FLUSH_MS=150 ...   fail as soon as the run has taken longer than WALL_BASE_S plus WALL_FLUSH_MS
+                                         per flush of A so far, times MACHINES/2 (a CI runner takes 20 to 60 ms a flush
+                                         with two machines: the budget is about 4 times the slowest); WALL_FLUSH_MS=0: none
 """
 import re, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -215,7 +219,26 @@ def tap_tv(m, key, n=4):
 
 # ---- what each machine does at its flushes: hashes, and the players' keys in a match ----
 DRIVE = {}                     # machine -> function(m, frame) giving the keys (names) in a match
+WALL_BASE, WALL_FLUSH = float(E('WALL_BASE_S', 60)), float(E('WALL_FLUSH_MS', 150)) / 1000
+a_flushes = 0
+
+
+def wall_budget():
+    """the run's time so far against its budget (A's flushes so far): over it, the run fails here"""
+    secs = time.monotonic() - t0
+    budget = WALL_BASE + WALL_FLUSH * a_flushes * max(1, NMACH / 2)
+    if WALL_FLUSH and secs > budget:
+        print(f'FAIL: too slow: {secs:.0f} s for {a_flushes} flushes of A ({1000 * secs / max(1, a_flushes):.0f} ms each), '
+              f'over the budget of {budget:.0f} s (WALL_BASE_S {WALL_BASE:g} + WALL_FLUSH_MS {1000 * WALL_FLUSH:g} a flush'
+              f'{f" x {NMACH / 2:g}" if NMACH > 2 else ""}): a pacing slowdown?', flush=True)
+        sys.exit(1)
+
+
 def on_flush(m):
+    global a_flushes
+    if m is MS[0]:
+        a_flushes += 1
+        if a_flushes % 25 == 0: wall_budget()
     if m.in_match() and (m.old or m.r8('_net_active')):
         f = m.r16('_frame_no')
         sd = m.r16('_match_seed')
@@ -391,6 +414,8 @@ def finish(extra_ok=True):
                 if fn and w - fn[0] < 3000 and w > 0x5dc0: print(f'   {used_from + off:04x}: {w:04x} {fn[1]}+{w - fn[0]}')
     lost = any(m.z.esp and m.z.esp.lost for m in MS)
     if lost: fails.append('ESP receive FIFO overflowed')
+    print(f'pace: {a_flushes} flushes of A, {1000 * (time.monotonic() - t0) / max(1, a_flushes):.0f} ms each')
+    wall_budget()
     print(f'done: {time.monotonic() - t0:.0f} s, {sum(m.z.sn_calls for m in MS)} Spectranet calls; ' + ('passed' if not fails and extra_ok else 'FAILED: ' + '; '.join(fails)))
     sys.exit(0 if not fails and extra_ok else 1)
 

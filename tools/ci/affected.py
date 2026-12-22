@@ -5,6 +5,9 @@
       prints {job: false | true | {"include": [matrix entries]}} for the
       workflow (build, test, emulators); in CI also written to $GITHUB_OUTPUT
       as run=<json>
+  tools/ci/affected.py WORKFLOW --all --passed PLAN.json
+      every job but those PLAN.json (this output of a run whose jobs all
+      passed: a pull request's, for the same tree) ran: a push to main
   tools/ci/affected.py --explain < changed-files
       the platforms each file touches, and every job that would run
 
@@ -19,11 +22,13 @@ import json, os, re, sys
 
 PLATFORMS = ['mz', 'zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web',
              'host',    # the host simulator, the portable replays, the software network device's test
-             'cross']   # tools/crossplay.py and the emulator modules it loads for every match
+             'cross',   # tools/crossplay.py and the emulator modules it loads for every match
+             'version']   # c/core/version.h, GAME_VERSION alone: every build (the title's text, the sizes) and the host tests
 ALL = set(PLATFORMS) | {'all'}
 
 DOCS = re.compile(r'^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE)|\.md$')
 SOURCE = [   # (path pattern, platforms); the first that matches
+    (r'^c/core/version\.h$', {'version'}),
     # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
     (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', {'amiga', 'st', 'pc', 'web'}),
@@ -93,6 +98,11 @@ JOBS = {
 }
 
 
+for _job, _spec in JOBS['build'].items():     # GAME_VERSION's change: every build and its size check
+    for _plats in ([p for p, _ in _spec] if isinstance(_spec, list) else [_spec]): _plats.add('version')
+JOBS['test']['portable'].add('version')          # and the host simulator's replays (build.host: a build above)
+
+
 def plan(workflow, touched):
     """{job: bool, or {"include": [...]} / false for a matrix job}"""
     out = {}
@@ -102,6 +112,19 @@ def plan(workflow, touched):
             out[job] = {'include': inc} if inc else False
         else:
             out[job] = bool(spec & touched)
+    return out
+
+
+def without(run, passed):
+    """run minus what passed: a job that ran there is off here, a matrix keeps the entries that did not run there"""
+    out = {}
+    for job, v in run.items():
+        p = passed.get(job)
+        if isinstance(v, dict):
+            inc = [e for e in v['include'] if not (isinstance(p, dict) and e in p['include'])]
+            out[job] = {'include': inc} if inc else False
+        else:
+            out[job] = v and p is not True
     return out
 
 
@@ -124,6 +147,8 @@ if __name__ == '__main__':
     wf = args[0]
     t = ALL if '--all' in args else touched_by(files)
     run = plan(wf, t)
+    if '--passed' in args:
+        run = without(run, json.load(open(args[args.index('--passed') + 1])))
     print(f'touched: {" ".join(sorted(t)) or "docs only"}', file=sys.stderr)
     print(json.dumps(run, indent=1))
     if os.environ.get('GITHUB_OUTPUT'):

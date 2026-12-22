@@ -5,6 +5,7 @@ the software network device, its keys given by this driver) through a
 reference relay of its own, with short time limits.
 
   tools/build_netsim.sh && tools/lobby_test.py [scenario ...]
+  tools/lobby_test.py --list               the scenarios' names
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, members, host,
@@ -1536,7 +1537,11 @@ SCENARIOS.update({'onpress': onpress, 'rename': rename, 'partial': partial, 'ent
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--list']:                # every scenario's name (tools/ci/test_relay.sh runs them side by side)
+        print('\n'.join(SCENARIOS)); sys.exit(0)
     names = sys.argv[1:] or list(SCENARIOS)
+    unknown = [n for n in names if n not in SCENARIOS]
+    if unknown: sys.exit(f'no such scenario: {" ".join(unknown)}')
     relay = Relay(PORT, RELAY_COUNTDOWN_S=2, RELAY_LIST_S=60)
     failed = []
     try:

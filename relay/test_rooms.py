@@ -6,6 +6,7 @@ forfeits, ENDING and the scores, rematches, the host leaving, the idle close,
 the list room, aliases and the failed-join limit.
 
 Usage:
+  test_rooms.py --list                the tests' names (ONLY=t_kinds,t_window test_rooms.py: only those)
   test_rooms.py                       starts relay.py with the short settings
                                       below on a free port, tests it, stops it
   test_rooms.py ws://HOST:PORT/net    a relay already running with SETTINGS
@@ -2359,11 +2360,15 @@ async def t_desync():
               "a desync past the frames kept: the record says so")
 
 
-async def main():
-    tests = [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
+def all_tests():
+    return [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_paced, t_winner_leaves, t_held_keys, t_host_menu, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
              t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file, t_desync]
+
+
+async def main():
+    tests = all_tests()
     only = os.environ.get("ONLY")
     unknown = set(only.split(",")) - {t.__name__ for t in tests} if only else set()
     if unknown:
@@ -2372,11 +2377,13 @@ async def main():
     for t in tests:
         if only and t.__name__ not in only.split(","):
             continue
+        t0 = time.monotonic()
         try:
             await asyncio.wait_for(t(), 90)
         except Exception as e:
             import traceback; traceback.print_exc()
             check(False, f"{t.__name__} raised {e!r}")
+        print(f"   ({t.__name__}: {time.monotonic() - t0:.0f} s)", flush=True)   # (tools/ci/test_relay.sh balances its shards by these)
 
 
 def free_port():
@@ -2386,6 +2393,9 @@ def free_port():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--list"]:               # every test's name, for ONLY= (tools/ci/test_relay.sh runs them side by side)
+        print("\n".join(t.__name__ for t in all_tests()))
+        sys.exit(0)
     proc = None
     if URL is None:
         port, tcp = free_port(), free_port()
