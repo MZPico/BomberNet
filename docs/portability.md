@@ -38,7 +38,7 @@ of the game.
    collisions while drawing) would otherwise exist twice per processor.
 4. **Optimise in C first.** A change in C helps every machine, the slow
    6502 ones most (a C64 runs at 1 MHz). Measure (`tools/lockstep_zx.py`
-   with `PROF=`, `tools/sim6502.py --profile`), change the C, measure again;
+   with `PROF=`, `tools/sim6502.py tests/recordings/dm4.bnr --profile`), change the C, measure again;
    assembly only for what is still too slow and allowed by rule 3.
 5. **Byte order and layout are never left to chance.** What machines
    compare (the state hash) or exchange (recordings, network messages) is
@@ -116,7 +116,7 @@ and sim6502 are the test programs'.
 | `PLAT_ROWS` | (required) | the machine's text rows: 25, or 24 (the status line shown over the bottom wall by the flush, `draw_buf` untouched; the title moves up a row) | all; 24: zx |
 | `PLAT_JOY_TYPES` | (required) | `joy_type`'s kinds, `JOY_NONE` included; the `JOY_*` names are the port's own | all |
 | `PLAT_CLOCK16`, `PLAT_CLOCK16_10S` | none | a 16-bit clock that does not wrap in 10 s and its ticks in 10 s: the match's CONNECTION LOST after 10 s without a frame (`core/netplay.c`) | zx, amiga, st, pc, web |
-| `PLAT_CLOCK`, `PLAT_CLOCK_QUARTER` | none | an 8-bit clock and its ticks in a quarter second, the same limit counted in quarters | mz, cpc, atari, c64 |
+| `PLAT_CLOCK`, `PLAT_CLOCK_QUARTER` | none | an 8-bit clock and its ticks in a quarter second, the same limit counted in quarters; the network's checks (every 16th poll of a wait) must come less than 256 - `PLAT_CLOCK_QUARTER` ticks apart, or the difference wraps | mz, cpc, atari, c64 |
 | `PLAT_NO_CLOCK` | none | neither clock, deliberately: no CONNECTION LOST (a port with none of the three stops the build: `#error`) | host, sim6502 |
 | `PLAT_HASH_PORTABLE` | none | the state hash field by field, not as the records lie in memory (rule 5): big-endian or padded | amiga, st, pc, web |
 | `PLAT_RUNAHEAD` | none | the run-ahead (`docs/rollback-plan.md`): the snapshot, the guessed frames; needs `plat_frame_idle` | amiga, st, pc, web, zx128 |
@@ -135,9 +135,9 @@ and sim6502 are the test programs'.
 | `PLAT_OWN_HOLD` | none | the port's own `input_hold` (the sticks only, the keys only) | atari, pc |
 | `PLAT_ASM_MARK` | none | `mark_tile`, `mark_blast`, `mark_rows` in assembly | mz, zx, cpc, c64 |
 | `PLAT_ASM_PREDICT` | none | `predict_players` in `c/cpu/z80/loops.c` | mz, zx, cpc |
-| `NET_PLATFORM` | none | the relay's statistics: `&pf=<id>` | all but mz (its card says it) and zx128 |
+| `NET_PLATFORM` | none | the relay's statistics: `&pf=<id>`, at most 16 characters (the request path's room: a longer one stops the build) | all but mz (its card says it) and zx128 |
 | `NET_PLATFORM_AT` | none | the address where a driver wrote `&pf=<id>` | zx128 (bank 6) |
-| `NET_RELAY_HOST`, `NET_RELAY_PORT` | `api.mzpico.com`, 80 | the relay a build connects to (`-D` at build time; `tools/set_relay.py` rewrites a release file) | none (a build option) |
+| `NET_RELAY_HOST`, `NET_RELAY_PORT` | `api.mzpico.com`, 80 | the relay a build connects to (`-D` at build time, both together: the defaults come as a pair; `tools/set_relay.py` rewrites a release file) | none (a build option) |
 | `ASM_ARGS` | empty | the calling convention of a function with an assembly version: `c/cpu/z80/cpu.h` (included by the Z80 ports' `plat_config.h`) makes it zsdcc's `__smallc` | mz, zx, cpc |
 | `NOINLINE` | `noinline` on gcc and clang, else empty | a helper kept out of line (llvm-mos's LTO would copy it into every caller) | none |
 | `PLAT_NO_PREDICT` | none | builds without the own-player prediction (`OWN_PREDICT`); a test of `tools/test_portable.sh` only, no port | none |
@@ -191,7 +191,7 @@ switches the core also reads: `HOST` (the host programs), `DIRTY_CHECK`
 
 1. `c/platform/<name>/plat_config.h`: `PLAT_ROWS`, `PLAT_JOY_TYPES`, a clock
    (`PLAT_CLOCK16` + `PLAT_CLOCK16_10S`, or `PLAT_CLOCK` +
-   `PLAT_CLOCK_QUARTER`), `NET_PLATFORM` (and a name for it in the relays'
+   `PLAT_CLOCK_QUARTER`), `NET_PLATFORM` (16 characters at most, and a name for it in the relays'
    statistics), `PLAT_HASH_PORTABLE` unless little-endian without padding.
 2. The functions and tables above, from the browser's `plat_web.c`; the cell
    tables from logical codes to the machine's characters or pixels (generated:

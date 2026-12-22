@@ -51,6 +51,11 @@ uint8_t net_device;
 #endif
 /* The longest: /net?game=16974&code=ABCD&bin=1&pf=zx-spectrum-next */
 static char path[52];
+/* (NET_PLATFORM: at most 16 characters, as "zx-spectrum-next"; a longer one would overrun path. Not
+ * with zsdcc, which keeps the string of the sizeof in the program: 51 bytes) */
+#ifndef __SDCC
+typedef char path_fits[sizeof("/net?game=16974&code=ABCD" BIN_ARG PF_ARG) <= sizeof(path) ? 1 : -1];
+#endif
 #define MSGQ 4
 #define E_BUILD 6
 #define E_NOROOM 8
