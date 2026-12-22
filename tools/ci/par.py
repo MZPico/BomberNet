@@ -66,7 +66,7 @@ def finish(p, rc, why=''):
     done.append((name, ok, secs))
     head = f'{"passed" if ok else "FAILED"}: {name} ({secs:.0f} s{why})'
     if ok and GHA: print(f'::group::{head}\n$ {cmd}\n{out}::endgroup::', flush=True)
-    elif ok: print(head, flush=True)
+    elif ok: print(f'{head}\n$ {cmd}\n{out}', flush=True)
     else:
         print(f'\n{"=" * 20} {head}\n$ {cmd}\n{out}{"=" * 20} end of {name}', flush=True)
         if GHA: print(f'::error::{name} failed (exit {rc}{why}): {cmd}', flush=True)

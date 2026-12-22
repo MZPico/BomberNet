@@ -15,21 +15,27 @@ echo "tree $tree"
 repo=$GITHUB_REPOSITORY
 all=--all; passed=(); files=$(mktemp)
 if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+  # (an API call that fails: every job runs, never fewer)
   n=$(jq -r .pull_request.number "$GITHUB_EVENT_PATH")
-  labels=$(gh api "repos/$repo/issues/$n/labels" --jq '.[].name')
-  grep -qx full-ci <<< "$labels" || all=
-  gh api "repos/$repo/pulls/$n/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > "$files"
-  cat "$files"                                  # (a renamed file by both its names; the API lists at most 3000 files)
-  [ "$(wc -l < "$files")" -lt 3000 ] || all=--all
+  if labels=$(gh api "repos/$repo/issues/$n/labels" --jq '.[].name') \
+     && gh api "repos/$repo/pulls/$n/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > "$files"; then
+    grep -qx full-ci <<< "$labels" || all=
+    cat "$files"                                # (a renamed file by both its names; the API lists at most 3000 files)
+    [ "$(wc -l < "$files")" -lt 3000 ] || all=--all
+  else
+    echo "::warning::the pull request's labels or files did not come: every job runs"; all=--all; : > "$files"
+  fi
 elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
   # the newest unexpired artifact of that name from a pull request run of this repository
   id=$(gh api "repos/$repo/actions/artifacts?name=passed-$wf-$tree&per_page=20" \
          --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == .workflow_run.repository_id)]
                | sort_by(.created_at) | last | .id // empty' || true)
-  if [ -n "$id" ]; then
-    run=$(gh api "repos/$repo/actions/artifacts/$id" --jq .workflow_run.id)
-    event=$(gh api "repos/$repo/actions/runs/$run" --jq .event)
-    if [ "$event" = pull_request ]; then
+  if [ -n "$id" ]; then                         # (anything that fails on the way: every job runs, as without it)
+    run=$(gh api "repos/$repo/actions/artifacts/$id" --jq .workflow_run.id || true)
+    event=$( [ -n "$run" ] && gh api "repos/$repo/actions/runs/$run" --jq .event || true)
+    if [ "$event" != pull_request ]; then
+      echo "::warning::the artifact passed-$wf-$tree: its run ($run) is not a pull request's, or did not answer: every job runs"
+    else
       d=$(mktemp -d)
       gh api "repos/$repo/actions/artifacts/$id/zip" > "$d/a.zip" && unzip -q -o "$d/a.zip" -d "$d" && [ -s "$d/passed.json" ] \
         && passed=(--passed "$d/passed.json") \
