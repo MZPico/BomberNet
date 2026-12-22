@@ -51,6 +51,7 @@ jobs:
         with:
           fetch-depth: 2                        # a pull request's merge commit and its base (HEAD^1)
       - run: python3 tools/lint_core.py
+      - run: python3 tools/ci/build_id.py --self-test   # its parser and diff rules, on a scratch repository
       - name: a changed recording comes with a new BUILD_ID (tools/ci/build_id.py)
         if: github.event_name == 'pull_request'
         env:

@@ -14,7 +14,9 @@ better one of the same build): label the pull request "recordings-only" and re-r
 "Recordings-Only: <why>" in one of its commit messages.
 
 In CI (a pull_request event): GITHUB_EVENT_PATH names the pull request, GH_TOKEN reads its labels and commits
-(an API call that fails: no override, the check as it is). Exit 0: fine; 1: the recordings changed without it.
+(an API call that fails: no override, the check as it is). Exit 0: fine; 1: the recordings changed without it,
+or BUILD_ID is not a "#define BUILD_ID <number>" in c/core/game.h any more (then the script needs its new place).
+  tools/ci/build_id.py --self-test     the parser and the diff rules on a scratch repository
 """
 import json, os, re, subprocess, sys
 
@@ -28,12 +30,36 @@ def git(*a):
     return subprocess.run(['git', '-C', ROOT, *a], check=True, capture_output=True, text=True).stdout
 
 
+class Unreadable(Exception): pass
+
+
+def parse_build_id(text):
+    """BUILD_ID's value from game.h's text: a literal, in parentheses or not (0x0801, (0x0802), 2049u);
+    Unreadable when there is no such define or its value is not a plain number"""
+    m = re.search(r'^[ \t]*#[ \t]*define[ \t]+BUILD_ID\b[ \t]*(.*)$', text, re.M)
+    if not m: raise Unreadable('no #define BUILD_ID')
+    v = re.sub(r'/\*.*?(\*/|$)|//.*$', '', m.group(1)).strip()
+    while v.startswith('(') and v.endswith(')'): v = v[1:-1].strip()
+    v = re.sub(r'(?i)(?<=[0-9a-f])[ul]+$', '', v)          # C suffixes: 0x0801u, 2049UL
+    try: return int(v, 0)
+    except ValueError: raise Unreadable(f'#define BUILD_ID {m.group(1).strip()!r}: not a plain number')
+
+
 def build_id(rev):
-    """BUILD_ID's value in game.h at rev (None: no such line)"""
+    """BUILD_ID's value in game.h at rev; Unreadable when the file or the define is not there or not plain"""
     try: text = git('show', f'{rev}:{GAME_H}')
-    except subprocess.CalledProcessError: return None
-    m = re.search(r'^\s*#\s*define\s+BUILD_ID\s+(\S+)', text, re.M)
-    return int(m.group(1), 0) if m else None
+    except subprocess.CalledProcessError: raise Unreadable(f'no {GAME_H} at {rev}')
+    return parse_build_id(text)
+
+
+def changed_recordings(mb, head):
+    """the recordings whose contents changed: modified, retyped, or renamed and changed (a pure rename, R100,
+    and a new or removed recording say nothing)"""
+    out = []
+    for l in git('diff', '--name-status', '-M', '--diff-filter=MRT', mb, head, '--', 'tests/recordings/').splitlines():
+        st, *paths = l.split('\t')
+        if paths[-1].endswith('.bnr') and st != 'R100': out.append(paths[-1])
+    return out
 
 
 def override(mb, head):
@@ -55,18 +81,21 @@ def override(mb, head):
     return None
 
 
-def hx(v): return 'none' if v is None else f'{v:#06x}'
+def hx(v): return f'{v:#06x}'
 
 
 def main(argv):
     base = argv[0] if argv else 'origin/main'
     head = argv[1] if len(argv) > 1 else 'HEAD'
     mb = git('merge-base', base, head).strip()
-    changed = [l.split('\t', 1)[1] for l in git('diff', '--name-status', '--diff-filter=M', mb, head, '--', 'tests/recordings/').splitlines()
-               if l.endswith('.bnr')]
+    changed = changed_recordings(mb, head)
     if not changed:
         print('build_id: no recording changed'); return 0
-    old, new = build_id(mb), build_id(head)
+    try: old, new = build_id(mb), build_id(head)
+    except Unreadable as e:
+        print(f'::error file={GAME_H}::recordings changed ({", ".join(changed)}), and BUILD_ID could not be read: {e}. '
+              f'tools/ci/build_id.py reads "#define BUILD_ID <number>" in {GAME_H}; if it moved, update the script.')
+        return 1
     if old != new:
         print(f'build_id: {len(changed)} recording(s) changed, BUILD_ID {hx(old)} -> {hx(new)}: ok'); return 0
     why = override(mb, head)
@@ -80,5 +109,46 @@ def main(argv):
     return 1
 
 
+def self_test():
+    """the parser, and changed_recordings / main on a scratch repository: exit 0 when right"""
+    import tempfile
+    global ROOT
+    bad = []
+    def check(what, got, want):
+        if got != want: bad.append(f'{what}: {got!r} != {want!r}')
+    for text, want in [('#define BUILD_ID  0x0801          /* bump ... */', 0x0801), ('# define BUILD_ID (0x0802)', 0x0802),
+                       ('#define BUILD_ID ( 2049u ) // x', 2049), ('#ifndef BUILD_ID\n#define BUILD_ID 0x0803\n#endif', 0x0803)]:
+        check(text, parse_build_id(text), want)
+    for text in ['#define BUILD_ID (BASE + 1)', '#define BUILD_IDX 5', '/* none */', '#define BUILD_ID']:
+        try: parse_build_id(text); bad.append(f'{text!r}: no Unreadable')
+        except Unreadable: pass
+    with tempfile.TemporaryDirectory() as d:
+        ROOT = d
+        def sh(*a): git(*a)
+        def write(path, data):
+            os.makedirs(os.path.dirname(os.path.join(d, path)), exist_ok=True)
+            with open(os.path.join(d, path), 'wb') as f: f.write(data)
+        def commit(msg): sh('add', '-A'); sh('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', msg)
+        def rev(): return git('rev-parse', 'HEAD').strip()
+        sh('init', '-q'); write(GAME_H, b'#define BUILD_ID 0x0801\n'); write('tests/recordings/a.bnr', bytes(range(200)) * 5)
+        commit('base'); base = rev()
+        def case(what, want, steps):
+            sh('checkout', '-q', '-B', 't', base)
+            for s in steps: s()
+            commit(what); check(what, main([base, 'HEAD']), want)
+        mv = lambda: sh('mv', 'tests/recordings/a.bnr', 'tests/recordings/b.bnr')
+        case('a recording modified', 1, [lambda: write('tests/recordings/a.bnr', bytes(range(200)) * 5 + b'x')])
+        case('renamed only', 0, [mv])
+        case('renamed and modified', 1, [mv, lambda: write('tests/recordings/b.bnr', bytes(range(200)) * 5 + b'x')])
+        case('a new recording', 0, [lambda: write('tests/recordings/n.bnr', b'new')])
+        case('modified with a bump', 0, [lambda: write('tests/recordings/a.bnr', b'y'), lambda: write(GAME_H, b'#define BUILD_ID (0x0802)\n')])
+        case('modified, BUILD_ID gone', 1, [lambda: write('tests/recordings/a.bnr', b'y'), lambda: write(GAME_H, b'/* moved */\n')])
+        case('modified, BUILD_ID an expression', 1, [lambda: write('tests/recordings/a.bnr', b'y'), lambda: write(GAME_H, b'#define BUILD_ID (B + 1)\n')])
+        sh('checkout', '-q', '-B', 't', base); write('tests/recordings/a.bnr', b'y'); commit('modified\n\nRecordings-Only: keys re-recorded')
+        check('modified with the trailer', main([base, 'HEAD']), 0)
+    print('build_id self-test: ' + ('ok' if not bad else 'FAILED\n  ' + '\n  '.join(bad)))
+    return 1 if bad else 0
+
+
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(self_test() if sys.argv[1:] == ['--self-test'] else main(sys.argv[1:]))
