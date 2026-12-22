@@ -21,6 +21,7 @@ touched. The marks:
   wf:NAME           the workflow file: all of that workflow's jobs
   recordings        tests/recordings/ but dm4.bnr: the jobs that replay every recording (the emulators' replay
                     only dm4.bnr)
+  build_id          any recording: the lint job's check that a changed one comes with a new BUILD_ID
   lint              the files tools/lint_core.py reads
   all               every job: whatever is shared, and any path no rule knows (a missing rule costs time, never
                     a check)
@@ -71,8 +72,8 @@ RULES = [
     (r'^c/cpu/6502/', P(['atari', 'c64']), 'the 6502 code'),
     # the relay and the recordings
     (r'^relay/(relay\.py|names\.json|requirements\.txt)$', P(PLATFORMS, 'net'), 'the relay: every job that starts one'),
-    (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay'), 'the recording every replay plays (the emulators too)'),
-    (r'^tests/recordings/[^/]*\.bnr$', {'recordings'}, 'a recording: the jobs that replay all of them'),
+    (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay') | {'build_id'}, 'the recording every replay plays (the emulators too)'),
+    (r'^tests/recordings/[^/]*\.bnr$', {'recordings', 'build_id'}, 'a recording: the jobs that replay all of them'),
     (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'cross'], 'net') | {'wf:release'},
      "the relay a file names: the matches whose tools import it, the release (its dry run: release.yml's paths)"),
 ]
@@ -112,7 +113,8 @@ SIZES = 'tools/check_sizes.py'
 MZ = ('tools/ci/test_mz.sh', 'tools/ci/mz_cfg.sh', 'tools/ci/emucfg_net/', APT, DISP, RETRY) + PAR + Z80B
 JOBS = {
     'build': {
-        'lint': J(['mz', 'zx', 'cpc'], B, ['lint', 'tools/lint_core.py']),   # the shared code and the Z80 platforms'
+        'lint': J(['mz', 'zx', 'cpc'], B, ['lint', 'tools/lint_core.py',    # the shared code and the Z80 platforms';
+                                          'build_id', 'tools/ci/build_id.py']),   # a recording: its BUILD_ID check
         'host': J('host', B, ['tools/build_host.sh', 'tools/host_sources.sh', 'tools/fresh_test.sh']),
         'z80': [(J(p, B, ['tools/ci/z88dk/', SIZES]), e) for p, e in [
                 ('mz', {'name': 'MZ-800', 'platform': 'mz', 'dir': 'c', 'files': 'bomber.mzf'}),
