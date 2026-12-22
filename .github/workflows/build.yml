@@ -94,7 +94,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).mos
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).mos }}   # the entries: tools/ci/affected.py
@@ -155,7 +155,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).st
     name: Atari ST
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     steps:
       - uses: actions/checkout@v4
       - name: cross-mint (ppa:vriviere/ppa)
@@ -257,3 +257,4 @@ jobs:
           name: passed-build-${{ needs.changes.outputs.tree }}
           path: passed.json
           retention-days: 30
+          overwrite: true                     # (a re-run of the whole run uploads it again)
