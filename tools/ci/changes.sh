@@ -5,7 +5,9 @@
 #  - a push to main runs every job, but for those that already passed on a pull request for this very tree (the
 #    tree's hash: the same files, workflows included): its gate job ("... result") left their list as the artifact
 #    passed-WORKFLOW-TREE (pull requests from this repository only, not forks);
-#  - the nightly run, a manual one, a tag's release run all of them.
+#  - the nightly run, a manual one, a tag's release run all of them, and so does the release workflow's dry run
+#    (a pull request that changes release.yml or tools/set_relay.py: it calls build.yml and test.yml, whose
+#    "what changed" then sees the caller's name, release, and the caller's pull_request event).
 set -euo pipefail
 wf=$1
 cd "$(dirname "$0")/../.."
@@ -14,7 +16,9 @@ echo "tree $tree"
 [ -z "${GITHUB_OUTPUT:-}" ] || echo "tree=$tree" >> "$GITHUB_OUTPUT"
 repo=$GITHUB_REPOSITORY
 all=--all; passed=(); files=$(mktemp)
-if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+if [ "${GITHUB_WORKFLOW:-}" = release ]; then
+  echo "called by the release workflow: every job (its files and tests are the release's)"
+elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
   # (an API call that fails: every job runs, never fewer)
   n=$(jq -r .pull_request.number "$GITHUB_EVENT_PATH")
   if labels=$(gh api "repos/$repo/issues/$n/labels" --jq '.[].name') \

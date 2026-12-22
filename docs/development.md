@@ -27,10 +27,17 @@ release.
 
 A pull request runs only the jobs of the platforms it touches: a change in
 `c/platform/zx/` builds and tests the Spectrum, and plays the matches it
-takes part in; a docs-only change runs nothing; anything shared (`c/core/`,
-`c/common/`, the relay, the recordings, the workflows) runs everything.
-The rules are in `tools/ci/affected.py`, and
-`tools/ci/affected.py --explain < files` shows what a change would run.
+takes part in; a docs-only change runs nothing. Shared files run what uses
+them: the relay (`relay/`) the jobs that start one (no builds, no replays
+alone), a recording the replays, a workflow file its own jobs, a script in
+`tools/ci/` the jobs that run it, a file in `c/common/` the platforms that
+compile it; `c/core/`, the CI's rules and pins, and any path no rule knows
+run everything. A change to `release.yml` or `tools/set_relay.py` also runs
+the release's dry run (every build and test).
+The rules are in `tools/ci/affected.py` (their cases in
+`tools/ci/test_affected.py`), and
+`tools/ci/affected.py --explain < files` shows each file's rule and what a
+change would run.
 The label `full-ci` runs everything on a pull request, from its next run
 (re-run the workflow, or push); pushes to main, the nightly run and the
 release always do. A renamed file counts by both its names. Each workflow ends with one gate
