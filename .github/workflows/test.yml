@@ -6,6 +6,8 @@
 # codes, the list of rooms, sitting out, cancelling, AWAY, a forfeit; the CPC;
 # BomberNet 0.3.1 against it and in a classic room); the relay's protocol tests (classic and lasting rooms) and the
 # software network device.
+# The long lists run side by side within their job (tools/ci/par.py), each test with relays of its own, and live in
+# scripts, the same locally: tools/ci/test_relay.sh, tools/ci/test_z80.sh.
 name: test
 
 on:
@@ -20,47 +22,40 @@ defaults:
     shell: bash                                 # named: then bash runs with -e -o pipefail (unnamed: -e only, and a failing
                                                 # command piped into tail would pass)
 
-concurrency:
-  group: ${{ github.workflow }}-test-${{ github.ref }}   # (called by release.yml: the caller's name, a group of its own)
-  cancel-in-progress: true
+concurrency:                                    # a pull request's new push cancels its run; main's runs all finish
+  group: ${{ github.workflow }}-test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}   # (called
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}                                                 # by release.yml: the caller's name)
 
 jobs:
   changes:
     name: what changed
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+      actions: read                             # a push to main: what a pull request already passed (the artifact)
     outputs:
       run: ${{ steps.c.outputs.run }}
+      tree: ${{ steps.c.outputs.tree }}
     steps:
       - uses: actions/checkout@v4
-      - id: c                                   # the jobs this change needs (tools/ci/affected.py): a pull request runs those of
-        env:                                    # the platforms it touches; a push, the nightly run, a manual one, the release,
-          GH_TOKEN: ${{ github.token }}         # and a pull request labelled full-ci run them all
-        run: |
-          all=--all; : > /tmp/files
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            n=${{ github.event.pull_request.number }}
-            labels=$(gh api "repos/${{ github.repository }}/issues/$n/labels" --jq '.[].name')
-            grep -qx full-ci <<< "$labels" || all=
-            gh api "repos/${{ github.repository }}/pulls/$n/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/files
-            cat /tmp/files                      # (a renamed file by both its names; the API lists at most 3000 files)
-            [ "$(wc -l < /tmp/files)" -lt 3000 ] || all=--all
-          fi
-          python3 tools/ci/test_affected.py
-          python3 tools/ci/affected.py test $all < /tmp/files
+      - id: c                                   # the jobs this change needs (tools/ci/affected.py, tools/ci/changes.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/changes.sh test
 
   portable:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).portable
     name: replays, little- and big-endian
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: QEMU and Zig
         run: |
-          sudo apt-get -o Acquire::Retries=10 update -q && sudo apt-get -o Acquire::Retries=10 install -y -q qemu-user-static
+          tools/ci/apt.sh qemu-user-static
           python3 -m venv build/venv && build/venv/bin/pip install -q ziglang
       - run: tools/test_portable.sh
 
@@ -69,6 +64,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).web
     name: replays, the browser build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -93,150 +89,82 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).relay
     name: relay and software network device
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0                        # the v0.3.1 tag: its relay, for RELAY TOO OLD (tools/lobby_test.py)
-      - name: the relay
+      - name: the relay, the networked machines on the PC
         run: |
           python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
-          (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 > ../build/relay.log 2>&1 &)
-          for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
-      - name: the relay's protocol
-        run: build/venv/bin/python relay/test_relay.py ws://127.0.0.1:8765/net
-      - name: the relay's lasting rooms (a relay of its own, with short time limits)
-        run: RELAY_LOG=build/rooms-relay.log build/venv/bin/python relay/test_rooms.py
-      - name: software network device, JSON input lines
-        run: |
-          (cd c && mkdir -p build && cc -O1 -DHOST -Icore -Icommon -Iplatform/host platform/host/softnet_test.c \
-             common/netdev_soft.c common/ws.c platform/host/tcp_posix.c -o build/softnet_test)
-          sh tools/softnet_test.sh 60
-      - name: software network device, binary input lines
-        run: |
-          (cd c && cc -O1 -DHOST -DNET_BINARY_INPUT -Icore -Icommon -Iplatform/host platform/host/softnet_test.c \
-             common/netdev_soft.c common/ws.c platform/host/tcp_posix.c -o build/softnet_test)
-          sh tools/softnet_test.sh 60
-      - name: the lasting rooms' lobby, networked machines on the PC (a relay of its own, with short time limits)
-        run: |
-          tools/build_netsim.sh
-          build/venv/bin/python tools/lobby_test.py
+          tools/ci/test_relay.sh build
+      # side by side (tools/ci/test_relay.sh): the relay's protocol, its lasting rooms (relay/test_rooms.py, in groups),
+      # the software network device (JSON and binary input lines), each scenario of the lasting rooms' lobby with
+      # networked machines on the PC (tools/lobby_test.py); every one with relays of its own, with short time limits
+      - name: the relay's protocol and lasting rooms, the software network device, the lobby
+        run: tools/ci/test_relay.sh -j 8        # (they mostly wait: the relay's time limits, the machines' frames)
       - if: failure()
-        run: tail -100 build/relay.log; tail -100 build/rooms-relay.log || true; tail -100 build/lobby_relay_*.log || true
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-logs
+          path: build/par/
+          retention-days: 7
 
   z80:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).z80
     name: Spectrum and CPC in the Python emulators
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0                        # the v0.3.1 tag, for the mixed-version matches
       - name: toolchain versions
         run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
-      - name: builds (z88dk in Docker)
+      - name: builds (z88dk in Docker; the 48K, 128K, CPC and v0.3.1's 48K side by side), the emulators and the relay
         run: |
           docker pull -q "$Z88DK_IMAGE"
-          export PATH="$PWD/tools/ci/z88dk:$PATH"
-          # side by side (zsdcc takes about 100 s a build), each one's output shown when it is done
-          git worktree add -q build/v031 v0.3.1
-          build() { mkdir -p "$1" && cd "$1" && cmake -DPLATFORM="$2" -DZ80_LIST=OFF "$3" > /dev/null && make > build.log 2>&1 && r=0 || r=$?; cat build.log; return $r; }
-          pids=()
-          for p in zx:zx zx128:zx128 cpc:cpc; do (build build/${p#*:} ${p%%:*} ../../c) & pids+=($!); done
-          (build build/v031/build/zx zx ../../c) & pids+=($!)
-          fail=0; for p in "${pids[@]}"; do wait $p || fail=1; done; exit $fail
-      - name: emulators and the relay
-        run: |
+          tools/ci/test_z80.sh build &
+          b=$!
           python3 -m venv build/venv && build/venv/bin/pip install -q "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow -r relay/requirements.txt
-          (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 > ../build/relay.log 2>&1 &)
-          for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
-      - name: replays, Spectrum
-        run: for r in tests/recordings/*.bnr; do echo "== $r"; build/venv/bin/python tools/replay_zx.py "$r" | tail -1; done
-      - name: Spectrum 128K, the run-ahead's snapshot in bank 4 on its own (parts on the buffer's edges)
-        run: build/venv/bin/python tools/zx128_snap_test.py build/zx128
-      - name: replays, CPC
-        run: for r in tests/recordings/*.bnr; do echo "== $r"; build/venv/bin/python tools/replay_cpc.py "$r" | tail -1; done
-      - name: Spectrum match, 2 players
-        run: QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
-      - name: Spectrum 48K match, 4 players, stack watermark
-        run: PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr QUIET=1 STACK_MIN=150 build/venv/bin/python tools/lockstep_zx.py 600
-      - name: Spectrum 128K match, 4 players, stack watermark
-        run: A_BUILD=build/zx128 B_BUILD=build/zx128 PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr QUIET=1 STACK_MIN=100 build/venv/bin/python tools/lockstep_zx.py 600
-      - name: ZX Spectrum Next matches (the 128K build on a Next with its ESP)
-        run: |
-          A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_NEXT=1 PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr QUIET=1 STACK_MIN=100 build/venv/bin/python tools/lockstep_zx.py 600
-          A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_NEXT=1 NEXT_TIMING=7 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
-          NEXT_HZ=60 A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_NEXT=1 PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr QUIET=1 STACK_MIN=100 build/venv/bin/python tools/lockstep_zx.py 600   # at 60 Hz
-          NEXT_HZ=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 build/venv/bin/python tools/lockstep_zx.py 200   # 60 Hz at 3.5 MHz
-          A_BUILD=build/zx128 B_BUILD=build/zx QUIET=1 A_NEXT=1 build/venv/bin/python tools/lockstep_zx.py 200
-          A_BUILD=build/zx128 B_BUILD=build/zx128 B_NEXT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
-      - name: Run-ahead on the Next and the eLeMeNt at turbo (against 48K lockstep machines), none on a plain 128K (an MB03+'s)
-        run: |
-          A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr QUIET=1 LEAD_MIN=2 LATE_MAX=2 build/venv/bin/python tools/lockstep_zx.py 600
-          A_BUILD=build/zx128 B_BUILD=build/zx PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr QUIET=1 LEAD_MIN=2 LATE_MAX=2 build/venv/bin/python tools/lockstep_zx.py 600
-          A_BUILD=build/zx128 B_BUILD=build/zx A_MB03=1 QUIET=1 LEAD_MAX=0 build/venv/bin/python tools/lockstep_zx.py 300
-          A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_MB03=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
-          A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 build/venv/bin/python tools/lockstep_zx.py 200     # a Next refusing turbo
-          A_BUILD=build/zx128 B_BUILD=build/zx ELEMENT_NO_SPEED=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 build/venv/bin/python tools/lockstep_zx.py 200          # no speed register
-          MODE=0 CLEAR_AT=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 QUIET=1 LEAD_MIN=2 build/venv/bin/python tools/lockstep_zx.py 900   # co-op: a stage's end,
-                                                                                                         # its bonus count, under the run-ahead
-      - name: Spectrum lasting room (matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit)
-        run: |
-          relay() {                               # the relay again, with the given limits
-            pkill -f 'uvicorn relay:app' || true
-            for i in $(seq 50); do nc -z 127.0.0.1 8765 || break; sleep 0.2; done
-            (cd relay && env "$@" ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 >> ../build/relay.log 2>&1 &)
-            for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
-            nc -z 127.0.0.1 8765                  # not back: the step fails here
-          }
-          relay RELAY_COUNTDOWN_S=2
-          MATCHES=3 QUIET=1 build/venv/bin/python tools/lockstep_zx.py
-          CODE=ANNA PLAYER_NAME=ANNA QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
-          JOIN=LIST QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
-          SITOUT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
-          CANCEL=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
-          AWAY=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 100
-          BREAK_AT=40 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
-          MACHINES=4 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 200
-          relay
-      - name: Spectrum link gone silent mid-match, 48K, 128K and Next (A ends with CONNECTION LOST in about 10 s, its players gone on the others, who play on)
-        run: |
-          # the relay with WebSocket pings 5 minutes apart for these: the emulators run slower than
-          # real time, and its default (a ping every 20 s, 20 s to answer) hangs up on the silent
-          # machine before its 10 s (emulated) run out; the other steps keep the default
-          relay() {
-            pkill -f 'uvicorn relay:app' || true
-            for i in $(seq 50); do nc -z 127.0.0.1 8765 || break; sleep 0.2; done
-            (cd relay && ../build/venv/bin/uvicorn relay:app --host 127.0.0.1 --port 8765 "$@" >> ../build/relay.log 2>&1 &)
-            for i in $(seq 50); do nc -z 127.0.0.1 8765 && break; sleep 0.2; done
-            nc -z 127.0.0.1 8765                  # not back: the step fails here
-          }
-          relay --ws-ping-interval 300 --ws-ping-timeout 300
-          CUT_AT=200 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
-          CUT_AT=200 A_BUILD=build/zx128 B_BUILD=build/zx128 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
-          CUT_AT=200 A_BUILD=build/zx128 B_BUILD=build/zx128 A_NEXT=1 B_NEXT=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600
-          CUT_AT=200 MACHINES=4 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 600     # A's players gone on the three others
-          CUT_START=1 QUIET=1 build/venv/bin/python tools/lockstep_zx.py                  # gone from frame 0
-          MODE=0 CLEAR_AT=60 CUT_AT=300 QUIET=1 build/venv/bin/python tools/lockstep_zx.py 900   # co-op: a
-          relay                                                                            # stage cleared, its bonus count, marks nobody
-      - name: CPC match
-        run: build/venv/bin/python tools/lockstep_cpc.py 300
-      - name: BomberNet 0.3.1 (two in a classic room on this relay; against this build both ways, BUILD MISMATCH)
-        run: |
-          A_BUILD=build/v031/build/zx B_BUILD=build/v031/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py 300
-          B_BUILD=build/v031/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py
-          A_BUILD=build/v031/build/zx QUIET=1 build/venv/bin/python tools/lockstep_zx.py
+          wait $b
+      # side by side (tools/ci/test_z80.sh), each match with a relay of its own: replays (Spectrum, CPC), the 128K's
+      # run-ahead snapshot, matches of 2 and 4 players with the stack watermark (48K, 128K, Next at 50 and 60 Hz),
+      # the run-ahead on the Next and the eLeMeNt, the lasting room (matches in a row, a chosen code, the list,
+      # sitting out, cancelling, AWAY, a forfeit), a link gone silent mid-match, the CPC, BomberNet 0.3.1 both ways
+      - name: every test
+        run: tools/ci/test_z80.sh -j 4
       - if: failure()
-        run: tail -100 build/relay.log
+        uses: actions/upload-artifact@v4
+        with:
+          name: z80-logs
+          path: |
+            build/par/
+            build/relay_*.log
+            build/zx_net_*.png
+          retention-days: 7
 
   result:
     name: test result
     if: always()                                # the one check branch protection requires: every job passed or was skipped
     needs: [changes, portable, web, relay, z80]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null
+      - name: what passed, for main (tools/ci/changes.sh)   # a push to main of this very tree runs only the rest
+        if: github.event_name == 'pull_request'
+        env:
+          RUN: ${{ needs.changes.outputs.run }}
+        run: printf '%s\n' "$RUN" > passed.json
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: passed-test-${{ needs.changes.outputs.tree }}
+          path: passed.json
+          retention-days: 30

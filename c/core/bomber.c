@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "game.h"
 #include "data.h"
+#include "version.h"               /* GAME_VERSION, on the title */
 #include <string.h>
 #ifdef HOST
 #include <stdio.h>

@@ -1,5 +1,5 @@
 # A tag vX.Y.Z: the version checked against the game's (GAME_VERSION in
-# c/core/game.h), every target built and every test run (the build and test
+# c/core/version.h), every target built and every test run (the build and test
 # workflows), the files gathered under one naming scheme with their SHA-256
 # sums, and a DRAFT release made for them. Publishing it stays a person's
 # decision (the release page's "Publish").
@@ -20,6 +20,7 @@ jobs:
   version:
     name: the tag matches the game's version
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
@@ -28,13 +29,13 @@ jobs:
       - id: v
         shell: bash
         run: |
-          game=$(sed -n 's/^#define GAME_VERSION "\(.*\)".*/\1/p' c/core/game.h)
-          [ -n "$game" ] || { echo "::error::no GAME_VERSION in c/core/game.h"; exit 1; }
+          game=$(sed -n 's/^#define GAME_VERSION "\(.*\)".*/\1/p' c/core/version.h)
+          [ -n "$game" ] || { echo "::error::no GAME_VERSION in c/core/version.h"; exit 1; }
           [ ${#game} -le 9 ] || { echo "::error::GAME_VERSION over 9 characters (the title's room after MZPICO)"; exit 1; }
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             tag="${GITHUB_REF_NAME#v}"
             echo "tag $tag, GAME_VERSION $game"
-            [ "$tag" = "$game" ] || { echo "::error::tag v$tag but c/core/game.h has GAME_VERSION \"$game\""; exit 1; }
+            [ "$tag" = "$game" ] || { echo "::error::tag v$tag but c/core/version.h has GAME_VERSION \"$game\""; exit 1; }
           else echo "dry run: GAME_VERSION $game"; fi
           echo "version=$game" >> "$GITHUB_OUTPUT"
           case "$game" in *-*) pre=true;; *) pre=false;; esac      # 0.4.0-rc1: a pre-release
@@ -53,6 +54,7 @@ jobs:
     name: draft release
     needs: [version, build, test]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
