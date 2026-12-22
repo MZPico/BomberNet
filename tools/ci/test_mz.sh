@@ -46,4 +46,5 @@ CFG=tools/ci/mz_cfg.sh                      # each task's emulators: a config of
     *) echo "test_mz.sh: no entry '$entry'" >&2; exit 2 ;;
   esac
 } > build/mz_tasks.txt
+[ "$entry" != 'zx mz' ] || export PAR_TIMEOUT=${PAR_TIMEOUT:-1800}   # (the nightly's two matches: 721 s, and again under retry.sh)
 exec python3 tools/ci/par.py --port "${MZ_PORT:-12000}" "$@" build/mz_tasks.txt

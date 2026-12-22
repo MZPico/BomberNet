@@ -113,6 +113,7 @@ NMACH = int(E('MACHINES', 2))
 MODE, CLEAR_AT = int(E('MODE', 1)), int(E('CLEAR_AT', 0))
 NAME = E('PLAYER_NAME', '')
 HP = 16
+TASK = E('TASK', '') and E('TASK') + '_'   # tools/ci/par.py's task: its screenshots apart from the others' (build/zx_net_TASK_A.png)
 SHOTS = {int(v) for v in E('SHOTS', '').split(',') if v}
 UP, DOWN, RIGHT, LEFT, FIRE = 0x01, 0x02, 0x04, 0x08, 0x10
 SETS = ({0x01: 'Q', 0x02: 'A', 0x08: 'O', 0x04: 'P', 0x10: 'SPACE'},      # key set A (local player 1)
@@ -192,7 +193,7 @@ def frames(n, cond=None):
 def until(cond, n, what):
     if not frames(n, cond):
         for m in MS:
-            m.z.screenshot(f'build/zx_net_{m.name}.png')
+            m.z.screenshot(f'build/zx_net_{TASK}{m.name}.png')
             print(f'{m.name}: title_mode {m.r8("_title_mode")} code {m.code()!r} rows ' + ' | '.join(r.strip() for r in m.rows()), flush=True)
         sys.exit(f'FAIL: {what} (not within {n} frames)')
 
@@ -396,7 +397,7 @@ def check(ok, what):
 
 def finish(extra_ok=True):
     for m in MS:
-        m.z.screenshot(f'build/zx_net_{m.name}.png')
+        m.z.screenshot(f'build/zx_net_{TASK}{m.name}.png')
         if m.z.esp: m.z.esp._deliver()
         if m.z.esp: print(f'{m.name}: ESP receive FIFO, bytes lost: {m.z.esp.lost}' + (f', sent with the UART set wrong: {m.z.esp.garbled}' if hasattr(m.z.esp, 'garbled') else ''))
         mem = m.z.read(m.bss, m.top - m.bss, page=0)

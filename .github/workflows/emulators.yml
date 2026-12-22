@@ -54,7 +54,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).pc
     name: PC in DOSBox-X
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -119,7 +119,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).web
     name: browser in Chrome
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -156,7 +156,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).st
     name: Atari ST in Hatari
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -199,7 +199,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).amiga
     name: Amiga in FS-UAE
     runs-on: ubuntu-24.04
-    timeout-minutes: 15   # (about 3 min; an Ubuntu mirror at 250 kB/s once took 8 min for the packages)
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     env:
       AMIGA_MODEL: A1200                        # FS-UAE's own AROS ROM (no download); on an A500 it crashed in a match
     steps:
@@ -292,7 +292,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).atari
     name: Atari XL/XE in atari800
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -483,3 +483,4 @@ jobs:
           name: passed-emulators-${{ needs.changes.outputs.tree }}
           path: passed.json
           retention-days: 30
+          overwrite: true                     # (a re-run of the whole run uploads it again)
