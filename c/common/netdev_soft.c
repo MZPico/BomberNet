@@ -81,7 +81,7 @@ static uint8_t pend, pend_done, pend_err;
  * without an error (a transparent ESP-01, a modem, a packet driver retransmitting) says nothing more, so:
  * the third IDLE since the relay's last line, two heartbeats unanswered, is a link lost (the lobby shows
  * ROOM CLOSED OR CONNECTION LOST; #120). */
-static uint8_t s_unheard;               /* IDLEs sent since the relay's last line */
+uint8_t s_unheard;                      /* IDLEs sent since the relay's last line (public for tests) */
 char outbuf[WS_HDR + WS_LINE_MAX];              /* the frame header goes in front (fmt_input: outbuf + 8) */
 #define out (outbuf + WS_HDR)
 

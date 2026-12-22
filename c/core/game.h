@@ -378,6 +378,7 @@ void draw_bombs(void);
 void players_setup(uint8_t count);            /* activate players 0..count-1 with default inputs */
 void players_stage_reset(void);               /* standing, alive, at their start positions */
 void player_killed(player_t *p);              /* deathmatch credit when a player starts dying */
+extern uint8_t player_flash;              /* (player.c) the drop poses in the picture, a bit per player */
 void players_colours(void);              /* after flush: dying sprites keep the player colour */
 void hud_colours(void);                       /* after flush: each player's lives in the player colour */
 /* The own figures in a network match (display only: not hashed, not in the

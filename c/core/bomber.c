@@ -888,6 +888,7 @@ static void stage_start(void) {
   hit_spawned = hit_pending = 0;
   bonus_revealed = exit_revealed = 0;
   exit_touched = 0;
+  player_flash = 0;                   /* a drop pose of the last match left (BREAK in its frame): not this one's */
   load_stage_params();
   clear_enemies();
   spawn_enemies();
