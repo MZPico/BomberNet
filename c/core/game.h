@@ -266,10 +266,17 @@ extern uint8_t menu_net;          /* NET_OFF / NET_HOST / NET_JOIN (title) */
 extern uint8_t net_active;        /* a lockstep match is running */
 extern uint8_t net_slot, net_slots, net_waiting;   /* net_slots: the room's (the card reads that many slots' input) */
 extern uint8_t net_abort;         /* 0 none, else NETST_INROOM (the relay ended the match) / NETST_DESYNC /
-                                     NETST_DROPPED / NET_ABORT_LOST / NET_ABORT_BREAK */
+                                     NETST_DROPPED / NET_ABORT_LOST / NET_ABORT_FAIL / NET_ABORT_BREAK; also the
+                                     reason a BYE gives the relay (docs/net-protocol.md, "Diagnostics") */
 #define NET_ABORT_BREAK 7          /* BREAK pressed: a forfeit */
 extern uint8_t net_brk_ok;        /* BREAK seen released since the match began: only then it counts */
 #define NET_ABORT_LOST  9          /* no frame for 10 s, or the device lost its link: CONNECTION LOST */
+#define NET_ABORT_FAIL  10         /* a NET command failed (its code in net_err): CONNECTION LOST too */
+extern uint8_t net_err;           /* the match's device error: the failed command's code, else the device's last */
+#ifndef PLAT_NET_NO_STATS          /* (plat_config.h: a machine without the room for them) */
+#define NET_STATS 1
+uint8_t net_stats_put(uint8_t *m);           /* the match's figures, STATS from m[1] on (m[0]: the caller's); its length */
+#endif
 extern char net_code[5];
 uint8_t input_read(uint8_t source);
 uint8_t input_now(uint8_t source) ASM_ARGS;  /* the source's keys down now (input_read: and those held); called by cpu/z80 input_hold */

@@ -8,7 +8,7 @@ reference relay of its own, with short time limits.
   tools/lobby_test.py --list               the scenarios' names
 
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
-forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, members, host,
+forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, lost_match, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
 gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
@@ -21,8 +21,12 @@ state hashes are compared between the machines that played it.
   OLD_NETSIM=c/build/netsim_old   for mismatch: a build with an older BUILD_ID
                                   (tools/build_netsim.sh -DBUILD_ID=0x0604 -o build/netsim_old)
   OLD_RELAY=/path/relay.py        for old_relay: a relay without lasting rooms (v0.3.1's)
+  RELAY_SCRIPT=/path/relay.py     every relay of the run is this one (an older release's: the mixed checks); the
+                                  relay's log of the diagnostics (BYE, STATS, the match's summary) is not checked
+  NETSIM_ALT=...                  machines B and D run this build instead (an older release's: a mixed room)
+  LOBBY_DIAG=0                    the relay's log of the diagnostics not checked (machines of an older release)
 """
-import os, signal, subprocess, sys, threading, time, socket, tempfile
+import os, re, signal, subprocess, sys, threading, time, socket, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
@@ -30,6 +34,10 @@ PORT = int(os.environ.get('RELAY_PORT', 18765))
 NETSIM = os.environ.get('NETSIM') or os.path.join(ROOT, 'c', 'build', 'netsim')
 NETSIM_RA = os.environ.get('NETSIM_RA') or os.path.join(ROOT, 'c', 'build', 'netsim_ra')    # run-ahead (built by gone_ra when missing or older)
 MS = os.environ.get('NETSIM_MS', '20')
+RELAY_SCRIPT = os.environ.get('RELAY_SCRIPT')
+NETSIM_ALT = os.environ.get('NETSIM_ALT')
+DIAG = not RELAY_SCRIPT and os.environ.get('LOBBY_DIAG') != '0'   # the relay of this tree and machines that send
+                                              # the diagnostics: its log of them is checked (LOBBY_DIAG=0: not)
 SPACE, UP, DOWN, RIGHT, LEFT = 0x10, 0x01, 0x02, 0x04, 0x08
 PY = os.path.join(ROOT, 'build', 'venv', 'bin', 'python')
 if not os.path.exists(PY): PY = sys.executable
@@ -38,6 +46,7 @@ if not os.path.exists(PY): PY = sys.executable
 class Relay:
     def __init__(self, port, script=None, **settings):
         self.port = port
+        script = script or RELAY_SCRIPT
         env = dict(os.environ, RELAY_TCP_PORT=str(port + 1), RELAY_TRACE='1', **{k: str(v) for k, v in settings.items()})
         rdir = os.path.dirname(script) if script else os.path.join(ROOT, 'relay')
         mod = os.path.splitext(os.path.basename(script))[0] if script else 'relay'
@@ -58,12 +67,13 @@ LIVE = []                                     # the machines of the running scen
 
 
 class Machine:
-    def __init__(self, name, port, binary=NETSIM, ms=None):
+    def __init__(self, name, port, binary=NETSIM, ms=None, env=None):
         self.name = name
         LIVE.append(self)
+        if NETSIM_ALT and binary == NETSIM and name in ('B', 'D'): binary = NETSIM_ALT
         self.p = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
                                   env=dict(os.environ, NET_RELAY=f'127.0.0.1:{port}', NETSIM_MS=str(ms or MS),
-                                           ASAN_OPTIONS='detect_leaks=0'))
+                                           ASAN_OPTIONS='detect_leaks=0', **(env or {})))
         self.st, self.rows, self.hl = {}, [''] * 8, [0] * 8
         self.lead = 0                         # the run-ahead's largest lead seen (netsim_ra)
         self.aborts = set()                   # every net_abort value seen
@@ -234,6 +244,23 @@ def clear(*ms):
     for m in ms: m.hashes.clear()
 
 
+def relay_log(port):
+    try: return open(os.path.join(ROOT, 'build', f'lobby_relay_{port}.log')).read()
+    except OSError: return ''
+
+
+def logged(port, pattern, secs=5, what=None):
+    """the relay's log has a line matching pattern (a regular expression) within secs; the line. Only with the
+    relay of this tree (DIAG): an older one logs no diagnostics"""
+    if not DIAG: return ''
+    found = []
+    def look():
+        found[:] = [l for l in relay_log(port).splitlines() if re.search(pattern, l)]
+        return found
+    wait(look, secs, what or f'the relay logged /{pattern}/')
+    return found[0]
+
+
 # ---------------- the scenarios ----------------
 
 def basic(port):
@@ -252,6 +279,10 @@ def basic(port):
             end_match((a, b))
             compare((a, b), f'match {k + 1}')
             wait(lambda: a.has('PLAYER 2 WINS THE MATCH') and b.has('PLAYER 2 WINS THE MATCH'), 10, 'the result line')
+            l = logged(port, rf'room {code}: MATCH {k + 1} PLAYER 2 WINS THE MATCH after .*\| slot 0 .* end highest \d+: steps \d+ '
+                             rf'late \d+ waited \d+ net max \d+ ms .*\| slot 1 .* end highest \d+: steps \d+ ', 5,
+                       f'the relay\'s summary of match {k + 1}, both machines\' STATS in it')
+            if k == 0 and l: print('  ' + l[:200] + ' ...', flush=True)
             wait(lambda: any(r.startswith('2 PC') and r.endswith(f' {k + 1}') for r in a.rows), 5, 'B scored ' + str(k + 1))
         print('  ' + a.rows[1] + ' | ' + a.rows[2], flush=True)
     finally:
@@ -460,9 +491,14 @@ def forfeit(port):
     b.brk(True); time.sleep(1.0)
     wait(lambda: b.title() and b.has('MATCH RUNNING - YOU PLAY NEXT'), 10, 'B: in the lobby while A plays on')
     b.brk(False)
+    logged(port, rf'room {code}: BYE match 1 slot {b.get("slot")} pc-dos .* forfeit \(7\) at frame [1-9]\d* err \d+$', 5,
+           'the relay: B\'s forfeit, its BYE')
     assert not a.title(), 'A plays on'
     a.brk(True); time.sleep(0.5); a.brk(False)              # A forfeits too: nobody left
     wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
+    logged(port, rf'room {code}: MATCH 1 NOBODY LEFT - MATCH VOID .*gone forfeit from frame \d+ highest \d+, bye forfeit \(7\)'
+                 rf'.*: steps .*gone forfeit from frame \d+ highest \d+, bye forfeit \(7\).*: steps ', 5,
+           'the relay\'s summary: both forfeits with their BYE and STATS')
     clear(a, b)
     start(a, (a, b))
     end_match((a, b))
@@ -770,6 +806,8 @@ def deaf(port):
         b.brk(True); time.sleep(0.3); b.brk(False)           # nothing heard for 170 frames: BREAK leaves
         wait(b.menu, 5, 'B on the title after BREAK with the relay deaf')
         assert not any('CONNECTION LOST' in l for l in b.log), 'B took the deaf relay for a lost link'
+        logged(port + 30, rf'room {code}: BYE in the lobby slot 1 pc-dos .* deaf-break \(18\) heard (1[7-9]\d|2\d\d) frames ago', 5,
+               'the relay: B\'s BYE, BREAK in a deaf countdown')
     finally:
         px.close(); r.close()
 
@@ -790,9 +828,44 @@ def lost(port):
         wait(lambda: a.has('CONNECTION LOST') and b.has('CONNECTION LOST'), 4 * 64 * int(MS) / 1000 + 5, 'CONNECTION LOST on both')
         print(f'  lost after {time.monotonic() - t:.1f} s (heartbeat {64 * int(MS) / 1000:.2f} s)', flush=True)
         wait(lambda: a.menu() and b.menu(), 10, 'both on the title')
+        os.kill(r.p.pid, signal.SIGCONT)                    # it reads what came meanwhile: the BYEs
+        for s in (0, 1):
+            logged(port + 90, rf'room {code}: BYE in the lobby slot {s} pc-dos .* lobby-lost \(21\) heard \d+ frames ago', 5,
+                   f'the relay: slot {s}\'s BYE, the lobby\'s dead link')
     finally:
         try: os.kill(r.p.pid, signal.SIGCONT)
         except OSError: pass
+        r.close()
+
+
+def lost_match(port):
+    """a link that dies without an error in a match (the relay stopped, its sockets open): no frame for the
+    machines' silence (NETSIM_LOST_MS, 10 s on a real one), CONNECTION LOST on both, and their BYE (silence) and
+    STATS reach the relay once it goes on; the match's summary has them"""
+    r = Relay(port + 60)
+    try:
+        env = {'NETSIM_LOST_MS': '2500'}
+        a, b = Machine('A', port + 60, env=env), Machine('B', port + 60, env=env)
+        code = host(a); join(b, code)
+        start(a, (a, b))
+        time.sleep(1.5)
+        os.kill(r.p.pid, signal.SIGSTOP)                    # silent, its sockets open
+        t = time.monotonic()
+        wait(lambda: a.get('active') == '0' and b.get('active') == '0', 15, 'the match over on both')
+        print(f'  over after {time.monotonic() - t:.1f} s', flush=True)
+        dismiss((a, b), 'CONNECTION LOST dismissed')
+        os.kill(r.p.pid, signal.SIGCONT)                    # it reads what came meanwhile: STATS, the BYEs, the leaves
+        for s in (0, 1):
+            logged(port + 60, rf'room {code}: BYE match 1 slot {s} pc-dos .* silence \(9\) at frame [1-9]\d* err \d+$', 5,
+                   f'the relay: slot {s}\'s BYE, the silence')
+        l = logged(port + 60, rf'room {code}: MATCH 1 (NOBODY|EVERYBODY) LEFT.* \| slot 0 .*gone closed .*, bye silence \(9\).*: steps \d+ '
+                              rf'.*\| slot 1 .*gone closed .*, bye silence \(9\).*: steps \d+ ', 5, 'the relay\'s summary: both BYEs and STATS')
+        if l: print('  ' + l[:200] + ' ...', flush=True)
+    finally:
+        try: os.kill(r.p.pid, signal.SIGCONT)
+        except OSError: pass
+        for m in LIVE: m.close()
+        LIVE.clear()
         r.close()
 
 
@@ -1031,7 +1104,7 @@ def gone_stall(port):
     code = host(a); join(b, code); join(c, code)
     start(a, (a, b, c))
     time.sleep(1.5)
-    cb = bits_of(c)
+    cb, cs = bits_of(c), c.get('slot')
     os.kill(c.p.pid, signal.SIGSTOP)
     t = time.monotonic()
     gone_on((a, b), cb, 15, "C's player gone on A and B")
@@ -1040,10 +1113,15 @@ def gone_stall(port):
     assert 4 <= stall < 9, f'the stall took {stall:.1f} s (the relay waits 5 s for the others to stall)'
     os.kill(c.p.pid, signal.SIGCONT)
     wait(lambda: c.get('active') == '0', 15, 'C: dropped')
+    logged(port, rf'room {code}: BYE match 1 slot {cs} pc-dos .* dropped \(5\) at frame [1-9]\d* err \d+$', 5,
+           'the relay: C\'s BYE after its drop (it closes C a moment later: RELAY_BYE_WAIT_S)')
     dismiss((c,), 'C: CONNECTION LOST dismissed')
     assert not a.title() and not b.title(), (a.st, b.st)
     end_match((a, b), winner=1)
     compare((a, b), 'A and B')
+    l = logged(port, rf'room {code}: MATCH 1 .*\| slot {cs} pc-dos .* gone stall from frame \d+ highest \d+, bye dropped \(5\).*: steps \d+ ', 5,
+               'the relay\'s summary: C lost to the stall rule, its BYE and STATS')
+    if l: print('  ' + l[l.index(f'slot {cs} '):][:180] + ' ...', flush=True)
 
 
 def gone_coop(port):
@@ -1463,7 +1541,7 @@ def tones(port):
 
 
 SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, 'pages': pages, 'sitout': sitout, 'cancel': cancel, 'away': away,
-             'forfeit': forfeit, 'forfeithash': forfeithash, 'forfeithash_ra': forfeithash_ra, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'lost': lost, 'members': members, 'host': hostleave, 'four': four, 'full': full,
+             'forfeit': forfeit, 'forfeithash': forfeithash, 'forfeithash_ra': forfeithash_ra, 'breakhold': breakhold, 'hostforfeit': hostforfeit, 'caps': caps, 'drift': drift, 'spacecaps': spacecaps, 'spaceafter': spaceafter, 'shorttap': shorttap, 'heldspace': heldspace, 'heldaway': heldaway, 'coalesce': coalesce, 'deaf': deaf, 'lost': lost, 'lost_match': lost_match, 'members': members, 'host': hostleave, 'four': four, 'full': full,
              'mismatch': mismatch, 'idle': idle, 'old_relay': old_relay,
              'gone_cut': gone_cut, 'gone_last': gone_last, 'gone_stall': gone_stall, 'gone_coop': gone_coop,
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,

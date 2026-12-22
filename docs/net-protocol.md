@@ -251,7 +251,9 @@ Up (machine to relay):
 | 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4], name[8]` | once, after `room`. `code`: the host's chosen code (ASCII), zeros for a random one; joiners send zeros. `name` (optional, from 0.4.0): the player's name, ASCII `A`-`Z` and `0`-`9`; blanks (`-`, as the game sends its entry, or 0) are dropped. A HELLO of 8 bytes, or a name with any other byte, or one the relay's filter blocks, is no name (see "Names") |
 | 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys`: bits 0x01 UP, 0x02 DOWN, 0x04 RIGHT, 0x08 LEFT, 0x10 SPACE/fire, 0x80 BREAK (only while FLAGS bit 0 is set). The count is the relay messages received since the join, mod 256 |
 | 0x83 END | `83, frame lo, frame hi, hash lo, hash hi, then the game's bytes` | once, when the match is over on this machine. BomberNet: `mode, stage, 4 x (wins, score lo, score hi)`, 19 bytes in all |
-| 0x84 FORFEIT | `84` | BREAK in a match: this machine's players drop out |
+| 0x84 FORFEIT | `84`; from 0.4.0 `84, 07, at lo, at hi, err` (BYE's layout, why 7) | BREAK in a match: this machine's players drop out |
+| 0x85 BYE | `85, why, at lo, at hi, err` | from 0.4.0: why this machine gave up a room or a match, or how it saw the relay end one; logged only (see "Diagnostics") |
+| 0x86 STATS | `86, 1, ...` (19 bytes) | from 0.4.0: once after each match, before its END, FORFEIT or BYE: the machine's figures of it; logged only (see "Diagnostics") |
 
 Down (relay to machine):
 
@@ -301,6 +303,97 @@ leaves the room. Any key clears AWAY.
 | `hash` | as today among the players, for a frame the member has sent input for and within the last 256 frames hashed; others are ignored |
 | `desync` | to the players, once every machine still playing has sent its hash of that frame, or 1 s after the first difference (relay.py: at its next event or tick after that, about 1-2 s); an END or the END wait's deadline meanwhile ends it as the desync, never with a score; then the room goes back to the lobby. The relay reports it, to name the machine: relay.py prints a line (`room ABCD: DESYNC match 2 frame 48 delay 4 (lobby 6) \| slot 0 mz-800 "MZPico netq/1" lockstep 1a2b (prev 32: 0c0d) \| ... \| odd slot 1 zx-spectrum-48k`), the production relay tallies it (`net-desync`: the odd platform and the frame's bucket; `net-desync-mix`: the platforms) and keeps it in its table `net_desyncs` (the last 200). The odd slot is the only one whose hash differs from all the others, which agree, named only when every machine still playing has sent its hash (else `none (n missing)`): none with two machines. With it goes a replay record of the match (relay.py: a second line, `room ABCD: DESYNC replay {...}`; the production relay: the report's `replay`, `null` after a reload during the match): the seed, the SETUP, every slot's input bytes as the relay passed them on, gone markers included, for the first 128 frames, the gone events and every machine's hashes; `tools/desync_replay.py` runs the match offline from it and says which hash is the right one |
 | `pong` | the answer to IDLE: `{"op":"pong"}`. The software device (`netdev_soft.c`) takes the third IDLE since the relay's last line, two heartbeats unanswered, as the link lost (#120): the lobby shows ROOM CLOSED OR CONNECTION LOST |
+
+### Diagnostics
+
+From 0.4.0 a machine tells the relay why it gave up a room or a match, and
+how its match went, so that a failure on a real machine (a stall, a lost
+link) can be told from the relay's side. Both are messages to address 127
+(above), so every device sends them, the MZPico card included (NETMSG, no
+firmware change), and every relay takes them safely: relay.py (rc5 and
+older 0.4.0 builds) and the production relay ignore an unknown kind in
+`up()`, and a FORFEIT's extra bytes; the classic rooms (0.3.1's relay) send
+a `msg` to 127 to nobody. A relay never acts on them: it checks their
+length and layout, logs them and attaches them to its records of the match.
+Where the link is dead they arrive nowhere, which is fine.
+
+**BYE** `85, why, at lo, at hi, err` (5 bytes; a longer one: the rest
+ignored, a shorter one: no BYE). FORFEIT has the same layout with why 7.
+
+| why | name in the log | sent | the machine shows |
+|---|---|---|---|
+| 2 | `relay-ended` | the relay ended the match (the device is back IN_ROOM: NO INPUT, NOBODY LEFT); it stays | the lobby |
+| 4 | `desync` | the relay's `desync`; it stays | the lobby |
+| 5 | `dropped` | in a match the device's state is DROPPED: the relay's `dropped` (the stall rule, a full hold), or the software device's link closed; then it leaves | CONNECTION LOST |
+| 7 | `forfeit` | BREAK in a match (as FORFEIT); it stays | the lobby |
+| 9 | `silence` | no frame for 10 s in a match; then it leaves | CONNECTION LOST |
+| 10 | `net-error` | a NET command failed in a match (`err`: its code); then it leaves | CONNECTION LOST |
+| 0x10 | `lobby-nolink` | in the lobby the device's state is NO LINK; it leaves | NETWORK ERROR 09 |
+| 0x11 | `relay-too-old` | no word from the relay in 3 s after HELLO; it leaves | RELAY TOO OLD |
+| 0x12 | `deaf-break` | BREAK in a countdown with nothing from the relay for 170 lobby frames (LB_DEAF); it leaves | the title |
+| 0x15 | `lobby-lost` | in the lobby the device's state is DROPPED: on the software device the dead-link check (two heartbeats unanswered, #120); the relay's own `dropped` closes the link, so a BYE that arrives is that check (or a card's own drop) | ROOM CLOSED OR CONNECTION LOST |
+
+The why of a match is the game's `net_abort` (core/game.h); the lobby's are
+10h..1Fh. `at`: in a match the frame it was at (frames simulated, agreed),
+in the lobby (10h..1Fh) the lobby frames since the relay's last message (up
+to 255). `err`: the failed command's code (why 10), else the device's last
+error code (`net_status`: on the software device the relay's last `error`
+code, kept from earlier). A join that fails sends nothing: there is no room.
+
+**STATS** `86, 1, steps, late, waited, net max, net sum, ticks, guessed,
+delay, lead, window` (19 bytes: 16-bit values low byte first; byte 1 is the
+layout's version, a relay takes only 1 and ignores bytes past the 19th):
+
+| bytes | name | what |
+|---|---|---|
+| 2-3 | steps | lockstep steps agreed (the run-ahead: agreed frames) |
+| 4-5 | late | steps that took longer than the game's frame: by the clock more than 60 ms (a tick up) since the last one's start, the network's wait included; a run-ahead machine: its frame sync found no time left (`plat_frame_idle` 0) |
+| 6-7 | waited | steps whose input was not there at the first poll |
+| 8-9 | net max | the longest a step spent in its sends and polls (its waits for the network among them), in ticks |
+| 10-11 | net sum | the same summed over the match, in ticks (run-ahead machines: at most FFFFh; the others wrap after 18 min or more) |
+| 12-13 | ticks | the clock's ticks in 10 s (500: a 50 Hz TV frame; 10000: milliseconds); 0: no clock, the times are 0 |
+| 14-15 | guessed | the run-ahead's guessed frames, summed (0 on a lockstep machine) |
+| 16 | delay | the input delay at the end |
+| 17 | lead | the run-ahead's largest lead (frames guessed in one step) |
+| 18 | window | the software device's inputs refused past its window (`net_win_over`, up to 255; 0 on the card) |
+
+The relay's own clock gives the match's length, so the average step and the
+network's part of it follow: steps over the time from `start` to STATS.
+Sent by every machine but the Atari XL (`PLAT_NET_NO_STATS`: no room under
+$B200; it sends BYE). STATS goes before END, FORFEIT or BYE, so that the
+match's summary (below) has it.
+
+**relay.py's log** (always, not only with `RELAY_TRACE`):
+
+- `room ABCD: BYE match 2 slot 1 zx-spectrum-48k "BomberNet" silence (9) at frame 1234 err 0`; `(over)` after the
+  match number when the match has ended; `BYE in the lobby slot 0 ... lobby-lost (21) heard 170 frames ago err 0`;
+  `room LIST: BYE in the list room ...`;
+- the match's summary as it ends (back to the lobby, or the room emptied: `EVERYBODY LEFT`):
+  `room ABCD: MATCH 2 PLAYER 1 WINS THE MATCH after 81.3 s delay 4 (lobby 6) | slot 0 mz-800 "MZPico netq/1" lockstep
+  end highest 1355: steps 1355 late 12 waited 300 net max 640 ms sum 9000 ms avg step 60 ms (net 7) delay 4 lead 0
+  guessed 0 winover 0 | slot 1 element-zx-128k "BomberNet" lockstep gone stall from frame 1200 highest 1199, bye
+  dropped (5) at frame 1201 err 8: steps ...`; each roster member: how it left (end, gone and why, no end), its BYE
+  and STATS of this match if they came;
+- `room ABCD: STATS match 2 (DESYNC - MATCH VOID) slot 1 ...`: a STATS that comes after its match's end (a desync,
+  a void: the relay ended it, the machine's figures follow).
+
+A machine lost to the stall rule or a full hold (`dropped`) leaves the room
+at once, but relay.py closes its connection only `RELAY_BYE_WAIT_S` (2 s)
+later, and takes only STATS and BYE from it meanwhile: a machine that was
+merely slow tells why it stalled.
+
+**For the production relay (net-rooms.js, net-list.js; not done yet).** In
+`up(m, b, now)`: `0x85` and `0x86` beside the other kinds, a FORFEIT of 5
+bytes or more also as a BYE; parse as above (`b.length >= 5`; STATS:
+`b.length >= 19 && b[1] === 1`), never trust a value, use it for nothing
+but the record. Keep the last BYE and STATS on the member's data with the
+room's match number; tally `net-bye` by why's name and platform (as
+`net-problem`); at a match's end (and in the desync report, when they came
+before it) store the per-slot summary as relay.py logs it, e.g. in
+`net_rooms` or a table of its own; a STATS or BYE after the match's end:
+logged with the last match's number and note. In the list room: a BYE
+logged (no room to attach it to). The stall rule's `drop()`: close the
+WebSocket a moment later (relay.py: 2 s), so the BYE and STATS still come.
 
 Members are keyed by connection, not by slot: two members can hold the same
 slot number (one sitting out with its lobby slot, one dealt that slot for

@@ -2372,11 +2372,49 @@ async def t_desync():
               'slot 1 zx-spectrum-128k "-" lockstep frame 41 msg 7000 ms input - lost', "a stall's report line")
 
 
+async def t_diag():
+    """the diagnostics (docs/net-protocol.md, "Diagnostics"): STATS and BYE, well formed or not, and the FORFEIT
+    with the BYE's layout change nothing in a room (any relay: an older one ignores them); in-process, their
+    checks and their log lines"""
+    print("-- diagnostics: STATS, BYE, a FORFEIT with a reason")
+    a, b, c = await lasting_room(3)
+    await start_match([a, b, c])
+    await play([a, b, c], range(6))
+    stats = bytes([0x86, 1]) + b"".join(v.to_bytes(2, "little") for v in (5, 1, 2, 300, 900, 500, 0)) + bytes([3, 0, 0])
+    for m in (bytes([0x85]), bytes([0x85, 9, 1]), bytes([0x85, 0xEE, 0xFF, 0xFF, 0xFF]), bytes([0x86]), bytes([0x86, 2]) + bytes(17),
+              stats[:-1], stats + bytes(13), stats):
+        await c.up(m)                            # (malformed, unknown, too long, then good: logged or not, nothing else)
+    await b.up(stats)
+    await b.up(bytes([0x84, 7, 6, 0, 0]))        # FORFEIT, 0.4.0's: why 7, at frame 6, err 0
+    r = await b.wait(lambda: len(b.ops("room")) == 2 and b.ops("room")[-1])
+    check(r is not None, "a FORFEIT with the BYE's layout forfeits")
+    await play([a, c], range(6, 10))
+    check(await a.wait(lambda: (1, 9, MARK) in a.inputs) and await c.wait(lambda: (1, 6, MARK) in c.inputs),
+          "its markers from F = 6; the match goes on")
+    check(not any(x.ops("error") for x in (a, b, c)) and not any(x.ops("dropped") for x in (a, b, c)),
+          "no error, nobody dropped for any STATS or BYE")
+    await close_all([a, b, c])
+    if not URL_IS_LOCAL:
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import relay
+    check(relay.bye_of(b"\x85\x09\x01") is None and relay.bye_of(bytes([0x84])) is None
+          and relay.bye_of(bytes([0x85, 9, 0x34, 0x12, 7])) == {"why": 9, "at": 0x1234, "err": 7}, "bye_of: the layout, short ones refused")
+    check(relay.stats_of(stats[:-1]) is None and relay.stats_of(bytes([0x86, 2]) + bytes(17)) is None
+          and relay.stats_of(stats + bytes(5))["steps"] == 5, "stats_of: the length and the version checked, more ignored")
+    t = relay.stats_text(relay.stats_of(stats), 0.6)
+    check("net max 6000 ms sum 18000 ms avg step 120 ms (net 3600) delay 3" in t, f"stats_text: ticks to ms: {t}")
+    t = relay.stats_text(dict(relay.stats_of(stats), ticks=0, net_sum=0xFFFF), None)
+    check("net max 300 ticks sum 65535 ticks+" in t and "avg" not in t, f"stats_text: no clock, a sum at its most: {t}")
+    check(relay.bye_text({"why": 0x15, "at": 170, "err": 0}) == "lobby-lost (21) heard 170 frames ago err 0"
+          and relay.bye_text({"why": 99, "at": 5, "err": 1}) == "unknown (99) at frame 5 err 1", "bye_text: lobby, unknown")
+
+
 def all_tests():
     return [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_paced, t_winner_leaves, t_held_keys, t_host_menu, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
-             t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file, t_desync]
+             t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file, t_desync, t_diag]
 
 
 async def main():
