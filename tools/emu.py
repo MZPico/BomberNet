@@ -9,10 +9,25 @@ Usage examples:
 `bench` measures Z80 cycles between successive arrivals at an address
 (the frame flush routine), i.e. the cost of one game frame.
 """
-import argparse, json, os, subprocess, sys, time
+import argparse, json, os, queue, subprocess, sys, threading, time
 
 EMU = os.environ.get('MZ800EMU', os.path.expanduser('~/src/mz800emu/build/build-mz800emu/mz800emu'))
 CPU_HZ = 3546900  # MZ-800 PAL Z80 clock
+# the longest wait for one answer of the emulator, and for one run_until (seconds of wall time): past it the
+# emulator is taken as hung, and the caller gets an error, not a test that never ends (EMU_TIMEOUT)
+TIMEOUT = float(os.environ.get('EMU_TIMEOUT', 120))
+
+
+class EmuTimeout(RuntimeError):
+    pass
+
+
+try:                                                    # (Linux) the emulator killed when the tool that runs it
+    import ctypes, signal                               # ends, stopped for its time (tools/ci/retry.sh) or not
+    _prctl = ctypes.CDLL(None).prctl
+    def _die_with_parent(): _prctl(1, 9)                # SIGKILL, PR_SET_PDEATHSIG (nothing imported in the child)
+except (ImportError, OSError, AttributeError):
+    _die_with_parent = None
 
 
 class Emu:
@@ -24,9 +39,12 @@ class Emu:
                                    '--cfg-dir', os.path.abspath(cfg), '--no-save-ini'],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=self.errlog, text=True, bufsize=1,
-                                  cwd=os.path.dirname(exe))
-        self.req_id = 0
-        self.hello = json.loads(self.p.stdout.readline())
+                                  cwd=os.path.dirname(exe),
+                                  preexec_fn=_die_with_parent)
+        self.req_id = 0; self.hung = False
+        self.lines = queue.Queue()                   # its output, read apart: a wait for it has a time limit
+        threading.Thread(target=self._read, daemon=True).start()
+        self.hello = json.loads(self._line('its hello'))
         self.commands = set(self.hello['commands'])
         # wait until the emulated machine is up
         for _ in range(100):
@@ -34,6 +52,16 @@ class Emu:
             if r.get('success'):
                 break
             time.sleep(0.1)
+
+    def _read(self):
+        for line in self.p.stdout: self.lines.put(line)
+        self.lines.put('')                            # it exited
+
+    def _line(self, what):
+        try: return self.lines.get(timeout=TIMEOUT)
+        except queue.Empty:
+            self.hung = True
+            raise EmuTimeout(f'mz800emu: no answer in {TIMEOUT:.0f} s (waiting for {what})')
 
     def call(self, cmd, data=None, check=True):
         self.req_id += 1
@@ -43,7 +71,7 @@ class Emu:
         self.p.stdin.write(json.dumps(req) + '\n')
         self.p.stdin.flush()
         while True:
-            line = self.p.stdout.readline()
+            line = self._line(f'the answer to {cmd}')
             if not line:
                 self.errlog.flush()
                 tail = open(self.errlog.name).read()[-800:]
@@ -60,11 +88,15 @@ class Emu:
 
     def close(self):
         try:
-            self.call('shutdown', check=False)
+            if not self.hung: self.call('shutdown', check=False)   # (one that gave no answer: killed)
         except Exception:
             pass
-        self.p.stdin.close()
-        self.p.wait(timeout=5)
+        try:
+            if self.hung: raise OSError
+            self.p.stdin.close()
+            self.p.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            self.p.kill(); self.p.wait()
 
     # ---- helpers
     def load_mzf(self, path):
@@ -89,8 +121,11 @@ class Emu:
     def run_frames(self, n):
         return self.data('run', {'frames': n})
 
-    def run_until(self, addr, max_cycles=50_000_000):
-        """Start running until PC == addr and wait for the CPU to stop there."""
+    def run_until(self, addr, max_cycles=50_000_000, max_seconds=None):
+        """Start running until PC == addr and wait for the CPU to stop there (EmuTimeout past max_seconds,
+        default EMU_TIMEOUT: the CPU never got there, its PC then in the message)."""
+        limit = TIMEOUT if max_seconds is None else max_seconds
+        deadline = time.monotonic() + limit
         for _ in range(200):
             r = self.call('run_until_addr', {'addr': addr, 'max_cycles': max_cycles}, check=False)
             if r.get('success'):
@@ -104,6 +139,11 @@ class Emu:
                 r = self.call('get_registers', check=False)
                 if r.get('success') and r['data']['PC'] == addr:
                     return r['data']
+            if time.monotonic() > deadline:
+                self.call('pause', check=False)
+                r = self.call('get_registers', check=False)
+                pc = f'{r["data"]["PC"]:04X}' if r.get('success') else '?'
+                raise EmuTimeout(f'run_until {addr:04X}: not there in {limit:.0f} s (its PC {pc})')
             time.sleep(0.001)
 
     def cycles(self):
