@@ -13,8 +13,9 @@ name: release
 on:
   push:
     tags: ['v*']
-  pull_request:                                 # a dry run when this workflow changes: no release, the files as an artifact
-    paths: ['.github/workflows/release.yml']
+  pull_request:                                 # a dry run when this workflow or the relay setter changes: no release,
+    paths: ['.github/workflows/release.yml', 'tools/set_relay.py']   # the files as an artifact (every build and test:
+                                                                    # tools/ci/changes.sh, called by release)
 
 jobs:
   version:
