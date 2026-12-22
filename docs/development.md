@@ -7,8 +7,8 @@ The continuous integration (GitHub Actions) builds every machine on each pull
 request (`.github/workflows/build.yml`), runs the deterministic tests
 (`test.yml`) and the real emulators (`emulators.yml`, also nightly), and a
 tag `v*` of a commit on main drafts a release with every machine's files
-(`release.yml`), once all three have passed for it and each file has been
-read as its machine reads it (`tools/ci/check_release.py`: the tapes' block
+(`release.yml`), once all three have passed for it (a tag's also runs the
+nightly's tests) and each file has been checked (`tools/ci/check_release.py`: the tapes' block
 checksums, the ADF through amitools' `xdftool`, the D64 through VICE's
 `c1541`, the ST and PC floppies through `fsck.fat` and mtools, the CPC disk's
 CP/M directory, and the relay each names; a pre-release's files patched back

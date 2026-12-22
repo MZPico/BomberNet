@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a release's files the way a machine will read them, without tools/set_relay.py's parsers.
+"""Check a release's files, their containers read back by tools of their own, without tools/set_relay.py's parsers.
 
   tools/ci/check_release.py DIR HOST:PORT
 
