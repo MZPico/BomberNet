@@ -95,6 +95,7 @@ check('a new recording: the same', runs(['tests/recordings/new.bnr']), runs(['te
 for wf in JOBS:
     check(f'{wf}.yml: that workflow, all of it', runs([f'.github/workflows/{wf}.yml']), {r for r in every if r.startswith(wf + '.')})
 check('release.yml: none of the three (its own dry run)', runs(['.github/workflows/release.yml']), set())
+check('check_release.py: none of the three (the release dry run)', runs(['tools/ci/check_release.py']), set())
 check('set_relay.py: the matches whose tools import it (and the release dry run)', runs(['tools/set_relay.py']), {
     'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64'} | cross_all)
 check('test_z80.sh: the Z80 tests', runs(['tools/ci/test_z80.sh']), {'test.z80'})

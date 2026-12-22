@@ -38,8 +38,9 @@ them: the relay (`relay/`) the jobs that start one (no builds, no replays
 alone), a recording the replays, a workflow file its own jobs, a script in
 `tools/ci/` the jobs that run it, a file in `c/common/` the platforms that
 compile it; `c/core/`, the CI's rules and pins, and any path no rule knows
-run everything. A change to `release.yml` or `tools/set_relay.py` also runs
-the release's dry run (every build and test).
+run everything. A change to `release.yml`, `tools/set_relay.py` or
+`tools/ci/check_release.py` also runs the release's dry run (every build and
+test, the emulators' too).
 The rules are in `tools/ci/affected.py` (their cases in
 `tools/ci/test_affected.py`), and
 `tools/ci/affected.py --explain < files` shows each file's rule and what a

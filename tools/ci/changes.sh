@@ -6,8 +6,9 @@
 #    tree's hash: the same files, workflows included): its gate job ("... result") left their list as the artifact
 #    passed-WORKFLOW-TREE (pull requests from this repository only, not forks);
 #  - the nightly run, a manual one, a tag's release run all of them, and so does the release workflow's dry run
-#    (a pull request that changes release.yml or tools/set_relay.py: it calls build.yml and test.yml, whose
-#    "what changed" then sees the caller's name, release, and the caller's pull_request event).
+#    (a pull request that changes release.yml, tools/set_relay.py or tools/ci/check_release.py: it calls build.yml,
+#    test.yml and emulators.yml, whose "what changed" then sees the caller's name, release, and the caller's
+#    pull_request event).
 set -euo pipefail
 wf=$1
 cd "$(dirname "$0")/../.."

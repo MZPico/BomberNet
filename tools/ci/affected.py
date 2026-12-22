@@ -52,6 +52,7 @@ RULES = [
     (r'^tools/ci/(affected\.py|test_affected\.py|changes\.sh|toolchains\.env)$', ALL, "the CI's rules or its pinned toolchains"),
     (r'^\.github/workflows/(build|test|emulators)\.yml$', None, 'the workflow: its jobs'),
     (r'^\.github/workflows/release\.yml$', {'wf:release'}, "the release: its own dry run (release.yml's pull_request paths)"),
+    (r'^tools/ci/check_release\.py$', {'wf:release'}, "the release files' check: the release's dry run alone (release.yml's paths)"),
     (r'^c/core/version\.h$', P(PLATFORMS, 'build'), 'GAME_VERSION alone: every build (the title, the sizes)'),
     # c/common: the platforms that compile each file (c/CMakeLists.txt, tools/build_*.py, the host scripts)
     (r'^c/common/(netdev_soft\.c|ws\.h|tcp\.h)$', P(SOFTNET, ['build', 'net']) | {'lint'},
