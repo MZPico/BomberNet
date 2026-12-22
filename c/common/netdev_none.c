@@ -3,6 +3,7 @@
 #include "netdev.h"
 
 uint8_t net_device = NETDEV_NONE;
+uint8_t net_win_over;
 
 void net_detect(void) { net_device = NETDEV_NONE; }
 uint8_t net_status(net_status_t *st) { st->state = NETST_NOLINK; return 9; }

@@ -42,4 +42,5 @@ uint8_t net_poll(uint16_t frame, uint16_t *avail, uint8_t keys[NET_SLOTS * NET_B
 uint8_t net_hash(uint16_t frame, uint16_t hash);
 uint8_t net_msg_send(uint8_t to, const uint8_t *data, uint8_t len);
 uint8_t net_msg_recv(uint8_t *from, uint8_t *data);                       /* returns len (0 = none) */
+extern uint8_t net_win_over;    /* inputs refused past the device's window, up to 255 (the software device; 0 on a card) */
 #endif

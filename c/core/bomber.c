@@ -521,6 +521,11 @@ static void title_frame(void) {
 #define UP_KEYS    0x82
 #define UP_END     0x83
 #define UP_FORFEIT 0x84
+#define UP_BYE     0x85               /* why this machine gave up, or saw the match end (docs/net-protocol.md, "Diagnostics") */
+#define UP_STATS   0x86               /* the match's figures (netplay.c) */
+#define BYE_LOBBY  0x10               /* a BYE from the lobby: 10h | the device's state (NOLINK, DROPPED) */
+#define BYE_OLD    0x11               /* RELAY TOO OLD: no word since HELLO */
+#define BYE_DEAF   0x12               /* BREAK left a countdown deaf for LB_DEAF frames */
 #define DN_LINE    1
 #define DN_SETUP   2
 #define DN_GO      3
@@ -701,10 +706,25 @@ static uint8_t lobby_enter_code(char *buf, uint8_t len) {
   }
 }
 
-/* leave the room; the device keeps its message queue, so drain it: a line
+/* BYE (FORFEIT for BREAK): [code, why, at (16 bits), err] for the relay's log. In a match (why under 10h:
+ * net_abort) at is its frame, err net_err; in the lobby the frames since the relay's last message, and the
+ * device's last error. A dead link takes it nowhere, which is fine */
+static net_status_t lb_st;
+static void lb_bye(uint8_t why) {
+  static uint16_t at;
+  lb_msg[0] = why == NET_ABORT_BREAK ? UP_FORFEIT : UP_BYE;
+  lb_msg[1] = why;
+  at = frame_no; lb_msg[4] = net_err;
+  if (why & BYE_LOBBY) { at = lb_deaf; lb_msg[4] = lb_st.last_error; }
+  lb_msg[2] = (uint8_t)at; lb_msg[3] = (uint8_t)(at >> 8);
+  net_msg_send(RELAY, lb_msg, 5);
+}
+
+/* leave the room (why: a BYE first, 0 none); the device keeps its message queue, so drain it: a line
  * from this room must not be counted in the next */
-static void lobby_leave(void) {
+static void lobby_leave(uint8_t why) {
   uint8_t from;
+  if (why) lb_bye(why);
   net_leave();
   while (net_msg_recv(&from, lb_msg)) {}
 }
@@ -748,7 +768,6 @@ static uint8_t lobby_open(void) {
  * FLAGS change and since the lobby began (a press held across must not act
  * twice: sit out, then leave). */
 static uint8_t lobby(void) {
-  static net_status_t st;
   uint8_t len, from, k, r;
   uint16_t seed, start;
   lb_setup = lb_brk = lb_ack = 0;     /* (a press before a match or a leave is no press here) */
@@ -797,33 +816,33 @@ static uint8_t lobby(void) {
       lb_ack = lb_ans = 0;
     }
     if (lb_go) {                      /* leave the list, join the room; full meanwhile: the list again */
-      lobby_leave();
+      lobby_leave(0);
       r = lobby_join(net_code);
       if (r == 7) { lb_ack = 0; r = lobby_join("LIST"); }   /* (the list's lines answer nothing) */
       if (r) return 0;
       continue;
     }
-    net_status(&st);
-    if (st.state == NETST_DROPPED || st.state == NETST_NOLINK) {
-      lobby_leave();
-      if (st.state == NETST_DROPPED) lobby_message("ROOM CLOSED", "OR CONNECTION LOST"); else lobby_error(9);
+    net_status(&lb_st);
+    if (lb_st.state == NETST_DROPPED || lb_st.state == NETST_NOLINK) {
+      lobby_leave(BYE_LOBBY | lb_st.state);
+      if (lb_st.state == NETST_DROPPED) lobby_message("ROOM CLOSED", "OR CONNECTION LOST"); else lobby_error(9);
       return 0;
     }
-    if (st.state == NETST_RUNNING && lb_setup && net_ready(1, &seed, &start) == 0 && seed != 0xffff) {
+    if (lb_st.state == NETST_RUNNING && lb_setup && net_ready(1, &seed, &start) == 0 && seed != 0xffff) {
       match_seed = seed;
       lb_clear();                     /* the lines of before the match are stale after it */
-      net_slot = st.slot;             /* the relay deals the slots anew for each match */
+      net_slot = lb_st.slot;          /* the relay deals the slots anew for each match */
       menu_players = net_total;
       return 1;
     }
     if (!lb_heard && ++lb_wait >= LB_OLD) {
-      lobby_leave();
+      lobby_leave(BYE_OLD);
       lobby_message("RELAY TOO OLD", "");
       return 0;
     }
     lobby_frame();
 #ifdef HOST
-    if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby state=%u count=%u flags=%u setup=%u row5=%s\n", st.state, lb_count, lb_flags, lb_setup, lobby_lines[5]);
+    if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby state=%u count=%u flags=%u setup=%u row5=%s\n", lb_st.state, lb_count, lb_flags, lb_setup, lobby_lines[5]);
 #endif
     k = lobby_keys;
     lb_held &= lb_now;                /* let go, at a read or in between: a press again (SPACE held from a
@@ -834,7 +853,8 @@ static uint8_t lobby(void) {
       k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE: its SPACE counts */
       lb_held |= (uint8_t)(lobby_keys & KEY_SPACE);   /* only after it was let go, CAPS SHIFT let go first or not) */
       if (lb_brk) {
-        if (!(lb_flags & FLAG_BREAK) || lb_deaf >= LB_DEAF) { lobby_leave(); return 0; }
+        if (!(lb_flags & FLAG_BREAK)) { lobby_leave(0); return 0; }
+        if (lb_deaf >= LB_DEAF) { lobby_leave(BYE_DEAF); return 0; }
         k |= KEY_BREAK;               /* one press, sent: it acts again only after a release */
         lb_brk = 0;
       }
@@ -1134,7 +1154,7 @@ static void run_match(void) {
 /* A local game, or network matches in a row: after each one the room's
  * lobby, until this machine leaves the room */
 static void run_game(void) {
-  uint8_t reason, len;
+  uint8_t reason;
   for (;;) {
     net_abort = net_waiting = net_brk_ok = brk_off = 0;   /* an aborted network match must not end this one */
     if (menu_net != NET_OFF && net_device == NETDEV_NET) {
@@ -1145,15 +1165,19 @@ static void run_game(void) {
     if (!net_active) return;
     reason = net_abort;
     net_active = net_abort = 0;
-    if (reason == NETST_DROPPED || reason == NET_ABORT_LOST) {   /* the link lost, or the relay gave up on us */
-      lobby_leave();
-      show_message("CONNECTION LOST", "PRESS FIRE");
-      return;
-    }
-    len = 0;
-    if (reason == NET_ABORT_BREAK) {  /* a forfeit: our players drop out, the others play on */
-      lb_msg[0] = UP_FORFEIT; len = 1;
-    } else if (!reason) {             /* the end as this machine saw it: the relay compares and scores */
+#ifdef NET_STATS
+    lb_msg[0] = UP_STATS;             /* the match's figures, before what ends it on the relay */
+    net_msg_send(RELAY, lb_msg, net_stats_put(lb_msg));
+#endif
+    if (reason) {                     /* why: a forfeit (our players drop out, the others play on), a lost
+                                         link, or the relay ended it (a desync, nobody left; the lines say why) */
+      lb_bye(reason);
+      if (reason == NETST_DROPPED || reason >= NET_ABORT_LOST) {   /* the link lost, or the relay gave up on us */
+        lobby_leave(0);
+        show_message("CONNECTION LOST", "PRESS FIRE");
+        return;
+      }
+    } else {                          /* the end as this machine saw it: the relay compares and scores */
       static uint8_t i, *m;
       lb_msg[0] = UP_END;
       lb_msg[1] = (uint8_t)frame_no; lb_msg[2] = (uint8_t)(frame_no >> 8);
@@ -1162,9 +1186,8 @@ static void run_game(void) {
       for (i = 0, m = lb_msg + 7; i < MAX_PLAYERS; i++, m += 3) {
         m[0] = players[i].wins; m[1] = (uint8_t)players[i].score; m[2] = (uint8_t)(players[i].score >> 8);
       }
-      len = 19;
-    }                                 /* (else the relay ended it: a desync, nobody left; the lines say why) */
-    if (len) net_msg_send(RELAY, lb_msg, len);
+      net_msg_send(RELAY, lb_msg, 19);
+    }
     title_init();
     lb_clear();
     if (!lobby()) return;

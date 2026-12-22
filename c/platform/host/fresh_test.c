@@ -60,6 +60,7 @@ static uint8_t keys_of(unsigned f, unsigned s) {    /* directions, now and then 
   return (uint8_t)((v & 0x0f) | (((v >> 8) & 15) == 0 ? KEY_SPACE : 0));
 }
 uint8_t net_device = NETDEV_NET;
+uint8_t net_win_over;                    /* (netdev.h: STATS reads it) */
 void net_detect(void) {}
 uint8_t net_status(net_status_t *st) { memset(st, 0, sizeof *st); st->state = NETST_RUNNING; return 0; }
 uint8_t net_create(uint16_t b, uint8_t s, const uint8_t *x, uint8_t l, char c[5], uint8_t *sl) { (void)b; (void)s; (void)x; (void)l; (void)c; (void)sl; return 10; }
