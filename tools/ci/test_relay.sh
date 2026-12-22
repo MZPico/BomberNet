@@ -28,7 +28,7 @@ LOBBY="aftermatch=50 stepsound=46 members=41 away=40 basic=39 guess_ra=36 names=
   shorttap=26 gone_coop=25 gone_stall=24 permanent=23 decided_break=23 tones=22 gone_last=22 coop_switch_ra=21
   coop_switch=21 hostforfeit=19 forfeit=19 enter=18 permhost=17 heldaway=17 gone_ra=17 gone_cut=17 delay8=17
   ra_roundend=16 host=16 gone_p1=16 chosen=16 cancel=16 drift=15 list=12 forfeithash_ra=11 pages=10 idle=10 rename=9
-  forfeithash=9 deaf=8 mismatch=7 full=7 breakhold=7 spacecaps=5 heldspace=5 caps=5"
+  forfeithash=9 deaf=8 lost=12 mismatch=7 full=7 breakhold=7 spacecaps=5 heldspace=5 caps=5"
 tasks() {
   python3 - "$ROOMS" "$LOBBY" <<'EOF'
 import subprocess, sys

@@ -34,7 +34,7 @@ static unsigned pred_d;                   /* SIM_PREDICT (below) */
 static unsigned long pred_checked, pred_wrong, pred_unexplained;
 static uint8_t vram[SCREEN_CELLS], vattr[SCREEN_CELLS];
 static unsigned max_stage, deaths, exits, cleared, kills, bricks_burnt;
-static uint8_t last_lives, last_stage, last_enemies;
+static uint8_t last_lives, last_stage, last_enemies, last_title = 1;
 
 /* ---- scripted deathmatch scenario (SIM_DM=1): P1 bombs P2 in the corner ---- */
 static int scenario;
@@ -55,12 +55,14 @@ static uint8_t scn_keys(void) {
   return 0;
 }
 
+static uint8_t brk_done;                  /* SIM_BREAK_DYING (below): BREAK pressed */
+
 /* ---- key bot ---- */
 static uint8_t bot_keys, bot_hold;
 
 uint8_t plat_keys_a(void) {
   if (scenario) return scn_keys();
-  if (title_mode) return (frames & 1) ? KEY_SPACE : 0;   /* press/release SPACE */
+  if (title_mode) return (frames & 1) && !brk_done ? KEY_SPACE : 0;   /* press/release SPACE (SIM_BREAK_DYING: stays) */
   if (bot_hold == 0) {
     uint8_t r = rand() & 15;
     bot_hold = 4 + (rand() & 31);
@@ -74,7 +76,17 @@ uint8_t plat_keys_a(void) {
 
 uint8_t plat_keys_b(void) { return (scenario || menu_net) ? 0 : (uint8_t)(rand() & 0x1f); }
 uint8_t plat_key_char(void) { return 0; }
-uint8_t plat_break(void) { return 0; }
+/* SIM_BREAK_DYING=1: BREAK as soon as a figure is dying (a local game left in its death animation, #122);
+ * then 100 title frames, counting the cells players_colours colours in them (none: the title has no figures) */
+static uint8_t brk_dying;
+static unsigned long brk_title, title_painted;
+uint8_t plat_break(void) {
+  unsigned i;
+  if (!brk_dying || brk_done || title_mode) return 0;
+  for (i = 0; i < MAX_PLAYERS; i++)
+    if (players[i].active && !players[i].life_lost && players[i].state >= P_DYING) { brk_done = 1; return 1; }
+  return 0;
+}
 #ifdef PLAT_RUNAHEAD
 uint8_t plat_frame_idle = 20;             /* (a run-ahead build, -DPLAT_RUNAHEAD: for SIM_PREDCHECK of a run-ahead dump) */
 #endif
@@ -228,6 +240,12 @@ void flush_screen(void) {
     vram_writes++;
   }
   if (!title_mode) for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0;
+  if (getenv("SIM_SEEDS") && !title_mode && last_title) printf("game seed %04x\n", match_seed);   /* a game's first flush (#123) */
+  last_title = title_mode;
+  if (brk_done && title_mode && ++brk_title == 100) {
+    printf("break_dying: %lu title frames, %lu cells coloured in them\n", brk_title, title_painted);
+    exit(title_painted ? 3 : 0);
+  }
   if (stage > max_stage) max_stage = stage;
   if (players[0].lives < last_lives) deaths++;
   if (exit_touched && !title_mode) exits++;
@@ -254,6 +272,7 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
   static const uint8_t attrs[MAX_PLAYERS] = {0x40, 0x60, 0x70, 0x10};
   vattr[y * SCREEN_W + x] = (player & PLAYER_FLASH) ? ((player & 3) == 3 ? 0x70 : 0x10) : attrs[player & 3];
   painted[y * SCREEN_W + x] = (uint8_t)(0x80 | player);
+  if (title_mode && brk_done) title_painted++;
   if (host_own && !title_mode && shadow_vram[y * SCREEN_W + x] == 0xff) {   /* a cell coloured from a forgotten code */
     if (own_bad < 5) printf("own: frame %u, cell %u,%u coloured with its code forgotten\n", frame_no, x, y);
     own_bad++;
@@ -527,6 +546,7 @@ static void setup_from_env(void) {
   if ((v = getenv("SIM_HASH"))) hash_period = (uint8_t)atoi(v);
   if ((v = getenv("SIM_OWN"))) host_own = (uint8_t)strtoul(v, 0, 0);
   own_long = getenv("SIM_OWN_LONG") != 0;
+  brk_dying = getenv("SIM_BREAK_DYING") != 0;
   stub_net = getenv("SIM_NET") != 0;
   if ((v = getenv("SIM_NET_HOST"))) { stub_net = 1; menu_net = NET_HOST; menu_local = menu_players; }   /* all seats local: the stub has no joiners */
   if (menu_players > 2) joy_type = JOY_800;

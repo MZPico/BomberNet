@@ -176,6 +176,8 @@ there) and no BREAK: now BOMB (Space), and BREAK (Escape, which mz800emu
 maps to the MZ's BREAK) as an extra button, which that page puts in the
 top-left corner, away from BOMB.
 
-**Not done**: the game does not show the delay it settles on; a hidden tab
-is throttled by the browser (its timers once a second), so a player who
-switches tabs stalls the match until they come back.
+**Not done**: the game does not show the delay it settles on. A hidden tab
+is throttled by the browser (its timers once a second); in a network match a
+tab hidden for 5 s gives up as BREAK does (`plat_break`, #118): a forfeit, the
+others play on (not in the lobby or a local game; `tools/web_match.py` with
+`HIDE=1` tests it).
