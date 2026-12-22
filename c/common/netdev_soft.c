@@ -38,11 +38,7 @@ uint8_t net_device;
 #define IN_WIN(frame) ((frame) >= s_base && (uint16_t)((frame) - s_next) < WIN)
 /* one past it (not one already complete): counted, up to 255 */
 #define WIN_OVER(frame) do { if ((frame) >= s_base && net_win_over != 0xff) net_win_over++; } while (0)
-#ifdef NET_BINARY_INPUT          /* plat_config.h: the input lines as binary messages (the relay's bin=1) */
-#define BIN_ARG "&bin=1"
-#else
-#define BIN_ARG ""
-#endif
+#define BIN_ARG "&bin=1"         /* the input lines as binary messages, both ways (docs/net-protocol.md) */
 #if defined(NET_PLATFORM_AT)     /* the "&pf=<id>" a driver wrote at this address (the 128K tape: bank6.c) */
 #define PF_ARG ""
 #define PF_PUT(p) put_s(p, (const char *)NET_PLATFORM_AT)
@@ -64,7 +60,7 @@ static char path[52];
 
 static uint8_t s_state, s_slot, s_ready, s_err, s_slots, s_full, s_started;
 uint8_t s_members;             /* public for tests */
-uint8_t s_nbytes;              /* public for the assembly: bytes per slot, base of the window */
+uint8_t s_nbytes;              /* bytes per slot (the room's) */
 static uint16_t s_seed, s_start;
 uint16_t s_base;               /* the first frame not complete (every slot's input in) */
 uint16_t s_next;               /* the first frame not dealt yet (net_poll gave it out) */
@@ -82,7 +78,7 @@ static uint8_t pend, pend_done, pend_err;
  * the third IDLE since the relay's last line, two heartbeats unanswered, is a link lost (the lobby shows
  * ROOM CLOSED OR CONNECTION LOST; #120). */
 uint8_t s_unheard;                      /* IDLEs sent since the relay's last line (public for tests) */
-char outbuf[WS_HDR + WS_LINE_MAX];              /* the frame header goes in front (fmt_input: outbuf + 8) */
+char outbuf[WS_HDR + WS_LINE_MAX];              /* the frame header goes in front (out: outbuf + WS_HDR) */
 #define out (outbuf + WS_HDR)
 
 /* ---------------- text helpers ---------------- */
@@ -158,15 +154,6 @@ static void frames_clear(void) {
   memset(data, 0, sizeof(data));
 }
 
-static void store_input(uint16_t frame, uint8_t slot, const char *hex) {
-  uint8_t i;
-  if (slot >= NET_SLOTS) return;
-  if (!IN_WIN(frame)) { WIN_OVER(frame); return; }
-  i = (uint8_t)frame & (WIN - 1);
-  hex_decode(hex, data[i][slot], NET_BYTES);
-  have[i] |= (uint8_t)(1 << slot);
-}
-
 /* highest frame up to which every frame is complete, 0xffff = none */
 static uint16_t avail_frame(void) {
   uint8_t full = s_full ? s_full : (uint8_t)((1 << s_slots) - 1);
@@ -177,67 +164,6 @@ static uint16_t avail_frame(void) {
   return s_base ? s_base - 1 : 0xffff;
 }
 
-/* ---------------- the per-frame path, kept short for the Z80 ----------------
- * Every frame sends one input line and receives one per other device; the
- * generic parser above costs several milliseconds a line on a 3.5 MHz Z80.
- * Input lines are therefore built and read in one pass, on static data. */
-
-#if defined(NET_BINARY_INPUT)              /* the input lines are binary messages: no text */
-#elif !defined(CPU_ASM_NETLINE)            /* cpu/z80/netline.c on the Z80 machines */
-static const char *fp;
-static uint16_t fv;
-
-static uint8_t fnum(void) {                /* next unsigned number after fp -> fv; 0 = none */
-  while (*fp && (uint8_t)(*fp - '0') > 9) fp++;
-  if (!*fp) return 0;
-  fv = 0;
-  while ((uint8_t)(*fp - '0') <= 9) fv = (uint16_t)((fv << 3) + (fv << 1) + (uint8_t)(*fp++ - '0'));
-  return 1;
-}
-
-/* {"op":"input","frame":F,"slot":S,"data":"hex"} (both relays keep this
- * order; spaces allowed). 1 = handled, 0 = let the generic parser try. */
-static uint8_t fast_input(const char *l) {
-  uint16_t frame;
-  uint8_t slot, i, *d, hi;
-  fp = l;
-  while (*fp && *fp != ':') fp++;           /* after "op" */
-  while (*fp == ':' || *fp == ' ' || *fp == '"') fp++;
-  if (*fp != 'i') return 0;
-  if (!fnum()) return 0;
-  frame = fv;
-  if (!fnum() || fv >= NET_SLOTS) return 0;
-  slot = (uint8_t)fv;
-  while (*fp && *fp != ':') fp++;           /* "data" */
-  while (*fp == ':' || *fp == ' ' || *fp == '"') fp++;
-  if (!IN_WIN(frame)) { WIN_OVER(frame); return 1; }
-  i = (uint8_t)frame & (WIN - 1);
-  d = data[i][slot];
-  for (hi = 0; hi < NET_BYTES && fp[0] && fp[1] && fp[0] != '"'; hi++, fp += 2)
-    d[hi] = (uint8_t)((hexval(fp[0]) << 4) | hexval(fp[1]));
-  have[i] |= (uint8_t)(1 << slot);
-  return 1;
-}
-
-/* the input line for frame fi_frame from fi_keys into out */
-static uint16_t fi_frame;
-static const uint8_t *fi_keys;
-static void fmt_input(void) {
-  static const char dg[] = "0123456789abcdef";
-  char *q;
-  uint8_t k;
-  strcpy(out, "{\"op\":\"input\",\"frame\":");
-  q = put_u(out + strlen(out), fi_frame);
-  memcpy(q, ",\"data\":\"", 9); q += 9;
-  for (k = 0; k < s_nbytes; k++) { *q++ = dg[fi_keys[k] >> 4]; *q++ = dg[fi_keys[k] & 15]; }
-  *q++ = '"'; *q++ = '}'; *q = 0;
-}
-#else
-#include "cpu.h"
-uint16_t fi_frame;            /* public: the assembly refers to them */
-const uint8_t *fi_keys;
-#endif
-
 static void link_lost(void) {
   if (s_state >= NETST_INROOM && s_state != NETST_DROPPED) s_state = NETST_DROPPED;
   s_started = 0;
@@ -247,14 +173,8 @@ static void link_lost(void) {
 static void handle_line(const char *l) {
   char op[10], hex[34];
   uint16_t v;
-#ifndef NET_BINARY_INPUT
-  if (fast_input(l)) return;
-#endif
   jstr(l, "\"op\"", op, sizeof(op));
-  if (!strcmp(op, "input")) {                          /* the frequent one first */
-    jstr(l, "\"data\"", hex, sizeof(hex));
-    store_input(jint(l, "\"frame\"", 0), (uint8_t)jint(l, "\"slot\"", 0xff), hex);
-  } else if (!strcmp(op, "room")) {
+  if (!strcmp(op, "room")) {           /* (no "input": with bin=1 the relays send the input lines binary) */
     v = jint(l, "\"slot\"", 0xffff);
     jstr(l, "\"code\"", s_code, sizeof(s_code));
     s_slots = (uint8_t)jint(l, "\"slots\"", s_slots);
@@ -297,8 +217,8 @@ static void handle_line(const char *l) {
   }
 }
 
-#ifdef NET_BINARY_INPUT
-/* a binary input line: [slot, frame lo, frame hi, keys] */
+/* a binary input line: [slot, frame lo, frame hi, keys]; the per-frame path, kept short for the Z80
+ * (a JSON line takes 10 to 20 ms on a 3.5 MHz Z80) */
 static void bin_input(const uint8_t *b, uint8_t n) {
   uint16_t frame;
   uint8_t i;
@@ -310,7 +230,6 @@ static void bin_input(const uint8_t *b, uint8_t n) {
   memcpy(data[i][b[0]], b + 3, n < NET_BYTES ? n : NET_BYTES);
   have[i] |= (uint8_t)(1 << b[0]);
 }
-#endif
 
 /* A JSON line takes 10 to 20 ms on a 3.5 MHz Z80, and the lobby's burst
  * after a match is many: the keys pressed meanwhile are held for the game's
@@ -323,13 +242,9 @@ static void line(const char *l) {
 
 static void pump(void) {
   const char *l;
-#ifdef NET_BINARY_INPUT
   while ((l = ws_poll()) != 0)
     if (ws_bin) bin_input((const uint8_t *)l, ws_len);
     else line(l);
-#else
-  while ((l = ws_poll()) != 0) line(l);
-#endif
   if (ws_lost) { ws_lost = 0; link_lost(); }
 }
 
@@ -433,18 +348,12 @@ uint8_t net_send(uint16_t frame, const uint8_t keys[NET_BYTES]) {
     memcpy(data[i][s_slot], keys, NET_BYTES);
     have[i] |= (uint8_t)(1 << s_slot);
   }
-#ifdef NET_BINARY_INPUT
   {                                                   /* [frame lo, frame hi, keys] */
     uint8_t *b = (uint8_t *)out;
     b[0] = (uint8_t)frame; b[1] = (uint8_t)(frame >> 8);
     memcpy(b + 2, keys, s_nbytes);
     return ws_send_bin(b, (uint8_t)(2 + s_nbytes)) ? E_FULL : 0;
   }
-#else
-  fi_frame = frame; fi_keys = keys;
-  fmt_input();
-  return send_line() ? E_FULL : 0;
-#endif
 }
 
 uint8_t net_poll(uint16_t frame, uint16_t *avail, uint8_t keys[NET_SLOTS * NET_BYTES]) {

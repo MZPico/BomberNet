@@ -6,7 +6,6 @@
 #define PLAT_JOY_TYPES 2
 #define PLAT_HASH_PORTABLE 1    /* the state hash field by field (core/game.c): Watcom pads structures */
 #define PLAT_RUNAHEAD 1         /* a frame ahead of the agreed one in a match (docs/rollback-plan.md) */
-#define NET_BINARY_INPUT 1      /* input lines as binary messages (the relay's bin=1) */
 #define NET_PLATFORM "pc-dos"   /* the relay's statistics: &pf= (docs/net-protocol.md) */
 uint32_t pc_ms(void);           /* milliseconds (plat_pc.c): the match's silence (core/netplay.c) */
 #define PLAT_CLOCK16 pc_ms()

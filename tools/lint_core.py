@@ -29,7 +29,7 @@ blank = lambda src: CODE.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), src)
 marked = {}                                               # name -> every marker its prototypes carry
 for f in HEADERS + FILES:
     for m in PROTO.finditer(blank(open(f, encoding='latin-1').read())): marked.setdefault(m.group(1), set()).add(m.group(2))
-C_ALT = {('core/player.c', 'step_tone'), ('common/netdev_soft.c', 'fast_input')}   # the C ones of the builds without the
+C_ALT = {('core/player.c', 'step_tone')}   # the C ones of the builds without the
                                                           # assembly (static, their own functions): no fastcall there
 for f in FILES:
     code = blank(open(f, encoding='latin-1').read())

@@ -298,7 +298,7 @@ the JSON input lines, the CPU waiting throughout:
 
 So the JSON lines over SIO do not fit, not even for two. What was done:
 
-- **Binary input lines** (`NET_BINARY_INPUT`, the relay's `bin=1`, see
+- **Binary input lines** (the relay's `bin=1`, see
   `docs/net-protocol.md`): our line out is 12 bytes with its WebSocket
   header, each other player's 9. The production relay has had it since
   19 October 2026 (every machine with the software network device uses

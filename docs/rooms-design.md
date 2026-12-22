@@ -516,7 +516,7 @@ the host's delay (1..8).
 
 | wire | marker |
 |---|---|
-| JSON | `{"op":"input","frame":F,"slot":s,"data":"ffffffff"}`, in the usual field order, which `fast_input` and the Z80 assembly parser rely on |
+| JSON | `{"op":"input","frame":F,"slot":s,"data":"ffffffff"}`, in the usual field order (the MZ-800 card's; the software network device has had binary lines only since #130) |
 | binary (`&bin=1`) | `[s, F lo, F hi, ff, ff, ff, ff]` |
 | card | nothing new: NETPOLL returns `ff ff ff ff` in slot s's 4 bytes |
 

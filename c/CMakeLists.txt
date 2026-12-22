@@ -30,7 +30,7 @@ elseif(PLATFORM STREQUAL "zx")
                      -pragma-define:CLIB_EXIT_STACK_SIZE=0 -pragma-define:CRT_ENABLE_STDIO=0
                      -pragma-define:CLIB_OPEN_MAX=0 -pragma-redirect:fputc_cons=zx_no_console)
     set(PLAT_SOURCES "${PLAT_DIR}/plat_zx.c" "${PLAT_DIR}/tables.c" "${PLAT_DIR}/tcp_spectranet.c"
-                     "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c" "${CPU_DIR}/netline.c")
+                     "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c")
     set(APP_SUFFIX tap)
     set(OUT_SUFFIX tap)
 elseif(PLATFORM STREQUAL "zx128")
@@ -54,7 +54,7 @@ elseif(PLATFORM STREQUAL "zx128")
     endif()
     set(PLAT_FIRST "${PLAT_DIR}/tcp_bank6.c" "${PLAT_DIR}/snap_bank.c")   # (snap_bank.c: below C000h too)
     set(PLAT_SOURCES "${PLAT_DIR}/plat_zx.c" "${PLAT_DIR}/tables.c"
-                     "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c" "${CPU_DIR}/netline.c")
+                     "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c")
     set(OUT_SUFFIX tap)
 elseif(PLATFORM STREQUAL "cpc")
     # Amstrad CPC 464/6128: an AMSDOS binary; the game takes the machine over
@@ -73,7 +73,7 @@ elseif(PLATFORM STREQUAL "cpc")
                      -pragma-define:CRT_ENABLE_STDIO=0 -pragma-define:CLIB_OPEN_MAX=0
                      -pragma-define:CLIB_EXIT_STACK_SIZE=0 -pragma-redirect:fputc_cons=cpc_no_console)
     set(PLAT_SOURCES "${PLAT_DIR}/plat_cpc.c" "${PLAT_DIR}/tables.c" "${PLAT_DIR}/tcp_m4.c"
-                     "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c" "${CPU_DIR}/netline.c")
+                     "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c")
     set(APP_SUFFIX cpc)
     set(OUT_SUFFIX cpc)
 else()
