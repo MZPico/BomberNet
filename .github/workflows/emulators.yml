@@ -1,9 +1,10 @@
 # The real emulators, in real time, under Xvfb: what the deterministic tests
 # (test.yml) cannot show. On every pull request and push to main, every
 # night (a new runner image, browser or package breaks things with no commit
-# of ours), and in the release (release.yml: its draft waits for them). An emulator in real time on a shared machine can stumble, so each
-# test gets a second chance (tools/ci/retry.sh) and the run's summary lists
-# what passed. A pull request runs the jobs of the platforms it touches
+# of ours), and in the release (release.yml: its draft waits for them; a
+# tag's runs the nightly's tests too). An emulator in real time on a shared
+# machine can stumble, so each test gets a second chance (tools/ci/retry.sh)
+# and the run's summary lists what passed. A pull request runs the jobs of the platforms it touches
 # (tools/ci/affected.py). The gate at the end, "emulators result", is the
 # required check, so the real-time jobs are required too (#32): a flaky one
 # blocks a merge until it is re-run. The MZ-800's tests run side by side within their
@@ -382,7 +383,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).mz
     name: MZ-800 in mz800emu, ${{ matrix.test }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'schedule' && 40 || 20 }}
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.workflow == 'release' && github.event_name == 'push') && 40 || 20 }}   # (the nightly's tests: also a tag's release)
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).mz }}   # the entries: tools/ci/affected.py
@@ -450,7 +451,7 @@ jobs:
       # on the Spectrum, which plays the match out), and in the nightly run two matches played out, leaving and joining
       - name: ${{ matrix.test }}
         env:
-          NIGHTLY: ${{ github.event_name == 'schedule' && '1' || '' }}
+          NIGHTLY: ${{ (github.event_name == 'schedule' || github.workflow == 'release' && github.event_name == 'push') && '1' || '' }}   # (a tag's release: not its dry run)
         run: |
           tools/ci/test_mz.sh "${{ matrix.test }}" -j 4
           echo "- MZ-800, ${{ matrix.test }}: passed" >> "$GITHUB_STEP_SUMMARY"

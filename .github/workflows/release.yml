@@ -1,8 +1,9 @@
 # A tag vX.Y.Z: its commit on main, the version checked against the game's
 # (GAME_VERSION in c/core/version.h), every target built and every test run
 # (the build, test and emulators workflows, side by side), the files gathered
-# under one naming scheme, each checked as its machine reads it (its container
-# by a tool of its own, the relay it names: tools/ci/check_release.py), with
+# under one naming scheme, each checked (byte for byte against its build, its
+# container read back by a tool of its own, the relay it names:
+# tools/ci/check_release.py), with
 # their SHA-256 sums, and a DRAFT release made for them. Publishing it stays a person's
 # decision (the release page's "Publish").
 # A tag with a suffix, vX.Y.Z-rc1 or vX.Y.Z-b1 (GAME_VERSION "X.Y.Z-rc1": at most 9 characters, the title's room), is a
@@ -70,7 +71,7 @@ jobs:
     name: draft release
     needs: [version, build, test, emulators]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
     permissions:
       contents: write
     steps:
@@ -118,7 +119,7 @@ jobs:
         with:
           path: ~/vice-dist
           key: vice-2-${{ env.VICE_VERSION }}-${{ env.VICE_PATCH_HASH }}
-      - name: the files, checked as their machines read them (both relays)
+      - name: the files, checked (both relays)
         shell: bash
         run: |
           # each file with the public relay and with staging's, whichever ships: patched back to the public relay,
@@ -179,7 +180,7 @@ jobs:
           NOTES
           else
             cat > notes.md <<NOTES
-          BomberNet $v for every machine. Built by the release workflow, which also ran every test of this commit (the emulators' too, on their own test builds) and read each file as its machine will (its disk or tape checked by a tool of its own, the relay it names); the files' SHA-256 sums are in SHA256SUMS.
+          BomberNet $v for every machine. Built by the release workflow, which also ran every test of this commit (the emulators' too, on their own test builds); each disk or tape image was read back by a tool of its own, every file checked byte for byte against its build and for the relay it names; the files' SHA-256 sums are in SHA256SUMS.
 
           | Machine | File |
           |---|---|
