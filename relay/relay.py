@@ -691,6 +691,7 @@ class Entry:
         self.member, self.slot = member, slot
         self.highest = -1            # the highest frame forwarded for it
         self.last_seen = now         # its last input (reset at start and after each gone decision)
+        self.input_at: float | None = None   # its last input, never reset (a stall's report)
         self.ended = False
         self.end: bytes | None = None
         self.gone = False
@@ -1376,7 +1377,7 @@ class LastingRoom:
             return                               # (netplay.c, run-ahead too), so a repeat is a fault: ignored
         data = raw.hex()
         e.highest = max(e.highest, frame)
-        e.last_seen = self.last_input = now
+        e.last_seen = self.last_input = e.input_at = now
         if e.slot == 0 and frame not in self.delays:  # the host's delay byte (the game's module reads it)
             d = self.module.delay_of(raw)
             if d is not None:
@@ -1456,6 +1457,28 @@ class LastingRoom:
         return (f"room {self.code}: DESYNC match {self.matches} frame {frame} delay {self.host_delay} (lobby {self.delay}) | "
                 + " | ".join(parts) + f" | {tail}")
 
+    def stall_report(self, lost: Entry, now: float, why: str) -> str:
+        """`room ABCD: STALL stall match 2 frame 48 (low 45) slot 1 zx-spectrum-128k at 41 delay 4 (lobby 6) | slot 0
+        mz-800 "MZPico" paced frame 48 msg 120 ms input 130 ms held 3 | slot 1 ... lost`: a member about to be lost
+        as a stall (why: stall, the plain rule; overflow, start, no end), the frame the others reached (their
+        highest, and lowest), and per slot its machine, User-Agent family, paced, run-ahead or lockstep, its highest
+        frame, the ms since its last message and since its last input ("-": none in this match), gone, ended, and
+        for a paced one its held lines. As the production relay's report (a row of its net_stalls)"""
+        parts = []
+        for e in self.roster:
+            c, m = e.member.conn, e.member
+            mode = "paced" if e.paced else "run-ahead" if c.platform in RUNAHEAD else "lockstep"
+            inp = f"{(now - e.input_at) * 1000:.0f} ms" if e.input_at is not None else "-"
+            held = f" held {HELD_MAX if e.overflow else len(e.held)}" if e.paced else ""
+            flags = (" gone" if e.gone else "") + (" ended" if e.ended else "") + (" lost" if e is lost else "")
+            parts.append(f'slot {e.slot} {c.platform} "{getattr(c, "ua", "-")}" {mode} frame {e.highest} msg {(now - m.last_seen) * 1000:.0f} ms'
+                         f" input {inp}{held}{flags}")
+        others = [e.highest for e in self.roster if e is not lost and not e.gone] or [lost.highest]
+        starting = self.state == STARTING        # (the match counted and its delay taken at the start, after this)
+        return (f"room {self.code}: STALL {why} match {self.matches + starting} frame {max(others)} (low {min(others)}) "
+                f"slot {lost.slot} {lost.member.conn.platform} at {lost.highest} "
+                f"delay {self.delay if starting else self.host_delay} (lobby {self.delay}) | " + " | ".join(parts))
+
     def desync_replay(self, frame: int) -> dict:
         """what replays the match up to the desync offline (tools/desync_replay.py): the seed, the SETUP (hex),
         the slots in the match, each frame's input as one hex string, the slots in order (a slot not passed on
@@ -1502,7 +1525,12 @@ class LastingRoom:
     def lose(self, e: Entry, now: float, how: str, why: str | None = None):
         """a roster member is lost (its socket closed, a forfeit, the others stalled waiting for it):
         from F = its highest frame + 1 its slot carries the marker. why: the reason traced (as the production
-        relay's tally, net-problem "player lost: <why>"), how when not given"""
+        relay's tally, net-problem "player lost: <why>"), how when not given; a stall's report printed first"""
+        if how in ("stall", "overflow"):         # (always, as a desync's: which machine, when; never in the loss's way)
+            try:
+                print(self.stall_report(e, now, why or how), flush=True)
+            except Exception as err:
+                print(f"room {self.code}: stall report: {err!r}", flush=True)
         e.gone = True
         e.first_marker = e.next_marker = e.highest + 1
         self.gone_events.append((e.slot, e.first_marker, why or how))

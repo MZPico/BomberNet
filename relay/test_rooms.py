@@ -2358,6 +2358,18 @@ async def t_desync():
               and not rec["truncated"], "the desync's replay record: the inputs as passed on, the gone events, the hashes")
         check(len(room.desync_replay(400)["inputs"]) == 20 and room.desync_replay(400)["truncated"],
               "a desync past the frames kept: the record says so")
+        # a stall's report: per slot its machine, mode, frame, silences, held lines; the lost one marked
+        from types import SimpleNamespace as NS
+
+        def entry(slot, platform, ua, highest, seen, inp, paced=False, held=()):
+            return NS(slot=slot, highest=highest, input_at=inp, gone=False, ended=False, paced=paced, held=list(held),
+                      overflow=False, member=NS(conn=NS(platform=platform, ua=ua), last_seen=seen))
+        room.state, room.matches, room.host_delay, room.delay = relay.RUNNING, 2, 4, 6
+        x, y = entry(0, "mz-800", "MZPico", 48, 9.88, 9.87, True, [(45, ""), (46, ""), (47, "")]), entry(1, "zx-spectrum-128k", "-", 41, 3.0, None)
+        room.roster = [x, y]
+        check(room.stall_report(y, 10.0, "stall") == 'room TEST: STALL stall match 2 frame 48 (low 48) slot 1 zx-spectrum-128k at 41 '
+              'delay 4 (lobby 6) | slot 0 mz-800 "MZPico" paced frame 48 msg 120 ms input 130 ms held 3 | '
+              'slot 1 zx-spectrum-128k "-" lockstep frame 41 msg 7000 ms input - lost', "a stall's report line")
 
 
 def all_tests():
