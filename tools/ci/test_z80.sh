@@ -1,17 +1,24 @@
 #!/bin/bash
 # The Spectrum and the CPC in the Python emulators (test.yml's z80 job; locally the same):
-#   tools/ci/test_z80.sh build                the builds it plays (z88dk in Docker, tools/ci/z88dk): build/zx, build/zx128,
-#                                             build/cpc and v0.3.1's build/v031/build/zx, side by side
+#   tools/ci/test_z80.sh build [this] [v031]  the builds it plays (z88dk in Docker, tools/ci/z88dk), side by side: this
+#                                             tree's build/zx, build/zx128, build/cpc; v0.3.1's build/v031/build/zx
 #   tools/ci/test_z80.sh [par.py options]     every test, side by side (tools/ci/par.py: -j N, --shard I/N, --only REGEX);
 #                                             each match with a relay of its own (tools/ci/with_relay.sh)
 # Needs build/venv with relay/requirements.txt and the emulators (zx, z80, numpy, pillow; versions: toolchains.env).
 # The list: the longest first (seconds on a CI runner, alone, in the comments).
 set -e
 cd "$(dirname "$0")/../.."
-if [ "$1" = build ]; then
+if [ "$1" = build ]; then                                  # build [this] [v031]: these only (CI: what its cache lacks)
+  shift; [ $# -gt 0 ] || set -- this v031
   export PATH="$PWD/tools/ci/z88dk:$PATH"
-  [ -d build/v031 ] || git worktree add -q build/v031 v0.3.1
-  exec tools/ci/build_z80.sh zx:build/zx zx128:build/zx128 cpc:build/cpc zx:build/v031/build/zx
+  t=()
+  for w in "$@"; do
+    case "$w" in
+      this) t+=(zx:build/zx zx128:build/zx128 cpc:build/cpc) ;;
+      v031) [ -d build/v031/c ] || git worktree add -f -q build/v031 v0.3.1; t+=(zx:build/v031/build/zx) ;;
+    esac
+  done
+  exec tools/ci/build_z80.sh "${t[@]}"
 fi
 PY=build/venv/bin/python
 R=tools/ci/with_relay.sh                                   # the relay as it ships

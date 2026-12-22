@@ -199,7 +199,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).amiga
     name: Amiga in FS-UAE
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15   # (about 3 min; an Ubuntu mirror at 250 kB/s once took 8 min for the packages)
     env:
       AMIGA_MODEL: A1200                        # FS-UAE's own AROS ROM (no download); on an A500 it crashed in a match
     steps:
@@ -292,7 +292,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).atari
     name: Atari XL/XE in atari800
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: toolchain versions
@@ -379,7 +379,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).mz
     name: MZ-800 in mz800emu, ${{ matrix.test }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'schedule' && 40 || 25 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 40 || 20 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).mz }}   # the entries: tools/ci/affected.py
@@ -422,11 +422,21 @@ jobs:
           cmake --build /tmp/emu/b > /tmp/build.log 2>&1
           rm -rf "$P/bin" && cp -r "$(dirname "$(find /tmp/emu/b -name mz800emu -type f -perm -u+x | head -1)")" "$P/bin"   # with its ui_resources
           ls -l "$P/bin"
+      - uses: actions/cache@v4                  # the builds, kept by everything they are made from (as in test.yml)
+        id: builds
+        with:
+          path: |
+            build/c
+            build/zx
+            build/cpc
+          key: z80-mz-${{ matrix.test }}-${{ hashFiles('c/**', 'tools/*.py', 'tools/ci/z88dk/*', 'tools/ci/toolchains.env', 'tools/ci/build_z80.sh', 'tools/ci/test_mz.sh') }}
       - name: the MZ-800 build (and the machines it plays), the displays, the relay's packages
         run: |
           echo "LD_LIBRARY_PATH=$HOME/mz800emu/lib:$HOME/mz800emu/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
-          docker pull -q "$Z88DK_IMAGE"
-          PATH="$PWD/tools/ci/z88dk:$PATH" tools/ci/test_mz.sh build "${{ matrix.test }}" &
+          mkdir -p build/c build/zx build/cpc     # (the cache's paths, whichever this entry builds)
+          if [ "${{ steps.builds.outputs.cache-hit }}" != true ]; then
+            docker pull -q "$Z88DK_IMAGE" && PATH="$PWD/tools/ci/z88dk:$PATH" tools/ci/test_mz.sh build "${{ matrix.test }}"
+          else echo "the builds: kept"; fi &
           b=$!
           python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow
           tools/ci/displays.sh
