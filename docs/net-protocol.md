@@ -441,6 +441,22 @@ stays under the limit, and a stall of everyone marks nobody. The relay
 decides within 6 to 7 s (the reference relay checks once a second); the
 machines give up after their own 10 s.
 
+**A stall's report.** Each member lost as a stall is reported, like a
+desync, to tell why it went quiet: the plain rule above (`stall`), a paced
+card's held lines past their limit (`overflow`), a window still full at
+the start (`start`, before frame 0), no END by ENDING's deadline (`no end`).
+relay.py prints one line (`room ABCD: STALL stall match 2 frame 48 (low 45)
+slot 1 zx-spectrum-128k at 41 delay 4 (lobby 6) | slot 0 mz-800 "MZPico"
+paced frame 48 msg 120 ms input 130 ms held 3 | slot 1 ... lost`); the
+production relay logs it and keeps it in its table `net_stalls` (the last
+200): the room, the match, the variant, the frame the others reached (their
+highest, and lowest), the lost slot and its platform, the delay (and the
+lobby's), and per roster member its platform, User-Agent family, paced /
+run-ahead / lockstep, its highest frame, the ms since its last message
+(any, IDLE included) and since its last input (none yet: `-`, `null`), gone,
+ended, and for a paced member its held lines. Written only on a stall,
+never per input.
+
 ### The end of a match
 
 - **ENDING** begins at the first END. Inputs and markers keep flowing. The
