@@ -12,7 +12,5 @@
 #ifdef __SDCC
 #define ASM_ARGS __smallc
 #endif
-uint8_t fast_input(const char *l) __z88dk_fastcall;   /* netline.c, CPU_ASM_NETLINE */
-void fmt_input(void);
 void dirty_row(void);                                 /* loops.c, for the flushes: HL in, DE and HL out */
 #endif

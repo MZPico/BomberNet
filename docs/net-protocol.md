@@ -163,10 +163,11 @@ the same room see nothing different:
 ```
 
 Both relays (`relay/relay.py`, mz-catalog `workers/site/net.js`) translate
-between the two; `relay/test_relay.py` checks a mixed room. In BomberNet the
-platform's `plat_config.h` asks for it with `NET_BINARY_INPUT`
-(`c/common/netdev_soft.c`, `c/common/ws.c`): the Atari, the Spectrums (48K,
-128K with ESP-01 or Spectranet) and the CPC. The MZ-800 (`netdev_card.c`: the
+between the two; `relay/test_relay.py` checks a mixed room. In BomberNet every
+machine with the software network device (`c/common/netdev_soft.c`,
+`c/common/ws.c` or the browser's `ws_web.c`) asks for it, and has no JSON input
+lines since 0.4.0 (#130): the Spectrums, the CPC, the Atari, the C64, the PC, the
+Amiga, the ST and the browser. The MZ-800 (`netdev_card.c`: the
 card holds the WebSocket and its input-line rule) stays on JSON lines; the two kinds play in one room.
 
 ### Measured: JSON against binary lines (2026-10-19)

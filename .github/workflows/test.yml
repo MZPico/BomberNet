@@ -103,7 +103,7 @@ jobs:
           python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
           tools/ci/test_relay.sh build
       # side by side (tools/ci/test_relay.sh): the relay's protocol, its lasting rooms (relay/test_rooms.py, in groups),
-      # the software network device (JSON and binary input lines), each scenario of the lasting rooms' lobby with
+      # the software network device (binary input lines), each scenario of the lasting rooms' lobby with
       # networked machines on the PC (tools/lobby_test.py); every one with relays of its own, with short time limits
       - name: the relay's protocol and lasting rooms, the software network device, the lobby
         run: tools/ci/test_relay.sh -j 8        # (they mostly wait: the relay's time limits, the machines' frames)

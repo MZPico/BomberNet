@@ -4,8 +4,8 @@
 #                                              its run-ahead build netsim_ra and an old BUILD_ID's netsim_old
 #   tools/ci/test_relay.sh [par.py options]    every test, side by side (tools/ci/par.py: -j N, --shard I/N, --only REGEX):
 #                                              the relay's protocol (relay/test_relay.py), its lasting rooms (relay/test_rooms.py,
-#                                              in groups, a relay of each group's own), the software network device (JSON and
-#                                              binary input lines), and each scenario of the lobby (tools/lobby_test.py, its own relays)
+#                                              in groups, a relay of each group's own), the software network device (binary
+#                                              input lines), and each scenario of the lobby (tools/lobby_test.py, its own relays)
 # Needs build/venv with relay/requirements.txt, and the v0.3.1 tag (lobby_test.py old_relay: its relay).
 # Every test of test_rooms.py and every scenario of lobby_test.py runs (their --list): a new one with no time below
 # counts as 20 s. The times: seconds on a CI runner, alone. Each task's time limit: 200 s (PAR_TIMEOUT; the longest

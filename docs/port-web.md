@@ -69,7 +69,7 @@ in plain lockstep.
 
 **The network.** `c/platform/web/ws_web.c` is `ws.h` over the page's
 WebSocket; `common/netdev_soft.c` runs on it unchanged, with binary input
-lines (`NET_BINARY_INPUT`). The relay: `?relay=ws://host:port` on the page,
+lines. The relay: `?relay=ws://host:port` on the page,
 else on an https page its own origin (`wss://<host>/net`: mzpico.com and
 staging serve the relay there), else the game's built-in address.
 
