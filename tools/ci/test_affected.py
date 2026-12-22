@@ -86,11 +86,11 @@ check('the relay: the jobs that start one, no build, no replay alone', runs(['re
       {'test.relay', 'test.z80'} | emu_matches)
 check('the relay: its packages, its names alike', runs(['relay/requirements.txt']) == runs(['relay/names.json']) == runs(['relay/relay.py']), True)
 check("the relay's tests: the relay job", runs(['relay/test_relay.py', 'relay/test_rooms.py']), {'test.relay'})
-check('dm4.bnr: every replay, the emulators too', runs(['tests/recordings/dm4.bnr']), {
-    'test.portable', 'test.web', 'test.z80', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
+check('dm4.bnr: every replay, the emulators too, the BUILD_ID check', runs(['tests/recordings/dm4.bnr']), {
+    'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
     'emulators.mz:replays and a match'})
-check('another recording: the jobs that replay all of them', runs(['tests/recordings/coop1.bnr']), {
-    'test.portable', 'test.web', 'test.z80', 'emulators.mz:replays and a match'})
+check('another recording: the jobs that replay all of them, the BUILD_ID check', runs(['tests/recordings/coop1.bnr']), {
+    'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.mz:replays and a match'})
 check('a new recording: the same', runs(['tests/recordings/new.bnr']), runs(['tests/recordings/coop1.bnr']))
 for wf in JOBS:
     check(f'{wf}.yml: that workflow, all of it', runs([f'.github/workflows/{wf}.yml']), {r for r in every if r.startswith(wf + '.')})
@@ -119,6 +119,7 @@ check('test_portable.sh: the portable replays', runs(['tools/test_portable.sh'])
 check('the host build scripts: the host build', runs(['tools/build_host.sh', 'tools/fresh_test.sh', 'tools/host_sources.sh']), {'build.host'})
 check('web_test.py: the browser replays', runs(['tools/web_test.py']), {'test.web'})
 check('lint_core.py: the lint', runs(['tools/lint_core.py']), {'build.lint'})
+check('build_id.py: the lint job (its BUILD_ID check)', runs(['tools/ci/build_id.py']), {'build.lint'})
 check('check_sizes.py: the jobs that check sizes', runs(['tools/check_sizes.py']), {
     'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC',
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.pc', 'emulators.c64'})

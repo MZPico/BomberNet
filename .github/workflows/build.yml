@@ -43,9 +43,19 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).lint
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read                       # the BUILD_ID check's override: the label, the commits' trailers
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2                        # a pull request's merge commit and its base (HEAD^1)
       - run: python3 tools/lint_core.py
+      - name: a changed recording comes with a new BUILD_ID (tools/ci/build_id.py)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/build_id.py HEAD^1 HEAD
 
   host:
     needs: changes
