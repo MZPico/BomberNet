@@ -7,7 +7,11 @@
 cd "$(dirname "$0")/../.." || exit 1
 port=${RELAY_PORT:-8765}; tcp=${RELAY_TCP_PORT:-$((port + 1))}
 export RELAY_PORT=$port RELAY_TCP_PORT=$tcp
-envs=(); opts=()
+# The emulators run at their own pace, often well under a real machine's (four at once on a CI runner): the
+# relay's #118 rule (a member the sole slowest for RELAY_SLOW_S at under a quarter of the pace is lost) would drop
+# a slow emulated machine that a real one never is. Off here (a NAME=value given to this script sets it again);
+# relay/test_rooms.py t_slow tests the rule with its own relay.
+envs=(RELAY_SLOW_S=${RELAY_SLOW_S:-1000000}); opts=()
 while [ $# -gt 0 ] && [ "$1" != -- ]; do
   case "$1" in [A-Z]*=*) envs+=("$1") ;; *) opts+=("$1") ;; esac
   shift
