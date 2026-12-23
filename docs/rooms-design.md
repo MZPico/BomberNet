@@ -1222,9 +1222,9 @@ is the object named `<game>:LIST`, one for all viewers of a game.
 deployed and drops their sockets, so the site deploys without touching the
 rooms, and the relay deploys only when its files change (mz-catalog
 `npm run deploy:relay:staging` / `deploy:relay`, which refuse while a room
-has players). The public URLs are unchanged: the site Worker and the
-api.mzpico.com shim pass `/net` and `/net/rooms` to it through a service
-binding.
+has players). The public URLs are unchanged: the site Worker passes `/net`
+and `/net/rooms`, and the api.mzpico.com shim `/net`, to it through a
+service binding.
 
 **Tested against this repo's tests** (#116): mz-catalog's CI job `relay`
 (`.github/workflows/relay.yml`) runs `relay/test_relay.py` and
@@ -1232,8 +1232,11 @@ binding.
 `wrangler dev` (`scripts/relay-test-dev.sh`: `SETTINGS` read from
 test_rooms.py, `RELAY_TEST_EVICT=1`, `RELAY_TEST_XFF=1`, and a test
 `STATS_SALT`, without which the failed-join limit and a removal's block key
-nothing), on pushes that change relay files and nightly, so a test added
-here for a relay.py change fails there until the Worker follows. Locally:
+nothing), on pushes that change relay files. A nightly run tests both
+mz-catalog branches' relay against this repo's main, so a test added here
+for a relay.py change fails there until the Worker follows; GitHub runs a
+schedule from the default branch's workflow only, so it starts once
+mz-catalog's main has `relay.yml` (the 0.4.0 release). Locally:
 `sh scripts/relay-test.sh <this checkout>` in mz-catalog.
 
 Notes for the free plan:
