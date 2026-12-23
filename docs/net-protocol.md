@@ -105,8 +105,11 @@ pacing. A later firmware that changes this promise bumps n.
 
 ## Relay
 
-Production: a Durable Object per room in the mzpico.com site Worker
-(mz-catalog `workers/site/net.js`, class `NetRoom`, route `/net`),
+Production: a Durable Object per room in the relay's own Worker,
+`mz-relay` (mz-catalog `workers/site/net.js`, class `NetRoom`; its own
+Worker since #115, so that a deploy of the catalog site drops no match),
+which the mzpico.com site Worker and the api.mzpico.com shim hand `/net`
+and `/net/rooms` to unchanged through a service binding;
 `wss://mzpico.com/net` for the browser emulator, `ws://api.mzpico.com/net`
 for the Pico W (plain-HTTP host). Because a socket is handed to its room's
 object at upgrade time, the URL names the room: `/net?game=<id>&create=1`

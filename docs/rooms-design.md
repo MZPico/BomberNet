@@ -1213,8 +1213,30 @@ failed-join limit counts the address uvicorn derives. With an
 ### The production relay (`workers/site/net.js`)
 
 The same state machine runs in the `NetRoom` Durable Object. The list room
-is the object named `<game>:LIST`, one for all viewers of a game. Notes for
-the free plan:
+is the object named `<game>:LIST`, one for all viewers of a game.
+
+**Its own Worker** (#115): `mz-relay` and `mz-relay-staging` (mz-catalog
+`wrangler.relay.jsonc`, `wrangler.relay.staging.jsonc`, entry
+`workers/site/net-worker.js`; its code is exactly the files
+`workers/site/net*`). A deploy restarts the Durable Objects of the Worker
+deployed and drops their sockets, so the site deploys without touching the
+rooms, and the relay deploys only when its files change (mz-catalog
+`npm run deploy:relay:staging` / `deploy:relay`, which refuse while a room
+has players). The public URLs are unchanged: the site Worker and the
+api.mzpico.com shim pass `/net` and `/net/rooms` to it through a service
+binding.
+
+**Tested against this repo's tests** (#116): mz-catalog's CI job `relay`
+(`.github/workflows/relay.yml`) runs `relay/test_relay.py` and
+`relay/test_rooms.py` from BomberNet's main against the Worker under
+`wrangler dev` (`scripts/relay-test-dev.sh`: `SETTINGS` read from
+test_rooms.py, `RELAY_TEST_EVICT=1`, `RELAY_TEST_XFF=1`, and a test
+`STATS_SALT`, without which the failed-join limit and a removal's block key
+nothing), on pushes that change relay files and nightly, so a test added
+here for a relay.py change fails there until the Worker follows. Locally:
+`sh scripts/relay-test.sh <this checkout>` in mz-catalog.
+
+Notes for the free plan:
 
 **Lobbies sleep.** IDLE is a constant line, so
 `ctx.setWebSocketAutoResponse` answers it with `{"op":"pong"}` without
