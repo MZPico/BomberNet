@@ -65,6 +65,7 @@ TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: t
 # creates per address, CREATES in CREATE_WINDOW_S; a connection's create or join, and a lasting room member's
 # HELLO, within HELLO_S of its connecting. Past any: closed with 1008 (as the production relay)
 MSG_RATE = _setting("RELAY_MSG_RATE", 60)
+IDLE_LINE = '{"op":"msg","to":127,"data":"80"}'   # the heartbeat as the devices write it: outside the budget
 MSG_BURST = _setting("RELAY_MSG_BURST", 600)
 CREATES = int(_setting("RELAY_CREATES", 10))
 CREATE_WINDOW_S = _setting("RELAY_CREATE_WINDOW_S", 600)
@@ -2309,17 +2310,20 @@ async def session(ws: Conn):
     timer = asyncio.get_running_loop().call_later(HELLO_S, hello_due)
     try:
         while True:
-            try:
-                msg = json.loads(await ws.recv())
-            except json.JSONDecodeError:
-                await err(ws, E_PARAM, "bad json")
-                continue
-            if not ws.within_budget(time.monotonic()):   # #117: past its message budget: closed with 1008
+            text = await ws.recv()
+            # #117: every message counts against the budget, a bad one too, but the heartbeat IDLE (the production
+            # relay's runtime answers that exact line itself, outside the budget)
+            if text != IDLE_LINE and not ws.within_budget(time.monotonic()):   # past it: closed with 1008
                 print(f"a connection past its message budget ({ws.platform}, room {room.code if room else '-'}): closed", flush=True)
                 close, ws.close_code = {"code": 1008, "reason": "too many messages"}, 1008
                 if isinstance(me, LMember):
                     me.post({"op": "dropped", "slot": me.slot, "reason": "too many messages"})
                 break
+            try:
+                msg = json.loads(text)
+            except json.JSONDecodeError:
+                await err(ws, E_PARAM, "bad json")
+                continue
             op = msg.get("op")
             if TIMING:
                 TIMING.write(json.dumps({"t": round(time.monotonic(), 6), "room": room.code if room else None,
