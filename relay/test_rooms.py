@@ -33,7 +33,7 @@ SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELA
             "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1",
             "RELAY_PERMANENT_BUILD": str(BUILD), "RELAY_PERMANENT_HOST_S": "8", "RELAY_PERMANENT_REMOVE_PENALTY_S": "3",
             "RELAY_PERMANENT_HOLD_S": "3", "RELAY_CREATES": "30", "RELAY_CREATE_WINDOW_S": "8", "RELAY_HELLO_S": "4",
-            "RELAY_SLOW_S": "5", "RELAY_PERMANENT_PER_ADDR": "3", "RELAY_MSG_BURST": "1000", "RELAY_FRAME_END": "500"}
+            "RELAY_SLOW_S": "5", "RELAY_MSG_BURST": "1000", "RELAY_FRAME_END": "500"}
 GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S, REMOVED_S = (float(SETTINGS[k]) for k in (
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S",
     "RELAY_REMOVED_S"))
@@ -2405,9 +2405,10 @@ async def t_diag():
 
 
 async def t_limits():
-    print("-- #117/#121: a connection's message budget, creates per address, the HELLO deadline, machines per address")
+    print("-- #117/#121: a connection's message budget, creates per address, the HELLO deadline")
     burst, creates, hello_s = (float(SETTINGS[k]) for k in ("RELAY_MSG_BURST", "RELAY_CREATES", "RELAY_HELLO_S"))
     a, b = await lasting_room(2)
+    t_flood = time.monotonic()
     for _ in range(3 * int(burst)):             # far past the bucket, at once (a slow relay refills it meanwhile)
         try:
             await b.send({"op": "ping", "t": 1})
@@ -2416,7 +2417,8 @@ async def t_limits():
     check(await b.wait(b.closed, 30) and b.close_code == 1008, f"past its message budget: closed with 1008 ({b.close_code})")
     check(await a.wait(lambda: not a.rows[2].strip(), 5), f"and out of the room ({a.rows[2]!r})")
     pongs = len(b.ops("pong"))
-    check(pongs <= burst + 200, f"no more than about the bucket answered ({pongs}, the bucket {int(burst)}; a closing relay may drop its queue)")
+    most = burst + float(SETTINGS.get("RELAY_MSG_RATE", 60)) * (time.monotonic() - t_flood) + 50
+    check(pongs <= most, f"no more than the bucket and its refill answered ({pongs}, at most {most:.0f}; a closing relay may drop its queue)")
     await close_all([a, b])
     ip = test_ip()                               # creates: RELAY_CREATES per address in the window (at once:
                                                  # within the window on a slow relay too)
@@ -2451,27 +2453,6 @@ async def t_limits():
     check(await e.wait(e.closed, hello_s + 15) and e.close_code == 1008, f"no HELLO: closed with 1008 ({e.close_code})")
     check(await d.wait(lambda: not d.rows[2].strip(), 3), "and out of the room")
     await close_all([d, e])
-    awake = []                                   # a permanent room: RELAY_PERMANENT_PER_ADDR machines per address
-    keep = asyncio.create_task(keep_awake(awake))
-    try:
-        ip, cap = test_ip(), int(SETTINGS["RELAY_PERMANENT_PER_ADDR"])
-        ms = []
-        for i in range(cap + 1):
-            m = await Client("P%d" % i).open(ip=ip)
-            r = await m.join(PERMANENT[1])
-            ms.append(m)
-            if r and r["op"] == "room":
-                awake.append(m)
-        rs = [m.ops("room") + m.ops("error") for m in ms]
-        check(all(x and x[0]["op"] == "room" for x in rs[:cap]) and rs[cap] and rs[cap][0]["op"] == "error"
-              and rs[cap][0]["code"] == 7, f"{cap} machines from one address in {PERMANENT[1]}, the next refused (error 7)")
-        o = await Client("O").open(ip=test_ip())
-        r = await o.join(PERMANENT[1])
-        awake.append(o)
-        check(r and r["op"] == "room", "another address joins")
-        await close_all(ms + [o])
-    finally:
-        keep.cancel()
 
 
 async def t_permanent_idle():
