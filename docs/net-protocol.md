@@ -699,9 +699,7 @@ is armed, for `RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
 last member leaves, or it closes idle, it is gone; the next join makes it
 again. The list room shows them first: an empty one as
 `PLAY  EMPTY` over `  JOIN TO HOST`, one in use as its usual two lines, full
-or not (`PLAY  DM  4P  FULL`). A permanent room takes at most
-`RELAY_PERMANENT_PER_ADDR` (3) machines from one address (error 7, `too many
-machines from one address`), and a lobby member with no key for
+or not (`PLAY  DM  4P  FULL`). In a permanent room a lobby member with no key for
 `RELAY_IDLE_S` leaves (`dropped`, reason `idle`), its last minute with the
 idle warning on its row 5 (#121); its time counts from its join, its last
 key and the end of the last match.
@@ -734,7 +732,6 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_CREATES` | 10 | creates per address (IPv6: per /64) ... |
 | `RELAY_CREATE_WINDOW_S` | 600 | ... in this window |
 | `RELAY_HELLO_S` | 10 | a connection without `create` or `join`, or a member without HELLO, this long after connecting: closed with 1008 |
-| `RELAY_PERMANENT_PER_ADDR` | 3 | machines per address in a permanent room |
 | `RELAY_SLOW_S` | 20 | the sole slowest this long, the match below a quarter of its pace: lost (`slow`) |
 | `RELAY_FRAME_END` | 65400 | tests only: the frame at which a match is void |
 | `RELAY_D1_BUDGET` | 80000 | production relay only: the account's D1 rows written today past which its optional writes stop |
