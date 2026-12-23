@@ -831,6 +831,7 @@ def lost(port):
         for s in (0, 1):
             logged(port + 90, rf'room {code}: BYE in the lobby slot {s} pc-dos .* lobby-lost \(21\) heard \d+ frames ago', 5,
                    f'the relay: slot {s}\'s BYE, the lobby\'s dead link')
+        assert not DIAG or "'op': 'leave'" not in relay_log(port + 90), 'a leave line after the BYE (netdev_soft.c: only the close)'
     finally:
         try: os.kill(r.p.pid, signal.SIGCONT)
         except OSError: pass
@@ -860,6 +861,7 @@ def lost_match(port):
         l = logged(port + 60, rf'room {code}: MATCH 1 (NOBODY|EVERYBODY) LEFT.* \| slot 0 .*gone closed .*, bye silence \(9\) '
                               rf'.*\| slot 1 .*gone closed .*, bye silence \(9\) ', 5, 'the relay\'s summary: both BYEs')
         if l: print('  ' + l[:200] + ' ...', flush=True)
+        assert not DIAG or "'op': 'leave'" not in relay_log(port + 60), 'a leave line after the BYE (netdev_soft.c: only the close)'
     finally:
         try: os.kill(r.p.pid, signal.SIGCONT)
         except OSError: pass

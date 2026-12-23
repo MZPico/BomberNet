@@ -83,6 +83,10 @@ static uint8_t pend, pend_done, pend_err;
  * the third IDLE since the relay's last line, two heartbeats unanswered, is a link lost (the lobby shows
  * ROOM CLOSED OR CONNECTION LOST; #120). */
 uint8_t s_unheard;                      /* IDLEs sent since the relay's last line (public for tests) */
+/* A BYE (85h to the relay: docs/net-protocol.md "Diagnostics") goes out on a link that may be dead, right before
+ * the leave: the leave then only closes, its line left out, so that a dead link costs one send as before (the
+ * relays take the close as the leave). Any other line after the BYE (a machine that stays) sends it again. */
+static uint8_t s_bye;
 char outbuf[WS_HDR + WS_LINE_MAX];              /* the frame header goes in front (out: outbuf + WS_HDR) */
 #define out (outbuf + WS_HDR)
 
@@ -327,7 +331,7 @@ uint8_t net_join(uint16_t build, const char *code, uint8_t *slot, uint8_t *slots
 uint8_t net_leave(void) {
   if (s_state < NETST_INROOM) return E_NOROOM;
   strcpy(out, "{\"op\":\"leave\"}");
-  send_line();
+  if (!s_bye) send_line();
   ws_close();
   s_state = net_device ? NETST_READY : NETST_NOLINK;
   s_started = 0; s_members = 0; s_ready = 0; s_full = 0;
@@ -393,6 +397,7 @@ uint8_t net_msg_send(uint8_t to, const uint8_t *d, uint8_t len) {
   char *p;
   if (s_state < NETST_INROOM) return E_NOROOM;
   if (len == 1 && *d == 0x80 && ++s_unheard > 2) link_lost();   /* the lobby's IDLE, unanswered twice (above) */
+  s_bye = to == 127 && *d == 0x85;                                /* (a BYE: the leave only closes, above) */
   if (len > 32) len = 32;
   p = put_s(out, "{\"op\":\"msg\",\"to\":");
   p = to == 0xff ? put_s(p, "-1") : put_u(p, to);
