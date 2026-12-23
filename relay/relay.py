@@ -69,7 +69,6 @@ MSG_BURST = _setting("RELAY_MSG_BURST", 600)
 CREATES = int(_setting("RELAY_CREATES", 10))
 CREATE_WINDOW_S = _setting("RELAY_CREATE_WINDOW_S", 600)
 HELLO_S = _setting("RELAY_HELLO_S", 10)
-PERMANENT_PER_ADDR = int(_setting("RELAY_PERMANENT_PER_ADDR", 3))   # #121: machines per address in a permanent room
 SLOW_S = _setting("RELAY_SLOW_S", 20)           # #118: the sole slowest this long, the match below SLOW_PACE: lost
 SLOW_PACE = 0.25
 NO_ADAPT = {"zx-spectrum-48k", "element-zx-128k", "zx-spectrum-next"}   # #127: the Spectrum builds (PLAT_NET_NO_ADAPT)
@@ -2400,10 +2399,6 @@ async def session(ws: Conn):
                         continue
                     if len(r.members) >= SLOTS:
                         await err(ws, E_ROOM, "room full")
-                        continue
-                    key = JoinLimit.key(ws.ip)           # #121: a permanent room's machines per address
-                    if r.permanent and sum(JoinLimit.key(x.conn.ip) == key for x in r.members) >= PERMANENT_PER_ADDR:
-                        await err(ws, E_ROOM, "too many machines from one address")
                         continue
                     room, me = r, r.add(ws, now)
                     r.refresh(now)
