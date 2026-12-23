@@ -1129,11 +1129,12 @@ wait per member (both relays).
 **COUNTDOWN** runs as in "Starting, and sitting out". Members who join
 during it wait for the next match. At its end:
 
-1. **Deal the slots.** The host gets slot 0, the slot that decides the
-   delay in a match, and the members neither sitting out nor AWAY get 1
-   and up in join
-   order. A member whose slot changes gets a `room`.
-2. **Seat the players** in slot order, each member's local players in turn,
+1. **Deal the slots.** The members neither sitting out nor AWAY, the host
+   first and the others in join order (the seat order), get the slots:
+   slot 0, the slot that decides the delay in a match, to the first seated
+   one that can adapt it (not a Spectrum, #127), the others 1 and up in
+   seat order. A member whose slot changes gets a `room`.
+2. **Seat the players** in seat order, each member's local players in turn,
    up to 4. This is today's `lobby_build_table`, moved to the relay. A
    member left without a seat still runs the match and watches it.
 3. **Fix the roster.**
