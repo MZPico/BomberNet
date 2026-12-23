@@ -6,14 +6,35 @@ go between the matches. Please break it before the players do.
 
 ## Where to get it
 
-- **GitHub:** the pre-release *BomberNet 0.4.0-rc5 (test build)* on the
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc6 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
 - **The browser version** on the BomberNet page of
   [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
   the test build when the test build is published.
 
-The title screen shows `0.4.0-RC5` at the bottom right.
+The title screen shows `0.4.0-RC6` at the bottom right.
+
+**New in rc6:** a machine that loses its connection while it waits in a
+lobby notices it after about 10 s and goes back to the title (ROOM CLOSED
+OR CONNECTION LOST), instead of showing the old lobby for ever (not on the
+MZ-800 yet: its card keeps the connection itself). In the
+browser, a tab you leave hidden for 5 s during a network match gives the
+match up, so the others play on instead of waiting for it. A figure that
+was dying when you left a match no longer leaves its colour on the title
+screen. A game on your own (NETWORK OFF) starts from a different map each
+time. The machines now tell the relay why they gave up, which helps us
+find the cause of a dropped machine. The staging relay also changed:
+- a machine left in the lobby of PLAY or CZSK with no key pressed for
+  10 minutes leaves the room (a line warns a minute before);
+- with a ZX Spectrum as the host, the input delay can now go down as with
+  any other host;
+- a match that nobody can finish (about 65 minutes long) ends as
+  TIME LIMIT - MATCH VOID instead of CONNECTION LOST;
+- an update of the mzpico.com site no longer drops the players in a room.
+
+**rc6 plays with rc5** (the same build): update when you like, but the
+lobby and browser fixes need rc6 on that machine.
 
 **New in rc5:** in a network match your own figures blink at the start of
 every round, and your entry in the status line is a bar in your player's
@@ -148,12 +169,22 @@ Please try:
     a random moment, several times. The others should play on, or the
     match should end as usual, and never show DESYNC. If you see DESYNC,
     tell us which version each machine ran.
+15. **A lost connection in the lobby** (from rc6 on; not the MZ-800). Sit in a lobby, then
+    cut the machine's network (switch off the Wi-Fi, pull the cable or
+    unplug the modem): within about 10 s it should show ROOM CLOSED OR
+    CONNECTION LOST and go back to the title. A lobby with a working
+    connection must never do that, however long you wait in it.
+16. **A hidden browser tab** (from rc6 on). In a network match in the
+    browser, switch to another tab for more than 5 s: the others should
+    play on without you, and your tab should be back in the room's lobby.
+    A hidden tab in the lobby, or in a game on your own, must stay as it
+    was.
 
 ## Tell us how it went
 
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
-whether it worked or not. As the version write `0.4.0-RC5` and the file
+whether it worked or not. As the version write `0.4.0-RC6` and the file
 you loaded, and choose the relay you actually used: "The staging relay", or
 "My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.
