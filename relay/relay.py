@@ -95,7 +95,7 @@ OUTBOX_MAX = 8                                  # queued relay messages per memb
 FLAGS_WAIT_S = 2.0                              # the countdown waits at most this long for FLAGS to be acknowledged
 REMOVED_SHOW_S = 2.0                            # a removed machine reads why for this long, then it is dropped
 BYE_WAIT_S = _setting("RELAY_BYE_WAIT_S", 2)    # a machine lost to the stall rule (or a full hold) is told so and
-                                                # closed this long after: its STATS and BYE can still come in
+                                                # closed this long after: its BYE can still come in
 ARM_S = 0.25                                    # a removal armed is confirmed no sooner than this, and only once
                                                 # the host has acknowledged the arm's drawing (LMember.drawing)
 SETTINGS = {"RELAY_PERMANENT": os.environ.get("RELAY_PERMANENT", "PLAY,CZSK"), "RELAY_PERMANENT_BUILD": PERMANENT_BUILD,
@@ -148,8 +148,7 @@ def desync_odd(hs: dict) -> int | None:
 # BYE's and FORFEIT's why (docs/net-protocol.md, "Diagnostics"): the game's net_abort in a match, 10h and up
 # in the lobby
 BYE_WHY = {2: "relay-ended", 4: "desync", 5: "dropped", 7: "forfeit", 9: "silence", 10: "net-error",
-           0x10: "lobby-nolink", 0x11: "relay-too-old", 0x12: "deaf-break", 0x15: "lobby-lost"}
-STATS_LEN = 19
+           0x11: "relay-too-old", 0x12: "deaf-break", 0x15: "lobby-lost"}
 
 
 def bye_of(b: bytes) -> dict | None:
@@ -164,29 +163,6 @@ def bye_text(y: dict) -> str:
     name = BYE_WHY.get(why, "unknown")
     at = f"heard {y['at']} frames ago" if 0x10 <= why < 0x20 else f"at frame {y['at']}"   # (the lobby's: 10h..1Fh)
     return f"{name} ({why}) {at} err {y['err']}"
-
-
-def stats_of(b: bytes) -> dict | None:
-    """STATS [86h, 1, steps, late, waited, net max, net sum, ticks in 10 s, guessed (16 bits, low first), delay,
-    lead, window refusals], checked: None for another layout. Numbers only, never trusted: logged"""
-    if len(b) < STATS_LEN or b[1] != 1:
-        return None
-    w = [b[i] | b[i + 1] << 8 for i in range(2, 16, 2)]
-    return dict(zip(("steps", "late", "waited", "net_max", "net_sum", "ticks", "guessed"), w),
-                delay=b[16], lead=b[17], winover=b[18])
-
-
-def stats_text(st: dict, secs: float | None = None) -> str:
-    """`steps 1500 late 12 waited 300 net max 640 ms sum 9.0 s delay 4 lead 2 guessed 120 winover 0`, and with
-    the match's time as the relay saw it, the average step and the network's part of it"""
-    t = st["ticks"]
-    ms = (lambda v: f"{v * 10000 / t:.0f} ms") if t else (lambda v: f"{v} ticks")
-    net = f"net max {ms(st['net_max'])} sum {ms(st['net_sum'])}" + ("+" if st["net_sum"] == 0xFFFF else "")
-    avg = ""
-    if secs is not None and st["steps"]:
-        avg = f" avg step {secs * 1000 / st['steps']:.0f} ms" + (f" (net {st['net_sum'] * 10000 / t / st['steps']:.0f})" if t else "")
-    return (f"steps {st['steps']} late {st['late']} waited {st['waited']} {net}{avg} delay {st['delay']}"
-            f" lead {st['lead']} guessed {st['guessed']} winover {st['winover']}")
 
 
 def keeps_up(ua: str) -> bool:
@@ -430,7 +406,7 @@ SLOTS = 4                   # machines in a lasting room
 
 # up (machine to relay), byte 0
 UP_IDLE, UP_HELLO, UP_KEYS, UP_END, UP_FORFEIT = 0x80, 0x81, 0x82, 0x83, 0x84
-UP_BYE, UP_STATS = 0x85, 0x86   # the diagnostics (docs/net-protocol.md, "Diagnostics"): logged, never acted on
+UP_BYE = 0x85               # the diagnostics (docs/net-protocol.md, "Diagnostics"): logged, never acted on
 # down (relay to machine), byte 0
 DN_NOP, DN_LINE, DN_SETUP, DN_GO, DN_FLAGS = 0x00, 0x01, 0x02, 0x03, 0x04
 FLAG_BREAK = 0x01           # FLAGS bit 0: BREAK goes to the relay as a KEYS bit
@@ -621,8 +597,8 @@ class Peer:
         self.last_key = now
         self.quiet = False                           # after GO: nothing more goes to it
         self.in_match = False                        # playing (or about to): no LINE or FLAGS
-        self.bye: dict | None = None                 # the last BYE (docs/net-protocol.md, "Diagnostics"), and
-        self.stats: dict | None = None               # the last STATS: each with "match", the room's match number
+        self.bye: dict | None = None                 # the last BYE (docs/net-protocol.md, "Diagnostics"), with
+                                                     # "match", the room's match number
 
     def post(self, msg):
         self.conn.post(msg)
@@ -942,8 +918,7 @@ class LastingRoom:
         self.setup_hex = ""                          # the match's SETUP, as sent
         self.last_input = now
         self.end_by = 0.0
-        self.started_at = now                        # the last match's start (STATS: the average step)
-        self.last_note = ""                          # how it ended (a late STATS' line)
+        self.started_at = now                        # the last match's start (its summary's time)
         self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
         self.permanent = permanent(game, code)       # always listed; its first member's HELLO sets the mode
         self.fresh = self.permanent
@@ -1127,11 +1102,11 @@ class LastingRoom:
     def on_message(self, m: LMember, msg: dict, now: float):
         if m not in self.members:                    # removed by the host: dropped in a moment; lost to the stall
             if m.parting and msg.get("op") == "msg" and int(msg.get("to", -1)) == RELAY_ADDR:   # rule: its BYE
-                try:                                 # and STATS may still come (close_later)
+                try:                                 # may still come (close_later)
                     b = bytes.fromhex(str(msg.get("data", ""))[:64])
                 except ValueError:
                     return
-                if b and b[0] in (UP_BYE, UP_STATS):
+                if b and b[0] == UP_BYE:
                     self.up(m, b, now)
             return
         m.last_seen = now
@@ -1181,8 +1156,6 @@ class LastingRoom:
             self.on_end(m, b, now)
         elif k == UP_BYE:
             self.on_bye(m, b, now)
-        elif k == UP_STATS:
-            self.on_stats(m, b, now)
         elif k == UP_FORFEIT:
             self.on_bye(m, b, now)                   # (0.4.0's has the BYE's layout, why 7; an older one: 1 byte)
             e = m.entry
@@ -1208,39 +1181,27 @@ class LastingRoom:
         where = "in the lobby" if 0x10 <= y["why"] < 0x20 else f"match {self.matches}" + ("" if self.in_this_match(m) else " (over)")
         print(f"room {self.code}: BYE {where} {self.who(m)} {bye_text(y)}", flush=True)
 
-    def on_stats(self, m: LMember, b: bytes, now: float):
-        st = stats_of(b)
-        if st is None:
-            return
-        st["match"], st["secs"] = self.matches, now - self.started_at
-        m.stats = st
-        if not self.in_this_match(m):            # (in the match: its summary has them) a desync, a void
-            print(f"room {self.code}: STATS match {self.matches} ({self.last_note}) {self.who(m)} "
-                  f"{stats_text(st, st['secs'])}", flush=True)
-
     def match_summary(self, now: float, note: str) -> str:
         """`room ABCD: MATCH 2 PLAYER 1 WINS THE MATCH after 81.3 s delay 4 (lobby 6) | slot 0 mz-800 "MZPico netq/1"
-        lockstep end highest 2650: steps ... | slot 1 ... gone stall from frame 1200, bye dropped (5) ...: steps ...`:
-        each roster member's machine, how it left the match, its BYE and its STATS if they came"""
+        lockstep end highest 2650 | slot 1 ... gone stall from frame 1200 highest 1199, bye dropped (5) ...`: each
+        roster member's machine, how it left the match, and its BYE if one came"""
         parts = []
         gone = {s: w for s, _, w in self.gone_events}
         for e in self.roster:
             m, c = e.member, e.member.conn
-            mode = "paced" if e.paced else "run-ahead" if c.platform in RUNAHEAD else "lockstep"
+            mode = " paced" if e.paced else ""     # (run-ahead or not: the relay cannot tell, see RUNAHEAD)
             how = (f"gone {gone.get(e.slot, '?')} from frame {e.first_marker}" if e.gone else "end" if e.ended
                    else "no end")
-            t = f"{self.who(m)} {mode}{'' if e.seated else ' watching'} {how} highest {e.highest}"
+            t = f"{self.who(m)}{mode}{'' if e.seated else ' watching'} {how} highest {e.highest}"
             if m.bye and m.bye["match"] == self.matches:
                 t += ", bye " + bye_text(m.bye)
-            if m.stats and m.stats["match"] == self.matches:
-                t += ": " + stats_text(m.stats, m.stats["secs"])
             parts.append(t)
         return (f"room {self.code}: MATCH {self.matches} {note} after {now - self.started_at:.1f} s delay {self.host_delay}"
                 f" (lobby {self.delay}) | " + " | ".join(parts))
 
     def close_later(self, m: LMember):
         """a machine lost to the stall rule, told so (dropped): out of the room now, its connection closed
-        BYE_WAIT_S later, so that its STATS and BYE can still come (on_message: only those)"""
+        BYE_WAIT_S later, so that its BYE can still come (on_message: only that)"""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -1720,7 +1681,6 @@ class LastingRoom:
                 print(self.match_summary(now, note), flush=True)
             except Exception as err:
                 print(f"room {self.code}: MATCH summary failed: {err!r}", flush=True)
-        self.last_note = note
         self.desync = None
         self.delays.clear()                      # (the next match's start begins them afresh)
         for e in self.roster:

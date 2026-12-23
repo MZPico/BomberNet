@@ -6,7 +6,6 @@
 #include <string.h>
 
 uint8_t net_device;
-uint8_t net_win_over;                           /* (the card keeps its window: nothing counted here) */
 extern uint8_t net_slots;
 
 /* REVD: a Unicard-compatible device answers status {02,06,04,00} and 4 data
