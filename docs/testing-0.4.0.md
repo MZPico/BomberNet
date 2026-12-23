@@ -18,23 +18,31 @@ The title screen shows `0.4.0-RC6` at the bottom right.
 **New in rc6:** a machine that loses its connection while it waits in a
 lobby notices it after about 10 s and goes back to the title (ROOM CLOSED
 OR CONNECTION LOST), instead of showing the old lobby for ever (not on the
-MZ-800 yet: its card keeps the connection itself). In the
-browser, a tab you leave hidden for 5 s during a network match gives the
-match up, so the others play on instead of waiting for it. A figure that
-was dying when you left a match no longer leaves its colour on the title
-screen. A game on your own (NETWORK OFF) no longer starts from the same
-map every time. The machines now tell the relay why they gave up, which helps us
-find the cause of a dropped machine. The staging relay also changed:
-- a machine left in the lobby of PLAY or CZSK with no key pressed for
-  10 minutes leaves the room (a line warns a minute before);
-- with a ZX Spectrum as the host, the input delay can now go down as with
-  any other host;
-- a match that nobody can finish (about 65 minutes long) ends as
-  TIME LIMIT - MATCH VOID instead of CONNECTION LOST;
-- an update of the mzpico.com site no longer drops the players in a room.
+MZ-800 yet: its card keeps the connection itself). In the browser, a tab
+you leave hidden for 5 s during a network match gives the match up, so the
+others play on instead of waiting for it. A figure that was dying when you
+left a game no longer leaves its colour on the title screen or in the
+lobby. A game on your own (NETWORK OFF) no longer starts from the same map
+every time. The machines now tell the relay why they gave up, which helps
+us find the cause of a dropped machine. The staging relay also changed:
+- a machine left in the lobby of PLAY or CZSK with no key pressed for 10
+  minutes leaves the room (a minute before, its lobby says ROOM CLOSES IN
+  1 MIN, though only that machine leaves; it then shows ROOM CLOSED OR
+  CONNECTION LOST);
+- with a ZX Spectrum as the host and at least one other kind of machine in
+  the match, the input delay now adjusts during the match, as with any
+  other host;
+- a match still running after about 65 minutes is ended as TIME LIMIT -
+  MATCH VOID (nobody scores) instead of CONNECTION LOST;
+- a machine that holds all the others at a crawl for 20 s is dropped from
+  the match, and the others play on;
+- hosting more than 10 rooms in 10 minutes from one network is refused for
+  a while (ROOM NOT FOUND OR FULL);
+- an update of the mzpico.com website no longer drops the players in a
+  room (an update of the relay itself still does).
 
-**rc6 plays with rc5** (the same build): update when you like, but the
-lobby and browser fixes need rc6 on that machine.
+**rc6 plays with rc5** (the same build): update when you like. The game's
+fixes above need rc6 on that machine; the relay's changes apply to rc5 too.
 
 **New in rc5:** in a network match your own figures blink at the start of
 every round, and your entry in the status line is a bar in your player's
@@ -171,16 +179,23 @@ Please try:
     tell us which version each machine ran.
 15. **A lost connection in the lobby** (from rc6 on; not the MZ-800). Sit in a lobby, then
     cut the machine's network (switch off the Wi-Fi, pull the cable or
-    unplug the modem): within about 10 s it should show ROOM CLOSED OR
+    unplug the modem): after about 10 s it should show ROOM CLOSED OR
     CONNECTION LOST and go back to the title. A lobby with a working
     connection must not do that (unless nobody pressed a key for 10
     minutes: then the room closes, or PLAY and CZSK send you out, with a
     warning line a minute before).
 16. **A hidden browser tab** (from rc6 on). In a network match in the
-    browser, switch to another tab for 10 s or more: the others should
-    play on without you, and your tab should be back in the room's lobby.
-    A hidden tab in the lobby, or in a game on your own, must stay as it
-    was.
+    browser, switch to another tab for about 10 s: the others should play
+    on without you, and when you come back your tab should be in the
+    room's lobby. A game on your own, or a lobby hidden for a few seconds,
+    must stay as it was. (A tab left hidden in a lobby for longer may be
+    removed from the room.)
+17. **More from rc6:** start a few games on your own: do the maps differ?
+    Press BREAK while a figure is dying: is the title screen clean? Leave a
+    machine untouched in PLAY's lobby for 10 minutes: do you see ROOM
+    CLOSES IN 1 MIN, then the machine sent out? Host with a Spectrum and
+    let another kind of machine join: does the delay go down during the
+    match?
 
 ## Tell us how it went
 
