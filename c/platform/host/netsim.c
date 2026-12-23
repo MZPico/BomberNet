@@ -415,12 +415,7 @@ int main(void) {
   if (strchr(host, ':')) { net_relay_port = (uint16_t)atoi(strchr(host, ':') + 1); *strchr(host, ':') = 0; }
   net_relay_host = host;
   if ((v = getenv("NETSIM_MS"))) ms_frame = strtoul(v, 0, 10);
-  {                                              /* (core/netplay.c) STATS' late step: a frame and a half; the
-                                                    match's silence: NETSIM_LOST_MS, none without it (as before) */
-    extern uint16_t host_frame_ms;
-    host_frame_ms = (uint16_t)(ms_frame * 3 / 2);
-    if ((v = getenv("NETSIM_LOST_MS"))) host_lost_ms = (uint16_t)atoi(v);
-  }
+  if ((v = getenv("NETSIM_LOST_MS"))) host_lost_ms = (uint16_t)atoi(v);   /* the match's silence (core/netplay.c); none without it */
 #ifdef PLAT_RUNAHEAD
   if ((v = getenv("NETSIM_IDLE"))) plat_frame_idle = (uint8_t)atoi(v);
 #endif

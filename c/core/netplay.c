@@ -5,8 +5,7 @@
 #ifdef HOST
 extern uint16_t host_sim_frame;               /* (core/player.c: the frame a step sound names) */
 #include <time.h>
-uint16_t host_frame_ms = 60;                  /* (netsim.c sets them) a lockstep step later than this is late (STATS) */
-uint16_t host_lost_ms;                        /* the match's silence (PLAT_CLOCK16_10S); 0: none */
+uint16_t host_lost_ms;                        /* (netsim.c sets it) the match's silence (PLAT_CLOCK16_10S); 0: none */
 static uint16_t host_ms16(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -161,115 +160,12 @@ static uint8_t w_tick, w_quarters;
 #else
 #define WAIT_START() ((void)0)
 #endif
-/* The match's figures for the relay (STATS, docs/net-protocol.md "Diagnostics"): read by nobody here,
- * never in the simulation. Per step (a lockstep step or a run-ahead frame): late, its start more than a
- * game frame (60 ms) after the last one's, by the clock (a run-ahead machine: plat_frame_idle 0, the frame
- * sync's own word); the time from its start through its sends and polls (the network's part of the frame,
- * its waits among them): the longest and the sum; waited, the steps whose input was not there at the first
- * poll. In clock ticks, ST_10S of them in 10 s. An 8-bit clock is summed into 16 bits at each look (the
- * waits look at every poll: under its wrap). */
-#ifdef NET_STATS
-static struct {                               /* STATS from its byte 2 on, as it goes (16 bits: low byte first) */
-  uint16_t steps, late, waited, net_max, net_sum, ticks, guessed;
-  uint8_t delay, lead, winover;
-} ns;
-static uint16_t st_now, st_prev, st_cur;      /* the clock now, at the step's start (the run-ahead: at its polls'
-                                                 going on), the step's network time */
-#define ST_POLL()
-#if defined(PLAT_NET_STATS_NOCLOCK)           /* (plat_config.h: no room for the times: none, ticks 0) */
-#define ST_CLOCK() ((void)0)
-#define ST_10S 0
-#define ST_LATE_TICKS 0xffff
-#elif defined(HOST)                             /* (the tests: milliseconds; the late frame after host_frame_ms) */
-#define ST_CLOCK() (st_now = host_ms16())
-#define ST_10S 10000
-#define ST_LATE_TICKS host_frame_ms
-#elif defined(PLAT_CLOCK16)
-#define ST_CLOCK() (st_now = (uint16_t)(PLAT_CLOCK16))
-#define ST_10S PLAT_CLOCK16_10S
-#define ST_LATE_TICKS ((PLAT_CLOCK16_10S * 3 + 499) / 500)   /* 60 ms, a tick up */
-#elif defined(PLAT_CLOCK)
-static uint8_t st_t8;
-NOINLINE static void st_clock(void) {
-  uint8_t c = (uint8_t)(PLAT_CLOCK);
-  st_now += (uint8_t)(c - st_t8);
-  st_t8 = c;
-}
-#define ST_CLOCK() st_clock()
-#undef ST_POLL
-#define ST_POLL() st_clock()
-#define ST_10S (PLAT_CLOCK_QUARTER * 40)
-#define ST_LATE_TICKS ((PLAT_CLOCK_QUARTER + 3) >> 2)   /* 60 ms, a tick up */
-#else
-#define ST_CLOCK() ((void)0)
-#define ST_10S 0
-#define ST_LATE_TICKS 0xffff
-#endif
-
-NOINLINE static void st_begin(void) {                  /* a step's start */
-  ST_CLOCK();
-#ifdef PLAT_RUNAHEAD
-  if (!plat_frame_idle) ns.late++;
-#else
-  if ((uint16_t)(st_now - st_prev) > ST_LATE_TICKS) ns.late++;
-#endif
-  st_prev = st_now;
-  st_cur = 0;
-}
-
-NOINLINE static void st_end(void) {                    /* after its sends and polls (the run-ahead: st_seg's too) */
-  ST_CLOCK();
-  st_cur += st_now - st_prev;
-  if (st_cur > ns.net_max) ns.net_max = st_cur;
-#ifdef PLAT_RUNAHEAD                          /* (a fast clock: at its most 0xFFFF; the others' ticks wrap at */
-  if ((ns.net_sum += st_cur) < st_cur) ns.net_sum = 0xffff;   /* 18 min or more, which no match nears) */
-#else
-  ns.net_sum += st_cur;
-#endif
-}
-
-/* STATS: [86h] 1, then steps (agreed), late, waited, the network's longest and sum, ticks in 10 s, the
- * run-ahead's guessed frames (16 bits each, low byte first), the delay at the end, the run-ahead's largest
- * lead, the device's inputs refused past its window */
-uint8_t net_stats_put(uint8_t *m) {
-  ns.steps = net_frame;
-  ns.ticks = ST_10S;
-  ns.delay = net_delay;
-  ns.winover = net_win_over;
-  m[1] = 1;                                   /* (the layout's version) */
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__   /* (the 68000) */
-  {
-    uint8_t i;
-    for (i = 0; i < 7; i++) { m[2 + 2 * i] = (uint8_t)(&ns.steps)[i]; m[3 + 2 * i] = (uint8_t)((&ns.steps)[i] >> 8); }
-    m[16] = ns.delay; m[17] = ns.lead; m[18] = ns.winover;
-  }
-#else
-  memcpy(m + 2, &ns, 17);
-#endif
-  return 19;
-}
-#define ST_BEGIN() st_begin()
-#define ST_END() st_end()
-#ifdef PLAT_RUNAHEAD                          /* (an agreed frame's simulation is not the network's) */
-#define ST_SEG() (ST_CLOCK(), st_cur += st_now - st_prev)
-#define ST_RESUME() (ST_CLOCK(), st_prev = st_now)
-#endif
-#define ST_WAITED() (ns.waited++)
-#else
-#define ST_BEGIN()
-#define ST_END()
-#define ST_SEG()
-#define ST_RESUME()
-#define ST_POLL()
-#define ST_WAITED()
-#endif
-
 static void wait_check(void) {
   static net_status_t st;
   if (net_status(&st) == 0) {
     net_err = st.last_error;              /* (for the BYE: the device's last error) */
     if (st.state == NETST_DESYNC || st.state == NETST_DROPPED || st.state == NETST_NOLINK || st.state == NETST_INROOM) {
-      net_abort = st.state ? st.state : NET_ABORT_LOST;   /* (in the room again: the relay ended the match) */
+      net_abort = st.state ? st.state : NET_ABORT_NOLINK;   /* (in the room again: the relay ended the match) */
       return;
     }
   }
@@ -301,11 +197,6 @@ void net_match_start(void) {
   net_abort = net_err = 0;
   net_active = 1;
   for (f = 0; f < net_delay; f++) net_send(f, none);   /* nobody moves in the first steps */
-#ifdef NET_STATS
-  memset(&ns, 0, sizeof(ns));
-  ST_CLOCK();
-  st_prev = st_now;
-#endif
 #if defined(OWN_PREDICT) && !defined(PLAT_RUNAHEAD)
   memset(pred_ring, 0, sizeof(pred_ring));
 #endif
@@ -359,7 +250,6 @@ void net_lockstep_poll(void) {
   tries = 0;
   WAIT_START();
   if (net_abort) { for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0; return; }
-  ST_BEGIN();
   for (i = 0; i < ADAPT_BYTE; i++) local[i] = i < menu_local ? input_read(menu_inputs[i]) : 0;
   local[ADAPT_BYTE] = report;
 #ifdef PLAT_RUNAHEAD
@@ -385,14 +275,12 @@ void net_lockstep_poll(void) {
       }
       break;
     }
-    if (!tries) { w_min2 = w_min; w_min = 0; w_waits++; ST_WAITED(); }   /* it waits */
-    ST_POLL();
+    if (!tries) { w_min2 = w_min; w_min = 0; w_waits++; }   /* it waits */
     if (++tries > 4) {
       net_waiting = 1;
       if ((tries & 15) == 0) wait_check();
     }
   }
-  ST_END();
   deal(keys, 1);
 #ifdef HOST
   host_sim_frame = net_frame;                     /* (core/player.c: the frame a step sound names) */
@@ -494,7 +382,6 @@ uint8_t net_runahead_step(void) {
     for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0;
     return 1;
   }
-  ST_BEGIN();
   if (plat_frame_idle == 0) { if (lead_max) lead_max--; ra_hold = RUNAHEAD_HOLD; }
   else if (ra_hold) ra_hold--;
   else if (plat_frame_idle >= RUNAHEAD_IDLE_MIN && lead_max < NET_DELAY_MAX) lead_max++;
@@ -517,7 +404,6 @@ uint8_t net_runahead_step(void) {
         if (i < w_min) { w_min2 = w_min; w_min = i; }
         else if (i < w_min2) w_min2 = i;
       }
-      ST_SEG();
       deal(keys, 1);                              /* (an agreed frame: the gone marker counts) */
 #ifdef HOST
       host_sim_frame = net_frame;
@@ -535,13 +421,11 @@ uint8_t net_runahead_step(void) {
       if (((uint8_t)net_frame & (ADAPT_WINDOW - 1)) == ADAPT_WINDOW - 1) adapt_window(keys);
       net_frame++;
       WAIT_START();                               /* an agreed frame: the silence starts again */
-      ST_RESUME();
       if (frame_ends()) { target = (uint16_t)(net_frame - 1); break; }   /* the round's end is this frame's: the lockstep
                                                                             machines stop here too, no frame past it */
       continue;
     }
-    if (!noted) { noted = 1; w_min2 = w_min; w_min = 0; w_waits++; ST_WAITED(); }   /* late: counted as a wait, guessed or not */
-    ST_POLL();
+    if (!noted) { noted = 1; w_min2 = w_min; w_min = 0; w_waits++; }   /* late: counted as a wait, guessed or not */
     if ((uint16_t)(target - net_frame + 1) <= cap) break;            /* the rest guessed */
     if (++tries > 4) {                            /* waits, as the lockstep */
       net_waiting = 1;
@@ -549,15 +433,9 @@ uint8_t net_runahead_step(void) {
     }
   }
   sim_quiet = 0;
-  ST_END();
   if (net_abort) { for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0; return 1; }
   net_waiting = 0;
   if (net_frame <= target) {                      /* the guessed frames */
-#ifdef NET_STATS
-    i = (uint8_t)(target - net_frame + 1);        /* (the lead: frames guessed) */
-    if (i > ns.lead) ns.lead = i;
-    if (ns.guessed < 0xff00) ns.guessed += i;
-#endif
     snap_save(); sim_guessed = 1;
     memset(keys, 0, sizeof(keys));                /* the others: no key */
     for (f = net_frame; f <= target; f++) {

@@ -522,8 +522,7 @@ static void title_frame(void) {
 #define UP_END     0x83
 #define UP_FORFEIT 0x84
 #define UP_BYE     0x85               /* why this machine gave up, or saw the match end (docs/net-protocol.md, "Diagnostics") */
-#define UP_STATS   0x86               /* the match's figures (netplay.c) */
-#define BYE_LOBBY  0x10               /* a BYE from the lobby: 10h | the device's state (NOLINK, DROPPED) */
+#define BYE_LOBBY  0x10               /* a BYE from the lobby: 10h | the device's state (DROPPED) */
 #define BYE_OLD    0x11               /* RELAY TOO OLD: no word since HELLO */
 #define BYE_DEAF   0x12               /* BREAK left a countdown deaf for LB_DEAF frames */
 #define DN_LINE    1
@@ -824,7 +823,7 @@ static uint8_t lobby(void) {
     }
     net_status(&lb_st);
     if (lb_st.state == NETST_DROPPED || lb_st.state == NETST_NOLINK) {
-      lobby_leave(BYE_LOBBY | lb_st.state);
+      lobby_leave(lb_st.state == NETST_DROPPED ? BYE_LOBBY | NETST_DROPPED : 0);   /* (no link: no BYE) */
       if (lb_st.state == NETST_DROPPED) lobby_message("ROOM CLOSED", "OR CONNECTION LOST"); else lobby_error(9);
       return 0;
     }
@@ -1165,14 +1164,10 @@ static void run_game(void) {
     if (!net_active) return;
     reason = net_abort;
     net_active = net_abort = 0;
-#ifdef NET_STATS
-    lb_msg[0] = UP_STATS;             /* the match's figures, before what ends it on the relay */
-    net_msg_send(RELAY, lb_msg, net_stats_put(lb_msg));
-#endif
     if (reason) {                     /* why: a forfeit (our players drop out, the others play on), a lost
                                          link, or the relay ended it (a desync, nobody left; the lines say why) */
-      lb_bye(reason);
-      if (reason == NETST_DROPPED || reason >= NET_ABORT_LOST) {   /* the link lost, or the relay gave up on us */
+      if (reason != NET_ABORT_NOLINK) lb_bye(reason);   /* (no link: no BYE, nothing would carry it) */
+      if (reason == NETST_DROPPED || reason >= NET_ABORT_NOLINK) {   /* the link lost, or the relay gave up on us */
         lobby_leave(0);
         show_message("CONNECTION LOST", "PRESS FIRE");
         return;

@@ -22,7 +22,7 @@ state hashes are compared between the machines that played it.
                                   (tools/build_netsim.sh -DBUILD_ID=0x0604 -o build/netsim_old)
   OLD_RELAY=/path/relay.py        for old_relay: a relay without lasting rooms (v0.3.1's)
   RELAY_SCRIPT=/path/relay.py     every relay of the run is this one (an older release's: the mixed checks); the
-                                  relay's log of the diagnostics (BYE, STATS, the match's summary) is not checked
+                                  relay's log of the diagnostics (BYE, the match's summary) is not checked
   NETSIM_ALT=...                  machines B and D run this build instead (an older release's: a mixed room)
   LOBBY_DIAG=0                    the relay's log of the diagnostics not checked (machines of an older release)
 """
@@ -279,9 +279,9 @@ def basic(port):
             end_match((a, b))
             compare((a, b), f'match {k + 1}')
             wait(lambda: a.has('PLAYER 2 WINS THE MATCH') and b.has('PLAYER 2 WINS THE MATCH'), 10, 'the result line')
-            l = logged(port, rf'room {code}: MATCH {k + 1} PLAYER 2 WINS THE MATCH after .*\| slot 0 .* end highest \d+: steps \d+ '
-                             rf'late \d+ waited \d+ net max \d+ ms .*\| slot 1 .* end highest \d+: steps \d+ ', 5,
-                       f'the relay\'s summary of match {k + 1}, both machines\' STATS in it')
+            l = logged(port, rf'room {code}: MATCH {k + 1} PLAYER 2 WINS THE MATCH after [\d.]+ s delay \d+ \(lobby \d+\) '
+                             rf'\| slot 0 pc-dos .* end highest \d+ \| slot 1 pc-dos .* end highest \d+$', 5,
+                       f'the relay\'s summary of match {k + 1}: both machines ended it')
             if k == 0 and l: print('  ' + l[:200] + ' ...', flush=True)
             wait(lambda: any(r.startswith('2 PC') and r.endswith(f' {k + 1}') for r in a.rows), 5, 'B scored ' + str(k + 1))
         print('  ' + a.rows[1] + ' | ' + a.rows[2], flush=True)
@@ -497,8 +497,7 @@ def forfeit(port):
     a.brk(True); time.sleep(0.5); a.brk(False)              # A forfeits too: nobody left
     wait(lambda: a.title() and a.has('NOBODY LEFT - MATCH VOID'), 10, 'A: back, the match void')
     logged(port, rf'room {code}: MATCH 1 NOBODY LEFT - MATCH VOID .*gone forfeit from frame \d+ highest \d+, bye forfeit \(7\)'
-                 rf'.*: steps .*gone forfeit from frame \d+ highest \d+, bye forfeit \(7\).*: steps ', 5,
-           'the relay\'s summary: both forfeits with their BYE and STATS')
+                 rf'.*gone forfeit from frame \d+ highest \d+, bye forfeit \(7\)', 5, 'the relay\'s summary: both forfeits with their BYE')
     clear(a, b)
     start(a, (a, b))
     end_match((a, b))
@@ -840,8 +839,8 @@ def lost(port):
 
 def lost_match(port):
     """a link that dies without an error in a match (the relay stopped, its sockets open): no frame for the
-    machines' silence (NETSIM_LOST_MS, 10 s on a real one), CONNECTION LOST on both, and their BYE (silence) and
-    STATS reach the relay once it goes on; the match's summary has them"""
+    machines' silence (NETSIM_LOST_MS, 10 s on a real one), CONNECTION LOST on both, and their BYE (silence)
+    reaches the relay once it goes on; the match's summary has them"""
     r = Relay(port + 60)
     try:
         env = {'NETSIM_LOST_MS': '2500'}
@@ -854,12 +853,12 @@ def lost_match(port):
         wait(lambda: a.get('active') == '0' and b.get('active') == '0', 15, 'the match over on both')
         print(f'  over after {time.monotonic() - t:.1f} s', flush=True)
         dismiss((a, b), 'CONNECTION LOST dismissed')
-        os.kill(r.p.pid, signal.SIGCONT)                    # it reads what came meanwhile: STATS, the BYEs, the leaves
+        os.kill(r.p.pid, signal.SIGCONT)                    # it reads what came meanwhile: the BYEs, the leaves
         for s in (0, 1):
             logged(port + 60, rf'room {code}: BYE match 1 slot {s} pc-dos .* silence \(9\) at frame [1-9]\d* err \d+$', 5,
                    f'the relay: slot {s}\'s BYE, the silence')
-        l = logged(port + 60, rf'room {code}: MATCH 1 (NOBODY|EVERYBODY) LEFT.* \| slot 0 .*gone closed .*, bye silence \(9\).*: steps \d+ '
-                              rf'.*\| slot 1 .*gone closed .*, bye silence \(9\).*: steps \d+ ', 5, 'the relay\'s summary: both BYEs and STATS')
+        l = logged(port + 60, rf'room {code}: MATCH 1 (NOBODY|EVERYBODY) LEFT.* \| slot 0 .*gone closed .*, bye silence \(9\) '
+                              rf'.*\| slot 1 .*gone closed .*, bye silence \(9\) ', 5, 'the relay\'s summary: both BYEs')
         if l: print('  ' + l[:200] + ' ...', flush=True)
     finally:
         try: os.kill(r.p.pid, signal.SIGCONT)
@@ -1119,8 +1118,8 @@ def gone_stall(port):
     assert not a.title() and not b.title(), (a.st, b.st)
     end_match((a, b), winner=1)
     compare((a, b), 'A and B')
-    l = logged(port, rf'room {code}: MATCH 1 .*\| slot {cs} pc-dos .* gone stall from frame \d+ highest \d+, bye dropped \(5\).*: steps \d+ ', 5,
-               'the relay\'s summary: C lost to the stall rule, its BYE and STATS')
+    l = logged(port, rf'room {code}: MATCH 1 .*\| slot {cs} pc-dos .* gone stall from frame \d+ highest \d+, bye dropped \(5\) ', 5,
+               'the relay\'s summary: C lost to the stall rule, its BYE')
     if l: print('  ' + l[l.index(f'slot {cs} '):][:180] + ' ...', flush=True)
 
 
