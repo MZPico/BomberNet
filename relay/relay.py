@@ -1955,30 +1955,36 @@ class LastingRoom:
         return self.permanent and self.state == LOBBY and not m.in_match and now - m.last_key >= IDLE_S - WARN_S
 
     def slow_check(self, now: float):
-        """#118: a member that has been the sole slowest (the only one at the lowest highest frame, behind the
-        others) for SLOW_S while the match ran below SLOW_PACE of its pace is lost, as a stall ('slow'): a browser
-        tab in the background sends a frame a second or so and is never silent long enough for the stall rule.
-        The window starts again when another member is lowest, at a tie, and when the pace was fine over it"""
+        """#118: a member that holds the match hostage is lost, as a stall ('slow'): for SLOW_S it was the sole
+        lowest while every other member was blocked by it, at its window's limit (its highest at least the delay
+        - 1 past the low member's, 1 at least: a machine sends frame f + delay only once it has run frame f), and
+        the low member moved under SLOW_PACE of the pace. A browser tab in the background sends a frame a second
+        or so and is never silent long enough for the stall rule. A room slow as a whole (slow machines,
+        emulators slower than real time: the others not at their limit) loses nobody: the window starts again
+        whenever another member is lowest, a tie, a member ahead that is not blocked, or the pace was fine over
+        it. As the production relay's slowCheck"""
         active = [e for e in self.roster if not e.gone and not e.ended]
         if len(active) < 2:
             self.slow = None
             return
         low, top = min(e.highest for e in active), max(e.highest for e in active)
         lows = [e for e in active if e.highest == low]
-        if low >= top or len(lows) != 1:
+        limit = max(1, self.host_delay - 1)      # (- 1: the others' answer to its last input on its way)
+        blocked = all(x in lows or x.highest - low >= limit for x in active)
+        if low >= top or len(lows) != 1 or not blocked:
             self.slow = None
             return
         e = lows[0]
         if self.slow is None or self.slow[0] is not e:
-            self.slow = (e, now, top)
+            self.slow = (e, now, low)
             return
         if now - self.slow[1] < SLOW_S:
             return
-        if (top - self.slow[2]) * FRAME_S < SLOW_PACE * (now - self.slow[1]):
+        if (low - self.slow[2]) * FRAME_S < SLOW_PACE * (now - self.slow[1]):
             self.slow = None
             self.lose(e, now, "stall", "slow")
         else:
-            self.slow = (e, now, top)
+            self.slow = (e, now, low)
 
     def tick(self, now: float):
         for m in list(self.members):            # silence: lobby members only

@@ -2539,20 +2539,34 @@ async def t_slow():
     a, b = await lasting_room(2)
     await start_match([a, b])
     await play([a, b], range(3))
-    await play([a], range(3, 5))
+    await play([a], range(3, 5), ["01000002"])
     t0, f = time.monotonic(), 3
     while not (b.closed() or b.ops("dropped")) and time.monotonic() - t0 < slow_s + 6:
         try:
-            await b.input(f)                     # B: a frame a second; A: at once, 2 ahead (never silent)
-        except websockets.exceptions.ConnectionClosed:
+            await b.input(f)                     # B: a frame a second; A (the host, delay 2): at once, at its
+        except websockets.exceptions.ConnectionClosed:   # window's limit, 2 ahead (never silent)
             break
-        await a.input(f + 2)
+        await a.input(f + 2, "01000002")
         f += 1
         await asyncio.sleep(1.0)
     took = time.monotonic() - t0
     check(b.ops("dropped") and slow_s - 1 <= took <= slow_s + 4, f"B lost after RELAY_SLOW_S ({took:.1f} s)")
     check(await b.wait(b.closed, 15), "and closed")
     check(await a.wait(lambda: any(x[0] == 1 and x[2] == MARK for x in a.inputs), 3), "A gets B's marker")
+    await close_all([a, b])
+    # the whole room slow (both machines slower than real time, the emulators in CI): the one behind is not at
+    # fault while the other is not at its window's limit (delay 4, only a frame ahead): nobody is lost
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await play([a, b], range(3), ["01000004", "01000000"])
+    t0, f = time.monotonic(), 3
+    while time.monotonic() - t0 < slow_s + 4:
+        await a.input(f, "01000004")             # A a frame ahead of B, both a frame a second
+        await b.input(f - 1)
+        f += 1
+        await asyncio.sleep(1.0)
+    check(not b.ops("dropped") and not a.ops("dropped") and not b.closed(),
+          f"the whole room slow, the one behind not holding the others up: nobody lost ({time.monotonic() - t0:.0f} s)")
     await close_all([a, b])
 
 
