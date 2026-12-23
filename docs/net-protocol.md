@@ -411,10 +411,15 @@ A KEYS with SPACE and a direction both new starts (SPACE first). Then:
 3. **Cancelling.** The host's BREAK, the host leaving, or fewer than 2
    players at the end among the eligible members neither sitting out nor
    AWAY (`NOT ENOUGH PLAYERS`). FLAGS goes off.
-4. **The start.** FLAGS goes off. The host gets slot 0 and the other players
-   1 and up in join order (a `room` to each whose slot changes); their
-   players are seated in slot order, each member's local players in turn,
-   up to 4 (a member left without a seat watches). The **roster** (member,
+4. **The start.** FLAGS goes off. The players are put in **seat order**,
+   the host first and the others in join order, and seated in it, each
+   member's local players in turn, up to 4 (a member left without a seat
+   watches): PLAYER 1 is the host's. Slot 0, the slot whose machine decides
+   the input delay in the match (`c/core/netplay.c`), goes to the first
+   seated machine that can adapt it, and the others get 1 and up in seat
+   order (a `room` to each whose slot changes): a Spectrum
+   (`PLAT_NET_NO_ADAPT`: the 48K, 128K and Next keep the lobby's delay as
+   the deciding machine) gets slot 0 only when no machine can adapt (#127). The **roster** (member,
    slot) is fixed; SETUP goes to each roster member (waiting for room in
    its window, 2 s at most: a member whose window stays full is lost at
    frame 0), then `start`.
@@ -519,7 +524,7 @@ machines give up after their own 10 s.
 **A stall's report.** Each member lost as a stall is reported, like a
 desync, to tell why it went quiet: the plain rule above (`stall`), a paced
 card's held lines past their limit (`overflow`), a window still full at
-the start (`start`, before frame 0), no END by ENDING's deadline (`no end`).
+the start (`start`, before frame 0), no END by ENDING's deadline (`no end`), the slow member (`slow`, below).
 relay.py prints one line (`room ABCD: STALL stall match 2 frame 48 (low 45)
 slot 1 zx-spectrum-128k at 41 delay 4 (lobby 6) | slot 0 mz-800 "MZPico"
 paced frame 48 msg 120 ms input 130 ms held 3 | slot 1 ... lost`); the
@@ -531,6 +536,18 @@ run-ahead / lockstep, its highest frame, the ms since its last message
 (any, IDLE included) and since its last input (none yet: `-`, `null`), gone,
 ended, and for a paced member its held lines. Written only on a stall,
 never per input.
+
+**The slow member** (#118). A member that has been the sole slowest (the
+only one at the lowest highest frame, behind the others) for
+`RELAY_SLOW_S` (20 s) while the match ran below a quarter of its pace (the
+highest frame moved less than a quarter of 20 s / 60 ms) is lost as a stall
+(`slow`): a browser tab in the background sends a frame a second or so and
+is never silent long enough for the plain rule.
+
+**The frame limit** (#119). `net_frame` is 16 bits and the relays refuse
+frames above 65535; a match whose highest frame reaches 65400 (about 65
+minutes) goes back to the lobby as `TIME LIMIT - MATCH VOID` (the relay has
+no END to score it).
 
 ### The end of a match
 
@@ -634,6 +651,33 @@ every claim of a code within the alphabet, granted or not, counts as one
 attempt in the same count, and from a blocked address every chosen code
 is refused (TAKEN) before any lookup (not counted, as a refused join).
 
+**A match's record.** relay.py prints one line at each match's end
+(`room ABCD: MATCH RECORD {...}`); the production relay logs it and keeps it in its
+table `net_matches` (the last 2000): the room, the match number, its start,
+length and frames, the mode, how it ended (`finished`, `forfeit`, `lost`,
+`results differ`, `desync`, `nobody left`, `timed out`, `frame limit`), the
+delay it started at and the one it ended at, the winner as the relay knows
+it, what the END said (stage, per seat wins and score), and per member in
+seat order its platform, User-Agent family, mode, the name it chose, its
+seats, highest frame and how it left (`played`, `ended`, `forfeit`,
+`lost: <why>`, with its connection's close code and reason). A member whose
+connection closes in a match is lost as `closed <code>` (1000 on purpose,
+1006 the link dropped without a Close, 1008 past a limit) or `link lost` (no
+code). No addresses.
+
+**Limits** (#117, #121). A connection's messages have a budget,
+`RELAY_MSG_RATE` (60) a second sustained with bursts of `RELAY_MSG_BURST`
+(600); a real match sends about 17.5 a second per machine (4 machines at
+60 ms frames: 21 in the busiest second, 175 in the busiest 10 s). Past it,
+and when a connection has not sent `create` or `join`, or a lasting room's
+member HELLO, `RELAY_HELLO_S` (10 s) after it connected, the relay closes it
+with 1008 (a member leaves its room as one whose connection closed).
+`RELAY_CREATES` (10) creates per address in `RELAY_CREATE_WINDOW_S` (10
+minutes); the next gets error 7 (`too many rooms`). The production relay
+also stops its optional D1 writes (its tallies and records) for the rest of
+the UTC day once the account has written `RELAY_D1_BUDGET` (80,000) of the
+free plan's 100,000 rows that day.
+
 ### Permanent rooms
 
 `RELAY_PERMANENT` (default `PLAY,CZSK`) names rooms that are always listed,
@@ -655,7 +699,12 @@ is armed, for `RELAY_PERMANENT_HOLD_S` (10 s) at most. When its
 last member leaves, or it closes idle, it is gone; the next join makes it
 again. The list room shows them first: an empty one as
 `PLAY  EMPTY` over `  JOIN TO HOST`, one in use as its usual two lines, full
-or not (`PLAY  DM  4P  FULL`);
+or not (`PLAY  DM  4P  FULL`). A permanent room takes at most
+`RELAY_PERMANENT_PER_ADDR` (3) machines from one address (error 7, `too many
+machines from one address`), and a lobby member with no key for
+`RELAY_IDLE_S` leaves (`dropped`, reason `idle`), its last minute with the
+idle warning on its row 5 (#121); its time counts from its join, its last
+key and the end of the last match.
 both only to viewers of `RELAY_PERMANENT_BUILD`. In GET `/net/rooms` an empty
 one has `"state": "empty"`, `"build"` that build, no machines.
 
@@ -680,6 +729,15 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_PERMANENT_HOST_S` | 120 | a permanent room's host that starts nothing this long with 2 machines in passes the role on |
 | `RELAY_PERMANENT_REMOVE_PENALTY_S` | 30 | ... each machine it removes costs it this much |
 | `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while a removal is armed, for this long at most |
+| `RELAY_MSG_RATE` | 60 | a connection's messages a second, sustained ... |
+| `RELAY_MSG_BURST` | 600 | ... and in a burst; past them it is closed with 1008 |
+| `RELAY_CREATES` | 10 | creates per address (IPv6: per /64) ... |
+| `RELAY_CREATE_WINDOW_S` | 600 | ... in this window |
+| `RELAY_HELLO_S` | 10 | a connection without `create` or `join`, or a member without HELLO, this long after connecting: closed with 1008 |
+| `RELAY_PERMANENT_PER_ADDR` | 3 | machines per address in a permanent room |
+| `RELAY_SLOW_S` | 20 | the sole slowest this long, the match below a quarter of its pace: lost (`slow`) |
+| `RELAY_FRAME_END` | 65400 | tests only: the frame at which a match is void |
+| `RELAY_D1_BUDGET` | 80000 | production relay only: the account's D1 rows written today past which its optional writes stop |
 | `RELAY_TICK_S` | 1 | `relay.py` only: how often its timers are checked |
 | `RELAY_DELAY` | 0 | `relay.py` only, for tests: every lasting-room match at this input delay (1..8), not the measured one (0) |
 

@@ -32,7 +32,8 @@ SETTINGS = {"RELAY_GONE_S": "3", "RELAY_END_S": "2", "RELAY_STALL_S": "6", "RELA
             "RELAY_IDLE_S": "16", "RELAY_COUNTDOWN_S": "2", "RELAY_LIST_S": "1", "RELAY_JOIN_FAILS": "5",
             "RELAY_JOIN_WINDOW_S": "8", "RELAY_REMOVED_S": "5", "RELAY_TICK_S": "0.1",
             "RELAY_PERMANENT_BUILD": str(BUILD), "RELAY_PERMANENT_HOST_S": "8", "RELAY_PERMANENT_REMOVE_PENALTY_S": "3",
-            "RELAY_PERMANENT_HOLD_S": "3"}
+            "RELAY_PERMANENT_HOLD_S": "3", "RELAY_CREATES": "30", "RELAY_CREATE_WINDOW_S": "8", "RELAY_HELLO_S": "4",
+            "RELAY_SLOW_S": "5", "RELAY_PERMANENT_PER_ADDR": "3", "RELAY_MSG_BURST": "1000", "RELAY_FRAME_END": "500"}
 GONE_S, END_S, STALL_S, SILENT_S, IDLE_S, COUNTDOWN_S, REMOVED_S = (float(SETTINGS[k]) for k in (
     "RELAY_GONE_S", "RELAY_END_S", "RELAY_STALL_S", "RELAY_SILENT_S", "RELAY_IDLE_S", "RELAY_COUNTDOWN_S",
     "RELAY_REMOVED_S"))
@@ -94,6 +95,7 @@ class Client:
         self.violations = []         # relay messages that came during a match
         self.inputs = []             # (slot, frame, data hex) of input lines
         self.changed = asyncio.Event()
+        self.close_code = None       # the relay's close code, once closed
 
     async def open(self, query="", ip=None, bin=False, game=GAME, ua=None):
         """the connection's settings; it opens with the first message (ua: its User-Agent)"""
@@ -167,8 +169,8 @@ class Client:
                     elif op == "input":
                         self.inputs.append((d["slot"], d["frame"], d["data"]))
                 self.changed.set()
-        except websockets.exceptions.ConnectionClosed:
-            pass
+        except websockets.exceptions.ConnectionClosed as e:
+            self.close_code = e.rcvd.code if e.rcvd else None
         self.events.append({"op": "_closed"})
         self.changed.set()
 
@@ -878,7 +880,7 @@ async def t_list():
         joiners = [await Client("J%d" % i).open() for i in range(3)]
         for j in joiners[:2]:
             await j.join(full.code, build=build)
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(2.5)                    # (the production relay writes a change 1 s late)
         check(v.rows[1].startswith(full.code) and "3P" in v.rows[1] and v.rows[2] == "  ZX48  OTHER  OTHER",
               f"a room with 3 machines is still listed, its members on its second line ({v.rows[2]!r})")
         awake.remove(v)                              # (its keys stop: after GO nothing goes to it)
@@ -2402,11 +2404,164 @@ async def t_diag():
           and relay.bye_text({"why": 99, "at": 5, "err": 1}) == "unknown (99) at frame 5 err 1", "bye_text: lobby, unknown")
 
 
+async def t_limits():
+    print("-- #117/#121: a connection's message budget, creates per address, the HELLO deadline, machines per address")
+    burst, creates, hello_s = (float(SETTINGS[k]) for k in ("RELAY_MSG_BURST", "RELAY_CREATES", "RELAY_HELLO_S"))
+    a, b = await lasting_room(2)
+    for _ in range(3 * int(burst)):             # far past the bucket, at once (a slow relay refills it meanwhile)
+        try:
+            await b.send({"op": "ping", "t": 1})
+        except websockets.exceptions.ConnectionClosed:
+            break
+    check(await b.wait(b.closed, 30) and b.close_code == 1008, f"past its message budget: closed with 1008 ({b.close_code})")
+    check(await a.wait(lambda: not a.rows[2].strip(), 5), f"and out of the room ({a.rows[2]!r})")
+    pongs = len(b.ops("pong"))
+    check(pongs <= burst + 200, f"no more than about the bucket answered ({pongs}, the bucket {int(burst)}; a closing relay may drop its queue)")
+    await close_all([a, b])
+    ip = test_ip()                               # creates: RELAY_CREATES per address in the window (at once:
+                                                 # within the window on a slow relay too)
+    async def make(i):
+        c = await Client("K%d" % i).open(ip=ip)
+        try:
+            await c.send({"op": "create", "game": GAME, "build": BUILD, "slots": 4, "bytes": 4, "settings": ""})
+        except websockets.exceptions.ConnectionClosed:
+            pass
+        r = await c.wait(lambda: (c.ops("room") + c.ops("error") + ([{"op": "_closed"}] if c.closed() else []))[:1], 10)
+        await c.close()
+        return r[0] if r else None
+    got = await asyncio.gather(*(make(i) for i in range(int(creates) + 1)))
+    made = sum(1 for r in got if r and r["op"] == "room")
+    refused = [r for r in got if not (r and r["op"] == "room")]
+    check(made == int(creates) and len(refused) == 1 and refused[0] and refused[0].get("code") == 7,
+          f"{int(creates)} creates from one address, the next refused (error 7): {made}, {refused}")
+    d = await Client("D").open()                 # another address still creates
+    await d.create()
+    check(bool(d.code), "another address creates")
+    raw = await websockets.connect(URL + "?game=%d&create=1" % GAME)   # nothing sent: no create
+    t0 = time.monotonic()
+    try:
+        await asyncio.wait_for(raw.recv(), hello_s + 15)   # (the closing handshake can take a while)
+    except (websockets.exceptions.ConnectionClosed, asyncio.TimeoutError):
+        pass
+    check(raw.close_code == 1008 and time.monotonic() - t0 >= hello_s - 0.5,
+          f"no create or join: closed with 1008 after RELAY_HELLO_S ({raw.close_code}, {time.monotonic() - t0:.1f} s)")
+    e = await Client("E").open()
+    r = await e.join(d.code, lasting=False)      # in a lasting room, without HELLO
+    check(r and r["op"] == "room", "a join without HELLO")
+    check(await e.wait(e.closed, hello_s + 15) and e.close_code == 1008, f"no HELLO: closed with 1008 ({e.close_code})")
+    check(await d.wait(lambda: not d.rows[2].strip(), 3), "and out of the room")
+    await close_all([d, e])
+    awake = []                                   # a permanent room: RELAY_PERMANENT_PER_ADDR machines per address
+    keep = asyncio.create_task(keep_awake(awake))
+    try:
+        ip, cap = test_ip(), int(SETTINGS["RELAY_PERMANENT_PER_ADDR"])
+        ms = []
+        for i in range(cap + 1):
+            m = await Client("P%d" % i).open(ip=ip)
+            r = await m.join(PERMANENT[1])
+            ms.append(m)
+            if r and r["op"] == "room":
+                awake.append(m)
+        rs = [m.ops("room") + m.ops("error") for m in ms]
+        check(all(x and x[0]["op"] == "room" for x in rs[:cap]) and rs[cap] and rs[cap][0]["op"] == "error"
+              and rs[cap][0]["code"] == 7, f"{cap} machines from one address in {PERMANENT[1]}, the next refused (error 7)")
+        o = await Client("O").open(ip=test_ip())
+        r = await o.join(PERMANENT[1])
+        awake.append(o)
+        check(r and r["op"] == "room", "another address joins")
+        await close_all(ms + [o])
+    finally:
+        keep.cancel()
+
+
+async def t_permanent_idle():
+    print("-- #121: a member of a permanent room with no key for RELAY_IDLE_S leaves, warned a minute before")
+    warn = min(60.0, IDLE_S / 2)
+    a, b = await Client("A").open(ip=test_ip()), await Client("B").open(ip=test_ip())
+    awake = [a]
+    keep = asyncio.create_task(keep_awake(awake))
+    try:
+        await a.join(PERMANENT[0])
+        await b.join(PERMANENT[0])
+        t0 = time.monotonic()
+        check(await b.wait(lambda: b.rows[2].strip() and "MACHINE 1 STARTS" in b.rows[7]), "B in the lobby")
+        check(await b.wait(lambda: "ROOM CLOSES IN 1 MIN" in b.rows[5], IDLE_S - warn + 3)
+              and time.monotonic() - t0 >= IDLE_S - warn - 1, f"B, no key: the warning ({time.monotonic() - t0:.1f} s)")
+        check("ROOM CLOSES" not in a.rows[5], "A, pressing keys: none")
+        check(await b.wait(b.closed, warn + 3) and time.monotonic() - t0 >= IDLE_S - 1,
+              f"B dropped after RELAY_IDLE_S ({time.monotonic() - t0:.1f} s)")
+        d = b.ops("dropped")
+        check(d and d[-1].get("reason") == "idle", f"reason idle ({d})")
+        check(await a.wait(lambda: not a.rows[2].strip(), 3) and not a.closed(), "A stays, alone")
+    finally:
+        keep.cancel()
+        await close_all([a, b])
+
+
+async def t_frame_end():
+    print("-- #119: a match whose highest frame reaches the frame limit is void")
+    end = int(SETTINGS["RELAY_FRAME_END"])
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    for f in range(0, end + 1, 50):              # (in steps: within the message budget)
+        await play([a, b], range(f, min(f + 50, end + 1)))
+        await asyncio.sleep(0.05)
+    check(await a.wait(lambda: "TIME LIMIT - MATCH VOID" in a.rows[5], 5) and len(a.ops("room")) >= 2,
+          f"at frame {end}: back to the lobby, TIME LIMIT - MATCH VOID ({a.rows[5].strip()})")
+    check(not a.closed() and not b.closed(), "both stay in the room")
+    await close_all([a, b])
+
+
+async def t_slot_adapt():
+    print("-- #127: slot 0 (the delay's) to a machine that adapts, the seats as before")
+    for pfs, want_slots, table in ((("zx-spectrum-48k", "c64"), [1, 0], "0400ffff"),
+                                   (("zx-spectrum-next", "element-zx-128k", "pc-dos"), [1, 2, 0], "040800ff"),
+                                   (("element-zx-128k", "amiga"), [1, 0], "0400ffff"),
+                                   (("c64", "zx-spectrum-48k"), [0, 1], "0004ffff"),
+                                   (("zx-spectrum-48k", "zx-spectrum-48k"), [0, 1], "0004ffff")):
+        cs = [await Client(chr(65 + i)).open(query="&pf=" + pf) for i, pf in enumerate(pfs)]
+        await cs[0].create()
+        for c in cs[1:]:
+            await c.join(cs[0].code)
+        for c in cs:
+            await c.wait(lambda c=c: c.rows[len(cs)].strip())
+        await start_match(cs)
+        slots = [c.ops("room")[-1]["slot"] for c in cs]
+        setup = [b for b in cs[0].relay if b[0] == 2]
+        got = setup[-1][3:7].hex() if setup else None
+        check(slots == want_slots and got == table, f"{' '.join(pfs)}: slots {slots} (want {want_slots}), seats {got} (want {table})")
+        await close_all(cs)
+
+
+async def t_slow():
+    print("-- #118: the sole slowest member, the match below a quarter of its pace, is lost as a stall")
+    slow_s = float(SETTINGS["RELAY_SLOW_S"])
+    a, b = await lasting_room(2)
+    await start_match([a, b])
+    await play([a, b], range(3))
+    await play([a], range(3, 5))
+    t0, f = time.monotonic(), 3
+    while not (b.closed() or b.ops("dropped")) and time.monotonic() - t0 < slow_s + 6:
+        try:
+            await b.input(f)                     # B: a frame a second; A: at once, 2 ahead (never silent)
+        except websockets.exceptions.ConnectionClosed:
+            break
+        await a.input(f + 2)
+        f += 1
+        await asyncio.sleep(1.0)
+    took = time.monotonic() - t0
+    check(b.ops("dropped") and slow_s - 1 <= took <= slow_s + 4, f"B lost after RELAY_SLOW_S ({took:.1f} s)")
+    check(await b.wait(b.closed, 15), "and closed")
+    check(await a.wait(lambda: any(x[0] == 1 and x[2] == MARK for x in a.inputs), 3), "A gets B's marker")
+    await close_all([a, b])
+
+
 def all_tests():
     return [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_paced, t_winner_leaves, t_held_keys, t_host_menu, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
-             t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file, t_desync, t_diag]
+             t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file, t_desync, t_diag,
+             t_limits, t_permanent_idle, t_frame_end, t_slot_adapt, t_slow]
 
 
 async def main():

@@ -60,6 +60,22 @@ PERMANENT_BUILD = int(os.environ.get("RELAY_PERMANENT_BUILD") or "0x0801", 0)   
 REMOVE_PENALTY_S = _setting("RELAY_PERMANENT_REMOVE_PENALTY_S", 30)   # ... and each machine it removes costs it this much
 PASS_HOLD_S = _setting("RELAY_PERMANENT_HOLD_S", 10)     # ... nor while a removal is armed, for this long at most
 TICK_S = _setting("RELAY_TICK_S", 1)            # the reference relay's clock: timers are checked this often
+# #117: a connection's messages, MSG_RATE a second sustained with bursts of MSG_BURST (a real match sends about
+# 17.5 a second per machine, 21 at most in any second, 175 in any 10 s: 4 netsim machines at 60 ms, 2026-12-23);
+# creates per address, CREATES in CREATE_WINDOW_S; a connection's create or join, and a lasting room member's
+# HELLO, within HELLO_S of its connecting. Past any: closed with 1008 (as the production relay)
+MSG_RATE = _setting("RELAY_MSG_RATE", 60)
+MSG_BURST = _setting("RELAY_MSG_BURST", 600)
+CREATES = int(_setting("RELAY_CREATES", 10))
+CREATE_WINDOW_S = _setting("RELAY_CREATE_WINDOW_S", 600)
+HELLO_S = _setting("RELAY_HELLO_S", 10)
+PERMANENT_PER_ADDR = int(_setting("RELAY_PERMANENT_PER_ADDR", 3))   # #121: machines per address in a permanent room
+SLOW_S = _setting("RELAY_SLOW_S", 20)           # #118: the sole slowest this long, the match below SLOW_PACE: lost
+SLOW_PACE = 0.25
+NO_ADAPT = {"zx-spectrum-48k", "element-zx-128k", "zx-spectrum-next"}   # #127: the Spectrum builds (PLAT_NET_NO_ADAPT)
+FRAME_S = 0.060                                 # a step's time on the real machines (the pace)
+FRAME_END = int(_setting("RELAY_FRAME_END", 65400))   # #119: a match reaching this frame is ended, void (net_frame
+                                                # is 16 bits; the setting only for tests)
 FIXED_DELAY = int(_setting("RELAY_DELAY", 0))   # a test's: every lasting-room match at this input delay (1..8), not the measured one
 SEND_TIMEOUT_S = 10.0                           # a send that takes longer: the peer does not read, it is cut off
 WARN_S = min(60.0, IDLE_S / 2)                  # the idle warning comes this long before the close
@@ -184,6 +200,8 @@ class Conn:
         self.platform, self.ip = "mz-800", ""        # TCP: the native mz800emu or the Unicard, an MZ-800
         self.keeps_up = False                        # an MZPico card that needs no pacing (keeps_up)
         self.ua = "tcp"                              # its User-Agent in short (ua_family: a desync report)
+        self.tokens, self.tokens_at = MSG_BURST, time.monotonic()   # its message budget (within_budget)
+        self.close_code = 1000                       # the code it is closed with (1008: past a limit)
         if ws:
             said, ua = ws.query_params.get("pf"), ws.headers.get("user-agent", "")
             if said in PLATFORMS: self.platform = said
@@ -199,6 +217,15 @@ class Conn:
         elif writer:
             peer = writer.get_extra_info("peername")
             self.ip = peer[0] if peer else ""
+
+    def within_budget(self, now: float) -> bool:
+        """#117: a bucket of MSG_BURST messages refilled at MSG_RATE a second"""
+        self.tokens = min(MSG_BURST, self.tokens + (now - self.tokens_at) * MSG_RATE)
+        self.tokens_at = now
+        if self.tokens < 1:
+            return False
+        self.tokens -= 1
+        return True
 
     async def send_bytes(self, data: bytes):
         await self.ws.send_bytes(data)
@@ -274,7 +301,7 @@ class Conn:
     async def close(self):
         try:
             if self.ws:
-                await self.ws.close()
+                await self.ws.close(self.close_code)
             else:
                 self.writer.close()
         except Exception:
@@ -576,6 +603,28 @@ class JoinLimit:
 join_limit = JoinLimit()
 
 
+class CreateLimit:
+    """#117: rooms created per address (IPv6 per /64), CREATES in CREATE_WINDOW_S; past it a create is refused"""
+    def __init__(self):
+        self.made: dict[str, deque] = {}
+
+    def over(self, ip: str, now: float) -> bool:
+        """whether this create is past the limit; counted when it is not"""
+        q = self.made.setdefault(JoinLimit.key(ip), deque())
+        while q and q[0] <= now - CREATE_WINDOW_S:
+            q.popleft()
+        if len(q) >= CREATES:
+            return True
+        q.append(now)
+        if len(self.made) > 1000:
+            for k in [k for k, q in self.made.items() if not q or q[-1] <= now - CREATE_WINDOW_S]:
+                del self.made[k]
+        return False
+
+
+create_limit = CreateLimit()
+
+
 # ---- a connection the relay talks to at address 127 ----
 
 class Peer:
@@ -732,6 +781,13 @@ class Entry:
         self.dealing = -1            # paced: the frame it deals, as estimated from its highest (-1: before frame 0)
         self.reach: int | None = None  # paced joiner: the highest frame of the step it deals (None: not yet known)
         self.nonzero = False         # a player byte other than 0 seen in this match (AWAY)
+        self.why: str | None = None  # gone: why (the match's record)
+        # the relay's timing of its inputs from their arrival (time_input; the match's record): their number, the
+        # last one's time, the intervals' sum and longest, its frames that came after another member's of the
+        # same frame (how many, by how much: sum, most)
+        self.t_n, self.t_last, self.t_sum, self.t_max = 0, now, 0.0, 0.0
+        self.t_late, self.t_late_sum, self.t_late_max = 0, 0.0, 0.0
+        self.close: dict | None = None   # gone with its connection: its close code and reason
 
 
 # ---- the game modules ----
@@ -755,6 +811,9 @@ class GameModule:
 
     def players_nonzero(self, data: bytes) -> bool:
         return any(data)
+
+    def result(self, room: "LastingRoom", end: bytes) -> dict | None:
+        return None
 
     def delay_of(self, data: bytes) -> int | None:
         """the delay the host's input says (the machines follow it), None: it says none"""
@@ -794,7 +853,7 @@ class GameModule:
         elif mark is not None:
             s5, s6, s7 = f"REMOVE MACHINE {room.members.index(mark) + 1}", "LEFT OR RIGHT AGAIN - YES", "UP DOWN OR SPACE - NO"
         else:
-            if room.warned: s5 = "ROOM CLOSES IN 1 MIN"
+            if room.warned or room.idle_warned(m, now): s5 = "ROOM CLOSES IN 1 MIN"   # (permanent: the member's own)
             elif m.away: s5 = "AWAY - PRESS ANY KEY"
             elif room.note: s5 = room.note
             elif players < 2: s5 = "WAITING FOR PLAYERS"
@@ -844,23 +903,41 @@ class BomberNet(GameModule):
     def delay_of(self, data: bytes) -> int | None:
         return data[3] if len(data) > 3 and 1 <= data[3] <= 8 else None   # (c/core/netplay.c: the host's ADAPT_BYTE)
 
-    def score(self, room: "LastingRoom", end: bytes) -> str:
-        """END: 83, frame lo, hi, hash lo, hi, mode, stage, 4 x (wins, score lo, score hi)"""
-        if len(end) < 19:
-            return "MATCH OVER"
-        mode, stage = end[5], end[6]
-        seats = []                   # (entry, local index, wins, score) per seated player
+    @staticmethod
+    def seats(room: "LastingRoom", end: bytes) -> list:
+        """END's seats: (seat, entry, local index, wins, score) per seated player"""
+        seats = []
         for i in range(SLOTS):
             t = room.table[i]
             e = next((e for e in room.roster if t != 0xFF and e.slot == t >> 2), None)
             if e is not None:
                 seats.append((i, e, t & 3, end[7 + 3 * i], end[8 + 3 * i] | end[9 + 3 * i] << 8))
+        return seats
+
+    def dm_winner(self, seats: list):
+        """first the rounds: the player with 3; only when nobody has them, the sole player not gone (an
+        opponent leaving is a win; one that left after its END is not gone); else None"""
+        top = [s for s in seats if s[3] >= self.DM_ROUNDS_TO_WIN]
+        alive = [s for s in seats if not s[1].gone]
+        return top[0] if len(top) == 1 else alive[0] if not top and len(alive) == 1 else None
+
+    def result(self, room: "LastingRoom", end: bytes) -> dict | None:
+        """a match's end for its record: the mode, the stage, per seat its wins and score, the winner's seat"""
+        if len(end) < 19:
+            return None
+        seats = self.seats(room, end)
+        w = self.dm_winner(seats) if end[5] == 1 else None
+        return {"mode": end[5], "stage": end[6], "seats": [{"seat": i, "wins": wi, "score": sc} for i, _, _, wi, sc in seats],
+                "winner": w[0] if w else None}
+
+    def score(self, room: "LastingRoom", end: bytes) -> str:
+        """END: 83, frame lo, hi, hash lo, hi, mode, stage, 4 x (wins, score lo, score hi)"""
+        if len(end) < 19:
+            return "MATCH OVER"
+        mode, stage = end[5], end[6]
+        seats = self.seats(room, end)   # (seat, entry, local index, wins, score) per seated player
         if mode == 1:
-            # first the rounds: the player with 3; only when nobody has them, the sole player
-            # not gone (an opponent leaving is a win; one that left after its END is not gone)
-            top = [s for s in seats if s[3] >= self.DM_ROUNDS_TO_WIN]
-            alive = [s for s in seats if not s[1].gone]
-            winner = top[0] if len(top) == 1 else alive[0] if not top and len(alive) == 1 else None
+            winner = self.dm_winner(seats)
             if winner is None:
                 return "MATCH OVER"
             i, e, local, _, _ = winner
@@ -918,7 +995,6 @@ class LastingRoom:
         self.setup_hex = ""                          # the match's SETUP, as sent
         self.last_input = now
         self.end_by = 0.0
-        self.started_at = now                        # the last match's start (its summary's time)
         self.blocks: dict[str, float] = {}           # a removed machine's address (JoinLimit.key) -> until when
         self.permanent = permanent(game, code)       # always listed; its first member's HELLO sets the mode
         self.fresh = self.permanent
@@ -926,6 +1002,10 @@ class LastingRoom:
         # are in the lobby (counting), from acc_at on; and when the pass came due while the host held SPACE
         self.host_used, self.acc_at, self.counting = 0.0, now, False
         self.pass_due: float | None = None
+        self.started_at = 0.0                        # the running match's start (0: none; its summary, its record)
+        self.end_result: dict | None = None          # what the match's END said (module.result), for its record
+        self.slow: tuple | None = None               # #118: (the sole slowest entry, since, the top frame then)
+        self.frame_first: dict[int, float] = {}      # frame -> when its first input came (time_input), the last ones
 
     # -- who is here --
     @property
@@ -995,7 +1075,9 @@ class LastingRoom:
         trace(f"room {self.code}: join slot {slot} ({conn.platform}), {len(self.members)} present")
         return m
 
-    def remove(self, m: LMember, now: float):
+    def remove(self, m: LMember, now: float, close: dict | None = None):
+        """m leaves; close: how its connection closed ({code, reason}, code None: lost without a code), None when
+        the relay removed it or it said leave"""
         if m not in self.members:
             return
         was_host = m is self.host
@@ -1007,7 +1089,10 @@ class LastingRoom:
         trace(f"room {self.code}: slot {m.slot} left, {len(self.members)} present")
         e = m.entry
         if e is not None and e in self.roster and not e.gone and not e.ended and self.state in PLAYING:
-            self.lose(e, now, "closed")          # (one that sent END has finished: its END still counts)
+            # (one that sent END has finished: its END still counts). As the production relay's: closed <code>
+            # (1000 on purpose, 1006 the link dropped without a Close), link lost (no code), closed (the relay's own)
+            why = "closed" if close is None else f"closed {close['code']}" if close.get("code") else "link lost"
+            self.lose(e, now, "closed", why, close)
         if not self.members:
             self.delete()
             return
@@ -1032,6 +1117,8 @@ class LastingRoom:
                 print(self.match_summary(time.monotonic(), "EVERYBODY LEFT"), flush=True)
             except Exception as err:
                 print(f"room {self.code}: MATCH summary failed: {err!r}", flush=True)
+        if self.state in PLAYING and self.started_at:   # the last member left during a match: its record
+            self.match_report(time.monotonic(), "nobody left", None)
         self.state = CLOSED
         if rooms.get((self.game, self.code)) is self:
             del rooms[(self.game, self.code)]
@@ -1196,7 +1283,7 @@ class LastingRoom:
             if m.bye and m.bye["match"] == self.matches:
                 t += ", bye " + bye_text(m.bye)
             parts.append(t)
-        return (f"room {self.code}: MATCH {self.matches} {note} after {now - self.started_at:.1f} s delay {self.host_delay}"
+        return (f"room {self.code}: MATCH {self.matches} {note} after {now - self.started_at if self.started_at else 0:.1f} s delay {self.host_delay}"
                 f" (lobby {self.delay}) | " + " | ".join(parts))
 
     def close_later(self, m: LMember):
@@ -1328,16 +1415,30 @@ class LastingRoom:
             return
         self.flags_off()
         host = self.host
-        play.sort(key=lambda m: (m is not host, m.order))  # the host gets slot 0, the others 1.. in join order
+        play.sort(key=lambda m: (m is not host, m.order))  # seat order: the host first, the others in join order
+        # #127: slot 0 decides the input delay in the match (netplay.c adapt_window; the others follow its delay
+        # byte) and nothing else: the seats, colours and PLAYER n follow the seat table, which keeps this order.
+        # A Spectrum (PLAT_NET_NO_ADAPT: as the deciding machine it keeps the lobby's delay) gets slot 0 only when
+        # no machine can adapt: the first seated one that can gets it; the others 1 and up in seat order
+        seated, p = set(), 0
+        for m in play:
+            if p >= 4:
+                break
+            seated.add(m)
+            p += m.local
+        adapts = [m for m in play if m.conn.platform not in NO_ADAPT]
+        lead = next((m for m in adapts if m in seated), adapts[0] if adapts else play[0])
+        order = [lead] + [m for m in play if m is not lead]
         self.roster = []
-        for i, m in enumerate(play):
+        for m in play:
+            i = order.index(m)
             if m.slot != i:
                 m.slot = i
                 m.post(self.room_msg(m))
             m.entry = Entry(m, i, now)
             self.roster.append(m.entry)
         self.table, p = [0xFF] * 4, 0
-        for e in self.roster:                    # seat the players in slot order, up to 4
+        for e in self.roster:                    # seat the players in seat order (the roster's), up to 4
             for local in range(e.member.local):
                 if p < 4:
                     self.table[p] = e.slot * 4 + local
@@ -1368,7 +1469,12 @@ class LastingRoom:
         self.hash_high = -1
         self.matches += 1
         self.desync = None
-        self.last_input = self.started_at = now
+        self.end_result = None
+        self.started_at = now
+        self.frame_first = {}
+        for e in self.roster:                    # (the first interval from the start)
+            e.t_last = now
+        self.last_input = now
         for e in self.roster:
             e.last_seen = now
             if not e.gone:
@@ -1468,6 +1574,14 @@ class LastingRoom:
         data = raw.hex()
         e.highest = max(e.highest, frame)
         e.last_seen = self.last_input = e.input_at = now
+        self.time_input(e, frame, now)
+        if frame >= FRAME_END and self.state == RUNNING:   # #119: before frame 65535, which no machine gets past
+            if self.desync is not None:
+                self.desync_check(now, force=True)
+                return
+            print(f"room {self.code}: match {self.matches} at frame {frame}, the frame limit: void", flush=True)
+            self.back_to_lobby(now, "TIME LIMIT - MATCH VOID", "frame limit")
+            return
         if e.slot == 0 and frame not in self.delays:  # the host's delay byte (the game's module reads it)
             d = self.module.delay_of(raw)
             if d is not None:
@@ -1486,6 +1600,28 @@ class LastingRoom:
         for x in self.roster:
             if x.overflow and not x.gone:
                 self.lose(x, now, "overflow")
+
+    def time_input(self, e: Entry, frame: int, now: float):
+        """the relay's own timing of e's inputs (as the production relay's timeInput): a few operations per input"""
+        gap = now - e.t_last
+        e.t_n, e.t_sum, e.t_last = e.t_n + 1, e.t_sum + gap, now
+        e.t_max = max(e.t_max, gap)
+        first = self.frame_first.get(frame)
+        if first is None:
+            self.frame_first[frame] = now
+            if len(self.frame_first) > 256:
+                for f in sorted(self.frame_first)[:128]:
+                    del self.frame_first[f]
+        elif now > first:
+            by = now - first
+            e.t_late, e.t_late_sum, e.t_late_max = e.t_late + 1, e.t_late_sum + by, max(e.t_late_max, by)
+
+    @staticmethod
+    def timing_of(e: Entry, now: float) -> dict:
+        ms = lambda v: round(v * 1000)
+        return {"inputs": e.t_n, "avgMs": ms(e.t_sum / e.t_n) if e.t_n else None, "maxMs": ms(e.t_max),
+                "silentMs": ms(now - e.t_last), "late": e.t_late,
+                "lateAvgMs": ms(e.t_late_sum / e.t_late) if e.t_late else None, "lateMaxMs": ms(e.t_late_max)}
 
     def on_hash(self, m: LMember, msg: dict, now: float):
         e = self.entry_of(m)
@@ -1521,7 +1657,7 @@ class LastingRoom:
             print(f"room {self.code}: DESYNC replay failed: {err!r}", flush=True)
         for x in live:
             x.member.post({"op": "desync", "frame": frame})
-        self.back_to_lobby(now, "DESYNC - MATCH VOID")
+        self.back_to_lobby(now, "DESYNC - MATCH VOID", "desync")
 
     def desync_report(self, frame: int) -> str:
         """`room ABCD: DESYNC match 2 frame 48 delay 4 (lobby 6) | slot 0 mz-800 "MZPico netq/1" lockstep 1a2b (prev 32:
@@ -1569,6 +1705,43 @@ class LastingRoom:
                 f"slot {lost.slot} {lost.member.conn.platform} at {lost.highest} "
                 f"delay {self.delay if starting else self.host_delay} (lobby {self.delay}) | " + " | ".join(parts))
 
+    def match_report(self, now: float, how: str, note: str | None):
+        """A match's record at its end, one line "room ABCD: MATCH RECORD {...}": the production relay's net_matches row
+        (net-rooms.js matchReport), the same fields: the match number, its length and frames, how it ended
+        (result: finished, forfeit, lost, results differ, desync, nobody left, timed out, frame limit), the
+        delays, the winner, the END's result, and per member in seat order its platform, User-Agent family,
+        mode, name, seats, highest frame, how it left (with its connection's close code)"""
+        if not self.roster:
+            return
+        def seats_of(e):
+            return [i for i, t in enumerate(self.table) if t != 0xFF and t >> 2 == e.slot]
+        members = []
+        for e in sorted(self.roster, key=lambda e: ((seats_of(e) or [9])[0], e.slot)):
+            c = e.member.conn
+            x = {"slot": e.slot, "seats": seats_of(e), "platform": c.platform, "ua": getattr(c, "ua", "-"),
+                 "mode": "paced" if e.paced else "run-ahead" if c.platform in RUNAHEAD else "lockstep",
+                 "name": e.member.name, "highest": e.highest,
+                 "out": "forfeit" if e.forfeited else f"lost: {e.why}" if e.gone else "ended" if e.ended else "played"}
+            if e.close:
+                x["close"] = e.close
+            if e.member.bye and e.member.bye.get("match") == self.matches:   # (its BYE of this match, as the Worker's)
+                x["bye"] = {**e.member.bye, "name": BYE_WHY.get(e.member.bye["why"], "unknown")}
+            x["timing"] = self.timing_of(e, now)
+            members.append(x)
+        res = self.end_result if how == "finished" else None
+        result = how if how != "finished" else "forfeit" if any(e.forfeited for e in self.roster) else \
+            "lost" if any(e.gone for e in self.roster) else "finished"
+        winner = None
+        if res and res.get("winner") is not None:
+            t = self.table[res["winner"]]
+            e = next((e for e in self.roster if e.slot == t >> 2), None)
+            winner = (e.member.name if e else "") or f"PLAYER {res['winner'] + 1}"
+        report = {"code": self.code, "match": self.matches, "seconds": round(now - self.started_at),
+                  "frames": max([e.highest for e in self.roster] + [-1]) + 1, "mode": self.mode, "result": result,
+                  "note": note, "delay": self.delay, "settled": self.host_delay, "build": self.build, "players": self.total,
+                  "winner": winner, "end": res, "members": members}
+        print(f"room {self.code}: MATCH RECORD {json.dumps(report, separators=(',', ':'))}", flush=True)
+
     def desync_replay(self, frame: int) -> dict:
         """what replays the match up to the desync offline (tools/desync_replay.py): the seed, the SETUP (hex),
         the slots in the match, each frame's input as one hex string, the slots in order (a slot not passed on
@@ -1612,7 +1785,7 @@ class LastingRoom:
                     self.send_input(g.slot, g.next_marker, marker)
                     g.next_marker += 1
 
-    def lose(self, e: Entry, now: float, how: str, why: str | None = None):
+    def lose(self, e: Entry, now: float, how: str, why: str | None = None, close: dict | None = None):
         """a roster member is lost (its socket closed, a forfeit, the others stalled waiting for it):
         from F = its highest frame + 1 its slot carries the marker. why: the reason traced (as the production
         relay's tally, net-problem "player lost: <why>"), how when not given; a stall's report printed first"""
@@ -1622,6 +1795,9 @@ class LastingRoom:
             except Exception as err:
                 print(f"room {self.code}: stall report: {err!r}", flush=True)
         e.gone = True
+        e.why = why or how
+        if close:
+            e.close = {"code": close.get("code"), "reason": str(close.get("reason") or "")[:40]}
         e.first_marker = e.next_marker = e.highest + 1
         self.gone_events.append((e.slot, e.first_marker, why or how))
         for x in self.roster:
@@ -1662,25 +1838,33 @@ class LastingRoom:
             self.desync_check(now, force=True)
             return
         if not any(e.seated and not e.gone for e in self.roster):
-            self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID")   # a watcher's END alone scores nothing
+            self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID", "nobody left")   # a watcher's END alone scores nothing
             return
         ends = [e.end for e in self.roster if not e.gone and e.end]
+        how = "finished"
         if ends and all(x[1:5] == ends[0][1:5] for x in ends):
+            self.end_result = self.module.result(self, ends[0])   # (the record; before score changes anything)
             note = self.module.score(self, ends[0])
             if self.module.watches_away:
                 for e in self.roster:
                     if e.seated and not e.gone and not e.nonzero and e.member in self.members:
                         e.member.away = True
         else:
-            note = "RESULTS DIFFER - NO SCORE"
-        self.back_to_lobby(now, note)
+            note, how = "RESULTS DIFFER - NO SCORE", "results differ"
+        self.back_to_lobby(now, note, how)
 
-    def back_to_lobby(self, now: float, note: str):
+    def back_to_lobby(self, now: float, note: str, how: str = "finished"):
         if self.roster:
             try:                                 # (never in the way of the match's end)
                 print(self.match_summary(now, note), flush=True)
             except Exception as err:
                 print(f"room {self.code}: MATCH summary failed: {err!r}", flush=True)
+        if self.started_at:
+            try:
+                self.match_report(now, how, note)
+            except Exception as err:
+                print(f"room {self.code}: match report: {err!r}", flush=True)
+        self.started_at, self.slow = 0.0, None
         self.desync = None
         self.delays.clear()                      # (the next match's start begins them afresh)
         for e in self.roster:
@@ -1712,6 +1896,8 @@ class LastingRoom:
         self.roster = []
         self.state, self.note = LOBBY, note
         self.idle_from, self.warned = now, False
+        for m in self.members:                   # (#121: the lobby's idle time starts afresh)
+            m.last_key = max(m.last_key, now)
         self.post_members()
         trace(f"room {self.code}: back to the lobby ({note})")
 
@@ -1740,7 +1926,7 @@ class LastingRoom:
                 return
         if self.state in (RUNNING, ENDING):
             if not any(e.seated and not e.gone for e in self.roster):
-                self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID")
+                self.back_to_lobby(now, "NOBODY LEFT - MATCH VOID", "nobody left")
             elif self.state == ENDING and all(e.ended for e in self.roster if not e.gone):
                 self.finish(now)
             elif self.state == ENDING and now >= self.end_by:
@@ -1748,7 +1934,51 @@ class LastingRoom:
                     self.lose(e, now, "stall", "no end")
                 self.finish(now)
             elif self.state == RUNNING and now - self.last_input >= STALL_S:
-                self.back_to_lobby(now, "NO INPUT - MATCH VOID")
+                self.back_to_lobby(now, "NO INPUT - MATCH VOID", "timed out")
+
+    def idle_members(self, now: float):
+        """#121: in a permanent room's lobby a member with no key for IDLE_S leaves (dropped, 'idle'), the last
+        minute with the idle warning on its row 5 (idle_warned); its time counts from its join, its last key and
+        the last match's end. As the production relay's idleMembers"""
+        if not self.permanent or self.state != LOBBY:
+            return
+        for m in list(self.members):
+            if not m.in_match and now - m.last_key >= IDLE_S:
+                trace(f"room {self.code}: slot {m.slot} idle, dropped")
+                m.post({"op": "dropped", "slot": m.slot, "reason": "idle"})
+                m.post(None)
+                self.remove(m, now)
+                if self.state == CLOSED:
+                    return
+
+    def idle_warned(self, m: LMember, now: float) -> bool:
+        return self.permanent and self.state == LOBBY and not m.in_match and now - m.last_key >= IDLE_S - WARN_S
+
+    def slow_check(self, now: float):
+        """#118: a member that has been the sole slowest (the only one at the lowest highest frame, behind the
+        others) for SLOW_S while the match ran below SLOW_PACE of its pace is lost, as a stall ('slow'): a browser
+        tab in the background sends a frame a second or so and is never silent long enough for the stall rule.
+        The window starts again when another member is lowest, at a tie, and when the pace was fine over it"""
+        active = [e for e in self.roster if not e.gone and not e.ended]
+        if len(active) < 2:
+            self.slow = None
+            return
+        low, top = min(e.highest for e in active), max(e.highest for e in active)
+        lows = [e for e in active if e.highest == low]
+        if low >= top or len(lows) != 1:
+            self.slow = None
+            return
+        e = lows[0]
+        if self.slow is None or self.slow[0] is not e:
+            self.slow = (e, now, top)
+            return
+        if now - self.slow[1] < SLOW_S:
+            return
+        if (top - self.slow[2]) * FRAME_S < SLOW_PACE * (now - self.slow[1]):
+            self.slow = None
+            self.lose(e, now, "stall", "slow")
+        else:
+            self.slow = (e, now, top)
 
     def tick(self, now: float):
         for m in list(self.members):            # silence: lobby members only
@@ -1758,6 +1988,9 @@ class LastingRoom:
                 self.remove(m, now)
         if self.state == CLOSED:
             return
+        self.idle_members(now)
+        if self.state == CLOSED:
+            return
         for k in [k for k, t in self.blocks.items() if t <= now]:
             del self.blocks[k]                   # a removal's block is kept no longer than it runs
         if self.state in (RUNNING, ENDING):
@@ -1765,6 +1998,8 @@ class LastingRoom:
                 if e.paced and not e.gone and now - e.last_seen >= PACE_SILENT_S and any(f <= e.highest for f, _ in e.held):
                     self.release(e, force=True)
             self.gone_check(now)
+            if self.state == RUNNING:
+                self.slow_check(now)
         if self.state == LOBBY:
             if now - self.idle_from >= IDLE_S:
                 trace(f"room {self.code}: idle, closed")
@@ -2048,6 +2283,25 @@ async def ticker():
 async def session(ws: Conn):
     room: Room | LastingRoom | ListRoom | None = None
     me = None
+    close: dict | None = None                    # how the connection ended ({code, reason}); None: a leave, TCP's
+                                                 # end, or the relay's own close
+
+    def hello_due():
+        """#117/#121: no create or join, or a lasting room's member without HELLO, HELLO_S after it connected:
+        closed with 1008"""
+        if ws.closed:
+            return
+        if room is None:
+            trace("a connection without create or join in time: closed")
+            ws.close_code = 1008
+            asyncio.get_running_loop().create_task(ws.close())
+        elif isinstance(room, LastingRoom) and isinstance(me, LMember) and not me.hello and me in room.members:
+            trace(f"room {room.code}: slot {me.slot} without HELLO in time: closed")
+            me.post({"op": "dropped", "slot": me.slot, "reason": "no hello"})
+            room.remove(me, time.monotonic(), {"code": 1008, "reason": "no hello"})
+            ws.close_code = 1008
+            ws.post(None)
+    timer = asyncio.get_running_loop().call_later(HELLO_S, hello_due)
     try:
         while True:
             try:
@@ -2055,6 +2309,12 @@ async def session(ws: Conn):
             except json.JSONDecodeError:
                 await err(ws, E_PARAM, "bad json")
                 continue
+            if not ws.within_budget(time.monotonic()):   # #117: past its message budget: closed with 1008
+                print(f"a connection past its message budget ({ws.platform}, room {room.code if room else '-'}): closed", flush=True)
+                close, ws.close_code = {"code": 1008, "reason": "too many messages"}, 1008
+                if isinstance(me, LMember):
+                    me.post({"op": "dropped", "slot": me.slot, "reason": "too many messages"})
+                break
             op = msg.get("op")
             if TIMING:
                 TIMING.write(json.dumps({"t": round(time.monotonic(), 6), "room": room.code if room else None,
@@ -2084,6 +2344,9 @@ async def session(ws: Conn):
                 if not (1 <= slots <= 4 and 1 <= nbytes <= 4):
                     await err(ws, E_PARAM, "slots 1..4, bytes 1..4")
                     continue
+                if create_limit.over(ws.ip, time.monotonic()):   # #117: creates per address
+                    await err(ws, E_ROOM, "too many rooms")
+                    break
                 code = new_code(game)
                 room = Room(game, build, slots, nbytes, str(msg.get("settings", "")), code)
                 rooms[(game, code)] = room
@@ -2131,6 +2394,10 @@ async def session(ws: Conn):
                         continue
                     if len(r.members) >= SLOTS:
                         await err(ws, E_ROOM, "room full")
+                        continue
+                    key = JoinLimit.key(ws.ip)           # #121: a permanent room's machines per address
+                    if r.permanent and sum(JoinLimit.key(x.conn.ip) == key for x in r.members) >= PERMANENT_PER_ADDR:
+                        await err(ws, E_ROOM, "too many machines from one address")
                         continue
                     room, me = r, r.add(ws, now)
                     r.refresh(now)
@@ -2219,12 +2486,15 @@ async def session(ws: Conn):
 
             else:
                 await err(ws, E_PARAM, "unknown op")
-    except (WebSocketDisconnect, ConnectionError, asyncio.IncompleteReadError):
+    except WebSocketDisconnect as d:
+        close = {"code": d.code, "reason": getattr(d, "reason", "") or ""}
+    except (ConnectionError, asyncio.IncompleteReadError):
         pass
     finally:
+        timer.cancel()
         if room is not None and room.kind != "classic":
             try:
-                room.remove(me, time.monotonic())
+                room.remove(me, time.monotonic(), close) if isinstance(room, LastingRoom) else room.remove(me, time.monotonic())
             except Exception:
                 traceback.print_exc()
             if ws.queue is None:
@@ -2242,3 +2512,6 @@ async def session(ws: Conn):
                 room.spectators.remove(ws)
             if not room.members and not room.spectators:
                 rooms.pop((room.game, room.code), None)
+        if ws.close_code != 1000:                # (past a limit: closed with its code now, what is queued dropped)
+            ws.closed = True
+            await ws.close()
