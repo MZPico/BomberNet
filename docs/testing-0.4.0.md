@@ -22,8 +22,8 @@ MZ-800 yet: its card keeps the connection itself). In the
 browser, a tab you leave hidden for 5 s during a network match gives the
 match up, so the others play on instead of waiting for it. A figure that
 was dying when you left a match no longer leaves its colour on the title
-screen. A game on your own (NETWORK OFF) starts from a different map each
-time. The machines now tell the relay why they gave up, which helps us
+screen. A game on your own (NETWORK OFF) no longer starts from the same
+map every time. The machines now tell the relay why they gave up, which helps us
 find the cause of a dropped machine. The staging relay also changed:
 - a machine left in the lobby of PLAY or CZSK with no key pressed for
   10 minutes leaves the room (a line warns a minute before);
@@ -173,9 +173,11 @@ Please try:
     cut the machine's network (switch off the Wi-Fi, pull the cable or
     unplug the modem): within about 10 s it should show ROOM CLOSED OR
     CONNECTION LOST and go back to the title. A lobby with a working
-    connection must never do that, however long you wait in it.
+    connection must not do that (unless nobody pressed a key for 10
+    minutes: then the room closes, or PLAY and CZSK send you out, with a
+    warning line a minute before).
 16. **A hidden browser tab** (from rc6 on). In a network match in the
-    browser, switch to another tab for more than 5 s: the others should
+    browser, switch to another tab for 10 s or more: the others should
     play on without you, and your tab should be back in the room's lobby.
     A hidden tab in the lobby, or in a game on your own, must stay as it
     was.
