@@ -676,7 +676,7 @@ code). No addresses.
 and when a connection has not sent `create` or `join`, or a lasting room's
 member HELLO, `RELAY_HELLO_S` (10 s) after it connected, the relay closes it
 with 1008 (a member leaves its room as one whose connection closed).
-`RELAY_CREATES` (10) creates per address in `RELAY_CREATE_WINDOW_S` (10
+`RELAY_CREATES` (30) creates per address in `RELAY_CREATE_WINDOW_S` (10
 minutes); the next gets error 7 (`too many rooms`). The production relay
 also stops its optional D1 writes (its tallies and records) for the rest of
 the UTC day once the account has written `RELAY_D1_BUDGET` (80,000) of the
@@ -733,7 +733,7 @@ Environment variables for `relay.py` (Worker `vars` for `net.js`):
 | `RELAY_PERMANENT_HOLD_S` | 10 | ... nor while a removal is armed, for this long at most |
 | `RELAY_MSG_RATE` | 60 | a connection's messages a second, sustained ... |
 | `RELAY_MSG_BURST` | 600 | ... and in a burst; past them it is closed with 1008 |
-| `RELAY_CREATES` | 10 | creates per address (IPv6: per /64) ... |
+| `RELAY_CREATES` | 30 | creates per address (IPv6: per /64) ... |
 | `RELAY_CREATE_WINDOW_S` | 600 | ... in this window |
 | `RELAY_HELLO_S` | 10 | a connection without `create` or `join`, or a member without HELLO, this long after connecting: closed with 1008 |
 | `RELAY_SLOW_S` | 20 | the sole slowest this long, the match below a quarter of its pace: lost (`slow`) |

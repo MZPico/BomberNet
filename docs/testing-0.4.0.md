@@ -36,7 +36,7 @@ us find the cause of a dropped machine. The staging relay also changed:
   MATCH VOID (nobody scores) instead of CONNECTION LOST;
 - a machine that holds all the others at a crawl for 20 s is dropped from
   the match, and the others play on;
-- hosting more than 10 rooms in 10 minutes from one network is refused for
+- hosting more than 30 rooms in 10 minutes from one network is refused for
   a while (ROOM NOT FOUND OR FULL);
 - an update of the mzpico.com website no longer drops the players in a
   room (an update of the relay itself still does).
