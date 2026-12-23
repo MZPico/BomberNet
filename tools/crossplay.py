@@ -572,7 +572,7 @@ def tap(m, key):
 
 def joined(m, slot):
     if m.kind == 'C64': return m.r8('_s_state') >= 2 and has_code(m)            # (LTO keeps no net_slot)
-    return m.r8('_net_slot') == slot and has_code(m) and (lines(m) is None or shows(m, 'BREAK LEAVE'))
+    return (slot is None or m.r8('_net_slot') == slot) and has_code(m) and (lines(m) is None or shows(m, 'BREAK LEAVE'))
 
 
 def open_room():
@@ -607,7 +607,7 @@ def join_room(m, slot, code, from_list=False):
     if not until(lambda: joined(m, slot), 1500, *everyone):
         if hasattr(m, 'z'): m.z.screenshot('build/cross_join.png')
         sys.exit(f'{nm(m)}: join failed: title_mode {m.r8("_title_mode")} code {code_of(m)} slot {m.r8("_net_slot")} lines {lines(m)}')
-    print(f'{nm(m)} joins room {code.decode()}' + (' from the list' if from_list else '') + f' (slot {slot})', flush=True)
+    print(f'{nm(m)} joins room {code.decode()}' + (' from the list' if from_list else '') + f' (slot {slot if slot is not None else "-"})', flush=True)
 
 
 def leave_room(m):
@@ -814,7 +814,13 @@ for k in range(MATCHES):
         if k == 0 and LEAVE and joins:
             m = joins[-1]
             leave_room(m)
-            join_room(m, len(joins), code, from_list=(LIST == JOINS[-1] and m.kind in READABLE))
+            # the relay gives a joiner the lowest slot no member holds; the members keep the slots dealt for the
+            # match just played (#127: slot 0 to the first seated machine that can adapt its delay, so a Spectrum
+            # host can hold 1 and the rejoiner gets 0). The lobby's slot is only that number: the host is the
+            # first in join order and each match deals the slots anew (bomber.c lobby: net_slot = the status's)
+            held = {o.r8('_net_slot') for o in everyone if o is not m and o.kind != 'C64'}
+            free = None if any(o.kind == 'C64' for o in everyone if o is not m) else min(set(range(4)) - held)
+            join_room(m, free, code, from_list=(LIST == JOINS[-1] and m.kind in READABLE))
             run(60, *everyone)
 aborts = tuple((getattr(m, 'end_reason', None) or (m.r8('_net_abort'),))[0] for m in everyone)
 print(f'done: frames ' + ' '.join(f'{nm(m)} {m.r16("_frame_no")}' for m in everyone) + f', abort flags {aborts}; {time.monotonic() - t0:.0f} s')
