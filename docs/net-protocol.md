@@ -313,7 +313,13 @@ takes it safely: relay.py (rc5 and older 0.4.0 builds) and the production
 relay ignore an unknown kind in `up()`, and a FORFEIT's extra bytes; the
 classic rooms (0.3.1's relay) send a `msg` to 127 to nobody. A relay never
 acts on it: it checks its length, logs it and attaches it to its records of
-the match. Where the link is dead it arrives nowhere, which is fine. The
+the match. Where the link is dead it arrives nowhere, which is fine. After a
+BYE the software device leaves the room with the close alone, the `leave`
+line left out (netdev_soft.c): a link that may be dead costs one send, as
+the leave alone did, and every relay takes the close as the leave (relay.py:
+the session's end removes the member, as `leave` does; the Worker: the
+lasting room's `close` removes it, a classic room's clean close is "left").
+The card sends its leave as before (its NETLEAVE does not wait). The
 machines keep no figures of a match (no counters, nothing per frame): how a
 match went is the relay's to measure from what it sees.
 
