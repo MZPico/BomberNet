@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Replay a .bnr recording (from the host simulator) on the MSX build in
+openMSX and compare the state hash frame by frame, as tools/replay_cpc.py
+does on the CPC. BOMBER.COM boots from an MSX-DOS 1 disk on a C-BIOS MSX1
+with a disk drive (tools/openmsx.py); the whole replay runs inside openMSX,
+in a Tcl breakpoint command on flush_screen (no round trip per frame),
+headless and unthrottled.
+
+  tools/replay_msx.py REC [build/msx/bomber.com] [build/msx/bomber.map]
+  MACHINE=C-BIOS_MSX1_EU_DISK (50 Hz; C-BIOS_MSX1_DISK: 60 Hz)
+  NOHASH=1       no state hash (local play's frames), nothing compared
+  SAMPLE=1       the functions' shares of the frames' work (the program counter sampled)
+  PROF=1         the flush's composing time
+  TIMES=1        the frame's work (from the frame sync's tick to its next call) and the flush, in ms
+  SHOT=file.png  the screen at game frame SHOT_AT (default 200, or the last)
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_sizes import z88dk_sym
+import openmsx
+
+rec_path = os.path.abspath(sys.argv[1])
+com = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else 'build/msx/bomber.com')
+mapf = sys.argv[3] if len(sys.argv) > 3 else os.path.splitext(com)[0] + '.map'
+MACHINE = os.environ.get('MACHINE', 'C-BIOS_MSX1_EU_DISK')
+TIMES = os.environ.get('TIMES')
+SHOT = os.environ.get('SHOT')
+SHOT_AT = int(os.environ.get('SHOT_AT', '200'))
+PROF = os.environ.get('PROF')
+SAMPLE = os.environ.get('SAMPLE')
+NOHASH = os.environ.get('NOHASH')   # no state hash, none compared: the frame as in local play (for TIMES)   # the program counter every 0.31 ms of MSX time in game frames: the functions' shares   # the flush's parts: from fm_group to fg_send (the composition), to the flush's end
+
+data = open(rec_path, 'rb').read()
+assert data[:4] == b'BNR1', 'not a BNR1 file'
+seed = data[4] | (data[5] << 8); mode = data[6]; nplayers = data[7]
+inputs = data[8:12]; hash_period = data[12]
+records = [data[16 + i * 6:22 + i * 6] for i in range((len(data) - 16) // 6)]
+print(f'{rec_path}: seed {seed:04x} mode {mode} players {nplayers} hash every {hash_period}, {len(records)} frames')
+
+names = ['flush_screen', 'menu_mode', 'menu_players', 'menu_inputs', 'match_seed', 'hash_period', 'joy_type',
+         'replay_active', 'hit_x', 'hit_y', 'net_abort', 'title_mode', 'state_hash', 'replay_keys', 'frame_no',
+         'plat_frame_sync', 'last_tick', 'msx_flush_end', 'msx_groups']
+sym = {}
+for n in names:
+    a = z88dk_sym(mapf, '_' + n)
+    assert a is not None, f'_{n} not in {mapf}'
+    sym[n] = a
+
+recs = ' '.join(f'{{{r[0]} {r[1]} {r[2]} {r[3]} {r[4] | (r[5] << 8)}}}' for r in records)
+w = lambda a, vals: '; '.join(f'debug write memory {a + i} {v}' for i, v in enumerate(vals))
+shot_at = min(SHOT_AT, len(records) - 1)
+DUMP = 'set o [open $outdir/vram.bin w]; fconfigure $o -translation binary; puts -nonewline $o [debug read_block VRAM 0 0x4000]; close $o'
+tcl = f'''
+set recs [list {recs}]
+set flushes 0; set k 0; set mism 0; set started 0; set msgs ""; set times ""; set t0 0; set tf 0; set flushed 0; set g0 0
+proc finish {{}} {{
+  global k mism msgs times outdir
+  set o [open $outdir/result.txt w]; puts $o "$msgs"; puts $o "too fast VRAM accesses: $::toofast"; puts $o [format "game frames with a tone sounding at the flush: %d (mixer %02x)" $::tones $::mixer]; if {{$::pg}} {{puts $o [format "flush: groups %d (composed %d) %.1f ms in composing, %.1f ms in all" $::pg $::pc [expr {{$::tc*1000}}] [expr {{$::tfl*1000}}]]}}; puts $o "done: $k frames compared, $mism mismatches"; close $o
+  set o [open $outdir/times.txt w]; puts $o $times; close $o
+  set o [open $outdir/pcs.txt w]; puts $o $::pcs; close $o
+  exit
+}}
+proc rd16 {{a}} {{ expr {{[debug read memory $a] | ([debug read memory [expr {{$a + 1}}]] << 8)}} }}
+proc step {{}} {{
+  global flushes k mism started recs msgs tf outdir
+  set tf [machine_info time]; set ::flushed 1
+  incr flushes
+  if {{$flushes == 4}} {{
+    {w(sym['menu_mode'], [mode])}; {w(sym['menu_players'], [nplayers])}; {w(sym['menu_inputs'], list(inputs))}
+    {w(sym['match_seed'], [seed & 0xff, seed >> 8])}; {w(sym['hash_period'], [0 if NOHASH else hash_period])}
+    {w(sym['joy_type'], [1 if nplayers > 2 else 0])}; {w(sym['replay_active'], [1])}
+    {w(sym['hit_x'], [9])}; {w(sym['hit_y'], [5])}; {w(sym['net_abort'], [7])}
+    keymatrixdown 8 0x01
+    return
+  }}
+  if {{$flushes < 4}} return
+  if {{[debug read memory {sym['title_mode']}]}} {{
+    if {{$started}} finish
+    return
+  }}
+  if {{!$started}} {{ set started 1; keymatrixup 8 0x01 }}
+  set r [lindex $recs $k]
+  if {{[debug read {{PSG regs}} 8] || [debug read {{PSG regs}} 9] || [debug read {{PSG regs}} 10]}} {{ incr ::tones }}; set ::mixer [debug read {{PSG regs}} 7]
+  set h [rd16 {sym['state_hash']}]
+  if {{!{1 if NOHASH else 0} && $h != [lindex $r 4]}} {{
+    incr mism
+    if {{$mism <= 10}} {{ append msgs [format "HASH MISMATCH at game frame %d (frame_no %d): file %04x, msx %04x\\n" $k [rd16 {sym['frame_no']}] [lindex $r 4] $h] }}
+  }}
+  for {{set i 0}} {{$i < 4}} {{incr i}} {{ debug write memory [expr {{{sym['replay_keys']} + $i}}] [lindex $r $i] }}
+  {('if {$k == ' + str(shot_at) + '} { ' + DUMP + ' }') if SHOT else ''}
+  incr k
+  if {{$k >= [llength $recs]}} finish
+}}
+proc tick {{}} {{ global t0; set t [machine_info time]; if {{$::started && $t0 > 0}} {{ append ::times "p [expr {{($t - $t0) * 1000}}]\\n" }}; set t0 $t; set ::inwork 1 }}
+proc work {{}} {{
+  global t0 times started; set ::inwork 0
+  if {{$started && $t0 > 0 && $::flushed && ![debug read memory {sym['title_mode']}]}} {{ set ::flushed 0; append times "w [expr {{([machine_info time] - $t0) * 1000}}]\\n" }}
+}}
+proc fend {{}} {{
+  global tf times started
+  if {{$started && ![debug read memory {sym['title_mode']}]}} {{ set g [debug read memory {sym['msx_groups']}]; append times "f [expr {{([machine_info time] - $tf) * 1000}}]\\ng [expr {{($g - $::g0) & 255}}]\\n" }}; set ::g0 [debug read memory {sym['msx_groups']}]
+}}
+set pcs ""; set inwork 0
+proc sample {{}} {{ if {{$::started && $::inwork}} {{ append ::pcs "[reg pc] " }}; after time 0.00031 sample }}
+{'after time 1 sample' if SAMPLE else ''}
+set tones 0; set mixer 0; set toofast 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
+proc pgroup {{}} {{ incr ::pg; set ::tg [machine_info time] }}
+proc psend {{}} {{ if {{$::tg > 0}} {{ incr ::pc; set ::tc [expr {{$::tc + [machine_info time] - $::tg}}]; set ::tg 0 }} }}
+proc pend {{}} {{ set ::tfl [expr {{$::tfl + [machine_info time] - $::tf}}] }}
+proc toofast {{args}} {{ incr ::toofast }}
+set VDP.too_fast_vram_access_callback toofast
+debug set_bp {sym['flush_screen']} {{}} {{step}}
+{f"debug set_watchpoint write_mem {sym['last_tick']} {{}} {{tick}}" if TIMES or SAMPLE else ''}
+{f"debug set_bp {sym['plat_frame_sync']} {{}} {{work}}" if TIMES or SAMPLE else ''}
+{f"debug set_bp {sym['msx_flush_end']} {{}} {{fend}}" if TIMES else ''}
+{('debug set_bp ' + str(z88dk_sym(mapf, 'fm_group')) + ' {} {pgroup}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_send')) + ' {} {psend}; debug set_bp ' + str(sym['msx_flush_end']) + ' {} {pend}') if PROF else ''}
+after time 3000 {{ global msgs; append msgs "TIMEOUT (3000 s of MSX time)\\n"; finish }}
+'''
+import tempfile
+outdir = tempfile.mkdtemp(prefix='replay_msx')
+p, tmp = openmsx.run(f'set outdir {{{outdir}}}\n' + tcl, com, MACHINE)
+res_f = os.path.join(outdir, 'result.txt')
+if not os.path.exists(res_f):
+    print(p.stdout[-2000:], p.stderr[-2000:]); sys.exit(2)
+res = open(res_f).read().strip()
+print(res)
+if TIMES:
+    t = open(os.path.join(outdir, 'times.txt')).read().split('\n')
+    for kind, name in (('w', 'frame work'), ('f', 'flush'), ('g', 'groups drawn'), ('p', 'frame period')):
+        v = sorted(float(l.split()[1]) for l in t if l.startswith(kind + ' '))
+        if v:
+            q = lambda f: v[min(len(v) - 1, int(f * len(v)))]
+            u = '' if kind == 'g' else ' ms'
+            print(f'{name}: {len(v)} frames, median {q(0.5):.1f}{u}, 90th {q(0.9):.1f}, 99th {q(0.99):.1f}, max {v[-1]:.1f}'
+                  + (f', over 60 ms: {sum(x > 60 for x in v)}' if kind == 'w' else '') + (f', mean of the on-time ones {sum(x for x in v if x < 70) / max(1, sum(x < 70 for x in v)):.1f}' if kind == 'p' else ''))
+    fl = [float(l.split()[1]) for l in t if l.startswith('f ')]; gl = [int(l.split()[1]) for l in t if l.startswith('g ')]
+    by = {}
+    for f_, g_ in zip(fl, gl): by.setdefault(min(g_, 12), []).append(f_)
+    print('flush by groups drawn (median ms): ' + ', '.join(f'{g_}: {sorted(v)[len(v) // 2]:.1f}' for g_, v in sorted(by.items())))
+if SAMPLE:
+    import re, collections
+    syms = sorted((int(m.group(2), 16), m.group(1)) for m in (re.match(r'(\S+)\s+= \$([0-9A-F]+) ; addr, \w+, , \S+, code', l) for l in open(mapf)) if m)
+    import bisect
+    addrs = [a for a, _ in syms]
+    pcs = [int(x) for x in open(os.path.join(outdir, 'pcs.txt')).read().split()]
+    c = collections.Counter(syms[bisect.bisect_right(addrs, pc) - 1][1] if pc >= addrs[0] else f'{pc:04x}' for pc in pcs)
+    for n, k in c.most_common(25): print(f'{k * 100 / len(pcs):5.1f} %  {n}')
+if SHOT:
+    openmsx.screen2_png(open(os.path.join(outdir, 'vram.bin'), 'rb').read(), SHOT)
+    print('screenshot:', SHOT)
+sys.exit(0 if res.endswith(' 0 mismatches') else 1)
