@@ -20,7 +20,7 @@ SDK = os.environ.get('LLVM_MOS', os.path.expanduser('~/src/llvm-mos-dl/llvm-mos'
 out = sys.argv[sys.argv.index('--out') + 1] if '--out' in sys.argv else os.path.join(ROOT, 'build', 'bbc')
 os.makedirs(out, exist_ok=True)
 opts = [a for a in sys.argv[1:] if a.startswith('-O')] or ['-Os']
-flags = list(opts) + [os.environ.get('BBC_CPU', '-mcpu=mos65c02'), '-mlto-zp=100', '-Wno-main-return-type'] + os.environ.get('CFLAGS_BBC', '').split()   # 28 bytes of zero page for bbc.s
+flags = list(opts) + [os.environ.get('BBC_CPU', '-mcpu=mos65c02'), '-mlto-zp=100', '-Wno-main-return-type'] + os.environ.get('CFLAGS_BBC', '').split()   # 26 bytes of zero page for bbc.s
 c = os.path.join(ROOT, 'c')
 REC_PER_BANK = 2730
 rec_files = []

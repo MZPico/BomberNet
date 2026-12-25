@@ -120,7 +120,7 @@ target has; the SDK has no BBC target).
   |---|---|
   | key set A, "CURSOR AND SPACE" | the cursor keys; SPACE fires (COPY when another player has key set B: "CURSOR AND COPY") |
   | key set B, "WASD AND E" | W A S D, E fires |
-  | joysticks 1 and 2 | the analogue port's two sticks, read as digital (the ADC's four channels in turn, at its end-of-conversion interrupt), the buttons on PB4/PB5; off until the menu's JOYSTICK row says ANALOGUE (an empty port reads anything) |
+  | joysticks 1 and 2 | the analogue port's two sticks, read as digital (the ADC, at $FE18 on the Master, its four channels in turn at its end-of-conversion interrupt; in MAME with `-analogue acornjoy` all four follow the sticks, the play with them not tested), the buttons on PB4/PB5; off until the menu's JOYSTICK row says ANALOGUE (an empty port reads anything) |
   | text entry (the room code) | the letters and digits; DELETE deletes, RETURN, ESCAPE cancels |
 
   ESCAPE leaves a match (BREAK is a reset on the BBC).
@@ -128,8 +128,8 @@ target has; the SDK has no BBC target).
   bit 0: the MZ's tone dividers as the chip's 10-bit periods (an octave up
   where too low), voice 0 for the steps, voice 1 for the rest, ended by the
   5 ms interrupt whatever the game is doing. The keyboard shares the port:
-  a key's read and a tone's three writes mask the interrupts for a few
-  dozen cycles.
+  a key's read masks the interrupts for a few dozen cycles, a tone's three
+  writes for about 150.
 - **The interrupts are never off for long.** Step 2's RS423 at 19,200 baud
   brings a byte every 520 us into the ACIA's one-byte register, so nothing
   masks them for more than a few hundred cycles: the flush runs with them

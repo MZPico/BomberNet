@@ -25,7 +25,7 @@
         cld
         ldx #0xff
         txs
-        lda #ACC_GAME & 0xfe    ; HAZEL; the screen not shown before it is drawn
+        lda #ACC_GAME & 0xfe    ; HAZEL (the CRTC still on main RAM's Mode 7 screen)
         sta ACCCON
         lda #4
         sta ROMSEL_COPY
@@ -121,13 +121,13 @@ bbc_irq:
         beq 30f
         sta SYSVIA+13           ; CB1: the ADC's conversion done
         ldx adc_ch
-        lda 0xfec1              ; its high byte
+        lda 0xfe19              ; its high byte (the Master's uPD7002: $FE18, the B's $FEC0)
         sta bbc_adc,x
         inx
         txa
         and #3
         sta adc_ch
-        sta 0xfec0              ; the next channel, 8 bits
+        sta 0xfe18              ; the next channel, 8 bits
 30:     pla
         tay
         pla
@@ -173,7 +173,7 @@ bbc_us_fold:
 ; snd_write: A to the SN76489 (through the system VIA's port A and the
 ; addressable latch's bit 0, as the MOS does); the keyboard's reads set the
 ; port's direction back. Interrupts off around it (plat_bbc.c's callers, or
-; the interrupt itself). X and Y kept.
+; the interrupt itself). X kept, A and Y not.
         .global snd_write
 snd_write:
         ldy #0xff
@@ -320,6 +320,7 @@ col16_hi:
         .endr
 
 ; bbc_clear: the screen black, all 16,000 bytes (plat_init)
+        .section .text.bbc_low.clear,"ax",@progbits
         .global bbc_clear
 bbc_clear:
         lda #ACC_DRAW
@@ -344,6 +345,7 @@ bbc_clear:
 ; (!BOOT *SRLOADs them), 2730 records of 6 bytes in each; bbc_rec_read copies
 ; the record at bbc_rec_bank / bbc_rec_off ($8000 + offset) to bbc_rec_buf.
 ; Low memory: bank 4, the code, is out meanwhile.
+        .section .text.bbc_low.rec,"ax",@progbits
         .global bbc_rec_read
 bbc_rec_read:
         php
