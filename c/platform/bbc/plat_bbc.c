@@ -46,13 +46,19 @@
 #define CLI() __asm__ volatile ("cli")
 
 void bbc_irq(void);
-void bbc_draw(uint8_t glyph);
+void bbc_draw(void);
+void bbc_flush_row(void);
+void bbc_flush_tables(uint8_t title);
 void bbc_clear(void);
 void bbc_us_fold(void);
 void snd_write(uint8_t b);
 void bbc_rec_read(void);
 extern uint16_t bbc_dscr;
+extern const uint8_t *bbc_dg;
 extern uint8_t bbc_dink, bbc_dinv;
+extern uint8_t *bbc_fd, *bbc_fs, *bbc_fi;
+extern uint16_t bbc_fv, bbc_fbits;
+extern uint8_t bbc_fclear;
 extern volatile uint8_t bbc_tone_q[3];
 extern volatile uint8_t bbc_adc[4];
 extern volatile uint32_t bbc_us_acc;
@@ -240,19 +246,28 @@ static void set_mode(uint8_t title) {           /* everything is drawn again */
   memset(shadow_vram, 0xff, SCREEN_CELLS);
 }
 
+#define R(y) (0x3000 + (y) * 640u)
+static const uint16_t row_addr[SCREEN_H] = {   /* each row's first cell on the screen */
+  R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15), R(16), R(17),
+  R(18), R(19), R(20), R(21), R(22), R(23), R(24)};
 static uint16_t cell_addr(uint8_t x, uint8_t y) {
-  return (uint16_t)(0x3000 + y * 640u + x * 16u);
+  return (uint16_t)(row_addr[y] + x * 16u);
 }
 
-static void draw(uint16_t addr, uint8_t glyph, uint8_t ink) {
-  bbc_dscr = addr;
-  bbc_dink = ink;
-  bbc_draw(glyph);
+/* one row's groups in bits (bbc.s: bbc_flush_row), draw_buf cleared after them when clear */
+static void flush_row(uint8_t y, uint16_t bits, uint8_t clear) {
+  uint16_t i = row_off[y];
+  bbc_fd = draw_buf + i;
+  bbc_fs = shadow_vram + i;
+  bbc_fi = cell_ink + i;
+  bbc_fv = row_addr[y];
+  bbc_fbits = bits;
+  bbc_fclear = clear;
+  bbc_flush_row();
 }
 
 void flush_screen(void) {
-  uint8_t x, y, a;
-  uint16_t i, addr;
+  uint8_t y;
 #ifdef BBC_TEST
   frames++;
   if (!title_mode && rec_n < REC_FRAMES) {       /* the record: the keys, the hash as it stood */
@@ -271,53 +286,25 @@ void flush_screen(void) {
   }
 #endif
   if (mode != title_mode) set_mode(title_mode);
-  if (title_mode) {
-    for (y = 0, i = 0; y < SCREEN_H; y++) {
-      addr = cell_addr(0, y);
-      for (x = 0; x < SCREEN_W; x++, i++, addr += 16) {
-        a = draw_buf[i];
-        draw_buf[i] = C_SPACE;
-        if (a == shadow_vram[i]) continue;
-        shadow_vram[i] = a;
-        cell_ink[i] = bbc_title_ink[a];
-        draw(addr, bbc_title_glyph[a], bbc_title_ink[a]);
-      }
-      if ((y & 3) == 3) input_hold();           /* a whole screen takes about 0.2 s */
+  if (title_mode) {                             /* everything compared and cleared */
+    bbc_flush_tables(1);
+    for (y = 0; y < SCREEN_H; y++) {
+      flush_row(y, 0x3ff, 0x80);
+      if ((y & 3) == 3) input_hold();           /* a whole new screen takes about 0.2 s */
     }
     return;
   }
 #ifdef BBC_TEST
   t_flush_start = bbc_us();
 #endif
-  bbc_dinv = 0;
+  bbc_flush_tables(0);
   for (y = 0; y < HUD_ROW; y++) {               /* the marked groups only (core/platform.h) */
     uint16_t bits = dirty[y].map | dirty[y].scr;
     if (!bits) continue;
     dirty[y].scr = 0;
-    i = (uint16_t)(y * SCREEN_W);
-    addr = cell_addr(0, y);
-    for (x = 0; bits; x += 4, i += 4, addr += 64, bits >>= 1) {
-      uint8_t k;
-      if (!(bits & 1)) continue;
-      for (k = 0; k < 4; k++) {
-        a = draw_buf[i + k];
-        if (a == shadow_vram[i + k]) continue;
-        shadow_vram[i + k] = a;
-        cell_ink[i + k] = bbc_game_ink[a];
-        draw(addr + k * 16u, bbc_game_glyph[a], bbc_game_ink[a]);
-      }
-    }
+    flush_row(y, bits, 0);
   }
-  i = HUD_ROW * SCREEN_W;                       /* the status line, cleared */
-  addr = cell_addr(0, HUD_ROW);
-  for (x = 0; x < SCREEN_W; x++, i++, addr += 16) {
-    a = draw_buf[i];
-    draw_buf[i] = C_SPACE;
-    if (a == shadow_vram[i]) continue;
-    shadow_vram[i] = a;
-    cell_ink[i] = bbc_game_ink[a];
-    draw(addr, bbc_game_glyph[a], bbc_game_ink[a]);
-  }
+  flush_row(HUD_ROW, 0x3ff, 0x80);              /* the status line, cleared */
 #ifdef BBC_TEST
   if (rec_n <= REC_FRAMES) bbc_test.flush += bbc_us() - t_flush_start;
   if (rec_n >= REC_FRAMES && !bbc_test.done) {   /* the background: green, yellow (frames late) or red (a hash differed) */
@@ -335,9 +322,11 @@ static void recolour(uint16_t i, uint8_t x, uint8_t y, uint8_t c, uint8_t inv) {
   uint8_t mark = (uint8_t)(ink | (inv & 0x80));
   if (a == 0xff || cell_ink[i] == mark) return;  /* (0xff: the next flush draws it) */
   cell_ink[i] = mark;
+  bbc_dscr = cell_addr(x, y);
+  bbc_dg = bbc_glyphs + (bbc_game_glo[a] | (uint16_t)bbc_game_ghi[a] << 8);
+  bbc_dink = ink;
   bbc_dinv = inv;
-  draw(cell_addr(x, y), bbc_game_glyph[a], ink);
-  bbc_dinv = 0;
+  bbc_draw();
 }
 
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {

@@ -1,7 +1,7 @@
 /* The BBC Master 128 build's linker script (tools/build_bbc.py, docs/port-bbc.md).
  *
  * The screen is in the shadow RAM, so all of main RAM is the program's:
- *   $00-$1F    llvm-mos's imaginary registers, $20-$8F its zero page (the language's)
+ *   $00-$1F    llvm-mos's imaginary registers, $20-$9F the zero page (the language's, the Econet's)
  *   $0E00      low: the start-up, the code that runs with the shadow RAM paged in
  *              (bbc.s: a cell's drawing, the interrupt) and the glyphs it reads; the
  *              initialised data, constants; whatever code does not fit higher
@@ -17,7 +17,7 @@ INCLUDE imag-regs.ld
 ASSERT(__rc31 == 0x1f, "Inconsistent zero page map.")
 
 MEMORY {
-  zp : ORIGIN = 0x20, LENGTH = 0x70
+  zp : ORIGIN = 0x20, LENGTH = 0x80     /* $20-$9F: the language's and the Econet's (unused: the MOS is out) */
   low : ORIGIN = 0x0E00, LENGTH = 0x3000 - 0x0E00
   main : ORIGIN = 0x3000, LENGTH = 0x5000
   swr : ORIGIN = 0x8000, LENGTH = 0x4000
