@@ -13,6 +13,9 @@
 ; during the blank, polled). a2_poll counts a blank when it sees one begin;
 ; the flush polls between rows, the frame's wait, the tones and the copy
 ; loops (memcpy, memset) all the time, so that no blank goes by unseen.
+; Some polls (the flush's within a row, the mark_* wrappers) call a2_poll
+; only when in a blank, so they never clear vbl_in: the full polls (rows,
+; function entries, the copies) must still come at least once a field.
         .set fl_d, __rc2
         .set fl_s, __rc4
         .set fl_bits, __rc6
@@ -26,6 +29,8 @@
 ; card's RAM on (bank 2, read and write: $C083 read twice), the tables that load where .bss
 ; comes copied up to it (apple2.ld). The init sections run one after the other: no RTS.
         .section .init.150,"ax",@progbits
+        lda #0
+        sta vbl_in              ; (the monitor's INVFLG before)
         lda 0xc083
         lda 0xc083
         lda #<__lcdata_load
