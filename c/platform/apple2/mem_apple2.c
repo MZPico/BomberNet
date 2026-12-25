@@ -1,6 +1,6 @@
 /* The Apple II's memmove and memset (llvm-mos's are weak) beside apple2.s's
- * memcpy, __memset and memcmp: the vertical blank polled (a2_poll) at the
- * start and every 128 bytes. The game's logic has no other place where the
+ * memcpy, __memset and memcmp (which poll every page): the vertical blank
+ * polled (a2_poll) at the start and every 128 bytes. The game's logic has no other place where the
  * platform runs, and a blank it does not see makes the frame a TV field
  * longer (docs/port-apple2.md, the clock). */
 #include <stddef.h>

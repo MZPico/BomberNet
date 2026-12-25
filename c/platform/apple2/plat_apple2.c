@@ -130,14 +130,12 @@ static uint8_t playing(uint8_t input) {            /* a player of the menu plays
  * (their timers must run out before they start again) and only for a joystick a player plays with;
  * plat_joy (the frame's read) takes what they read last. */
 static uint8_t pdl_lo, pdl_hi, pdl_tick = 0x80;
-uint8_t a2_pdl_room = 1;                            /* plat_frame_sync: a TV field or more of the wait is left */
-static uint8_t pdl_skipped;
+static uint8_t pdl_skip, pdl_skipped;              /* plat_frame_sync: this frame's wait has less than a TV field left */
 static void read_paddles(void) {
   uint16_t p;
   if (joy_type == JOY_NONE || (!playing(INPUT_JOY1) && !playing(INPUT_JOY2))) return;
   if ((uint8_t)(a2_ticks - pdl_tick) < 2) return;
-  if (!a2_pdl_room && !pdl_skipped) { pdl_skipped = 1; return; }   /* a frame near late: last frame's, once */
-  pdl_skipped = 0;
+  if (pdl_skip) return;                             /* a frame near late: last frame's */
   p = a2_paddles();                                 /* (1.9 ms) */
   pdl_lo = (uint8_t)p; pdl_hi = (uint8_t)(p >> 8);
   pdl_tick = a2_ticks;
@@ -190,7 +188,11 @@ void plat_frame_sync(void) {                        /* 60 ms: 3 PAL fields, or 4
   a2_poll();
   if (a2_ntsc) { need = (ntsc_step & 1) ? 3 : 4; if (++ntsc_step == 5) ntsc_step = 0; }
   target = (uint8_t)(last_tick + need);
-  a2_pdl_room = (uint8_t)(target - a2_ticks) >= 2 && (uint8_t)(target - a2_ticks) < 0x80;   /* (the paddles: 1.9 ms) */
+  {                                                 /* the paddles (1.9 ms) skipped in a frame near late, never twice running */
+    uint8_t left = (uint8_t)(target - a2_ticks);
+    pdl_skip = (uint8_t)((left < 2 || left >= 0x80) && !pdl_skipped);
+    pdl_skipped = pdl_skip;
+  }
 #ifdef APPLE2_TEST
   a2_test.ticks += (uint8_t)(a2_ticks - tick_seen); tick_seen = a2_ticks;
   if (timing) {
@@ -205,7 +207,7 @@ void plat_frame_sync(void) {                        /* 60 ms: 3 PAL fields, or 4
   do { input_hold(); a2_poll(); }                   /* the keys pressed meanwhile (core/input.c), also after a late */
   while ((uint8_t)(target - a2_ticks) < 0x80 && a2_ticks != target);   /* frame, which does not wait */
   last_tick = a2_ticks;
-  a2_pdl_room = 1;                                  /* (the title, the lobby: no frame to keep) */
+  pdl_skip = 0;                                     /* (the title, the lobby: no frame to keep) */
   a2_tone_played = 0;                               /* a new frame: one tone again */
 }
 
@@ -293,7 +295,7 @@ static void set_mode(uint8_t title) {               /* everything is drawn again
   mode = title;
   make_planes(title);
   memset(shadow_vram, 0xff, SCREEN_CELLS);
-  memset(a2_col, 0, SCREEN_CELLS);
+  memset(a2_col, 0xff, SCREEN_CELLS);               /* unknown: the colouring draws, the flush's drawing clears it */
   kb_new = 0;                                       /* no key of the game for the text entry */
   memset((void *)0x2000, 0, 0x2000);
 }

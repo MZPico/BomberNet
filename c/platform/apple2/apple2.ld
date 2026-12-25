@@ -32,6 +32,7 @@ SECTIONS {
 __lcdata_load = LOADADDR(.lcdata);
 __lcdata_size = SIZEOF(.lcdata);
 ASSERT(__lcdata_load + SIZEOF(.lcdata) <= 0xbf00, "the language card's tables must load below $BF00")
+ASSERT(ADDR(.lcdata) + ((SIZEOF(.lcdata) + 255) & ~255) <= 0x10000, "the copy of whole pages must stay below $10000")
 ASSERT(ADDR(.sys_entry) == ORIGIN(ram), "the entry must be at $4000")
 
 __stack = 0x2000;
