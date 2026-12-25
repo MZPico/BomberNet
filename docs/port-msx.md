@@ -1,7 +1,7 @@
 # BomberNet on the MSX: plan and status
 
-Status 2026-12-25: step 1 (local play) is built and replays every
-recording in openMSX (issue #154). The network comes in step 2.
+Status 2026-12-26: step 1 (local play) and 1b (its speed-ups) are built
+and replay every recording in openMSX, also in CI (issue #154). The network comes in step 2.
 
 Target: an MSX1 with 64 KB RAM and a disk drive (every MSX2 runs it
 too); local play for 1 to 4, then network play in the same rooms as every
@@ -38,10 +38,10 @@ Mock-ups: `docs/img/msx-win32-coop4.png`, `docs/img/msx-screen5-coop4.png`.
 
 ## 2. Memory
 
-`BOMBER.COM` (zsdcc, December 2026, no network): 33,066 bytes, 0100h to
-822Ah, the variables (7.1 KB, the group cache and the player colours'
-map among them) in the file, zeroed as it loads. MSX-DOS 1 on an MSX1
-with one drive (C-BIOS) puts the BDOS at D606h: **21.4 KB free** above
+`BOMBER.COM` (zsdcc, step 1b, no network): 39,901 bytes, 0100h to
+9CDDh, the variables (9 KB: the group cache's 4 KB and the player
+colours' map among them) in the file, zeroed as it loads. MSX-DOS 1 on an
+MSX1 with one drive (C-BIOS) puts the BDOS at D606h: **14.6 KB free** above
 the program for the network (about 6-7 KB of code and 1.5 KB of buffers
 on the CPC) and the stack, which starts below the BDOS.
 `tools/check_sizes.py` wants the program to end by C000h, which keeps
@@ -50,9 +50,9 @@ area) and the stack.
 
 | Range | What |
 |---|---|
-| 0000h-00FFh | MSX-DOS: the interrupt handler at 38h (it calls the BIOS's), the slot entries (`RDSLT` at 000Ch, `CALSLT` at 001Ch), the BDOS entry at 0005h |
-| 0100h-822Ah | the program: code, tables, data, variables |
-| 822Bh-the stack | free (21 KB) |
+| 0000h-00FFh | MSX-DOS: at 38h the game's interrupt routine (section 4), the slot entries (`RDSLT` at 000Ch, `CALSLT` at 001Ch), the BDOS entry at 0005h |
+| 0100h-9CDDh | the program: code, tables, data, variables |
+| 9CDEh-the stack | free (14 KB) |
 | below the BDOS | the stack (MSX-DOS's: z88dk's start-up keeps SP) |
 | BDOS-FFFFh | MSX-DOS, the disk ROM's and the BIOS's work areas, the hooks (F380h and up) |
 
@@ -84,11 +84,17 @@ are rendered from VRAM dumps, `tools/openmsx.py`.)
   colour without looking at its lines. The clash is only where two cells
   have pixels in the same line segment: a player beside a brick, two
   figures side by side.
-- A group already composed is cached by its four cells (32 entries of the
+- A group is composed column by column from the glyphs shifted into the
+  three columns in advance (`tools/make_msx_tables.py`'s `msx_gp*`): a
+  column's pattern is the OR of two parts, and a part that is not 0 says
+  its cell has pixels there, which decides the line's colour.
+- A group already composed is cached by its four cells (64 entries of the
   composed 48 bytes, the Spectrum's idea), until the tables change (title
   and game): a repeat costs the output alone.
-- After `clear_buffers` the screen is wiped (12 KB through the port,
-  about 110 ms) and only what is not blank is drawn.
+- After `clear_buffers` the display is switched off for that flush: the
+  screen is wiped and drawn anew at the VDP's pace with the display off
+  (a byte every 2 us instead of 8, after a scan line's wait for the switch
+  to take effect), then shown again.
 - `plat_player_colour` gives the player's colour to the lines of the one
   or two columns where the cell has pixels (read, changed and written
   back: the other lines keep theirs), and remembers it per cell: a dead
@@ -99,21 +105,25 @@ are rendered from VRAM dumps, `tools/openmsx.py`.)
 ## 4. Time and sound
 
 - **Clock**: `PLAT_CLOCK16` is the BIOS's `JIFFY` (FC9Eh, +1 every VDP
-  interrupt, counted by the BIOS's interrupt routine, which MSX-DOS calls
-  from 38h); `PLAT_CLOCK16_10S` 500 or 600 by the BIOS's frequency bit,
+  interrupt, counted by the game's interrupt routine); `PLAT_CLOCK16_10S` 500 or 600 by the BIOS's frequency bit,
   read with `RDSLT` (page 0 is RAM under MSX-DOS).
 - **Frame**: three TV frames at 50 Hz; at 60 Hz the 256ths of a TV frame
   carried as on the Next (153 a game frame): 4,3,4,3,4. Measured in
   openMSX: 59.9 ms a frame at 50 Hz, 60.1 ms on average at 60 Hz.
-- **The BIOS's interrupt routine stays**: it reads the VDP's status and
-  the PSG's joystick registers and scans the keyboard, so every two-step
-  port access here (a VRAM address, a PSG register, a keyboard row) runs
-  with interrupts off; the wipe's 12 KB stream with them on (the status
-  read does not move the VRAM address), which a hook writing to the VDP
-  would break: none does on the MSX1, a step 2 network ROM must be checked.
-  The key click is off (CLIKSW). An own handler at
-  38h (H.KEYI, H.TIMI and JIFFY kept) made no difference on C-BIOS, whose
-  routine is short; on a real BIOS it is a lever if frames need it.
+- **An interrupt routine of its own** at 38h (RAM under MSX-DOS), since
+  step 1b, instead of MSX-DOS's, which calls the BIOS's through the slots:
+  that one scans the whole keyboard, runs the PLAY queue and more. Ours
+  keeps what the BIOS's does for others: H.KEYI at every interrupt, H.TIMI
+  (the VDP status in A) at the VDP's (the disk ROM's motor timer, a
+  network ROM's timeout in step 2), then JIFFY. On C-BIOS, whose routine
+  is short, it saved 1-2 late frames of 498; a real BIOS's KEYINT is
+  longer (not measured: no real BIOS here). The disk ROM's H.TIMI, called
+  through the slots, is still about 0.8 ms an interrupt.
+- Every two-step port access (a VRAM address, a PSG register, a keyboard
+  row) runs with interrupts off; the wipe's 12 KB stream with them on (the
+  status read does not move the VRAM address), which a hook writing to the
+  VDP would break: none does on the MSX1, a step 2 network ROM must be
+  checked. The key click is off (CLIKSW).
 - **Sound**: the MZ's tones on the PSG, a channel per kind (14 on A, 12
   on B, the rest on C), ended in the frame's waits (`PLAT_TONES_DUE`);
   the mixer is B8h: port B an output, port A an input, or the joysticks
@@ -129,7 +139,7 @@ are rendered from VRAM dumps, `tools/openmsx.py`.)
 | Text entry | letters, BS, RETURN, ESC |
 | BREAK | ESC |
 
-## 6. Measured (step 1)
+## 6. Measured (steps 1 and 1b)
 
 `tools/replay_msx.py` boots `BOMBER.COM` from an MSX-DOS 1 disk in
 openMSX (C-BIOS MSX1 with a disk drive) and replays a recording, the
@@ -137,8 +147,17 @@ state hash compared every frame:
 
 | Recording | Frames | Mismatches, 50 Hz | 60 Hz |
 |---|---|---|---|
-| coop1, coop2-score, coop2s, coop4 | 299 + 397 + 319 + 499 | 0 | coop4: 0 |
-| dm2, dm2s, dm4 | 499 + 319 + 499 | 0 | dm4: 0 |
+| coop1, coop2-score, coop2s, coop4 | 299 + 397 + 319 + 499 | 0 | 0 |
+| dm2, dm2s, dm4 | 499 + 319 + 499 | 0 | 0 |
+
+Each replay also fails on a too fast VRAM access (openMSX's callback: it
+found two at the start of the display-off wipe, fixed) and checks the
+screen against its cells: at the title and every 100th game frame the
+VRAM's patterns as the tables render the codes `shadow_vram` says are
+shown (it found glyphs from 32 on drawn wrong in the title by a step 1b
+change, fixed). Step 1b's pictures were also compared with step 1's:
+patterns and colours equal at every 10th frame of coop4, dm4, coop2s, dm2
+and coop1.
 
 Before `composite_frame`'s two variables moved out of its code
 (`c/cpu/z80/loops.c`), a cartridge build of the probe failed coop4 from
@@ -146,33 +165,41 @@ frame 25: its writes went to ROM. The `.COM` runs from RAM, but the
 variables stay where they are now.
 
 Frame work (from the frame sync's tick to its next call, in ms; local
-play: no state hash, `NOHASH=1 TIMES=1`):
+play: no state hash, `NOHASH=1 TIMES=1`), step 1 then step 1b:
 
-| | median | 90th | 99th | over 60 ms |
+| | median | 90th | 99th | over 60 ms (of 498) |
 |---|---|---|---|---|
-| dm4 | 24.8 | 48.9 | 98.4 | 8.8 % |
-| coop4 | 30.3 | 65.1 | 118.2 | 12.7 % |
-| dm2 | 29.7 | 33.4 | 89.9 | 2.0 % |
-| coop2s | 23.0 | 33.9 | 70.9 | 2.8 % |
-| dm4, hashed every 16 frames (as a network match) | 28.0 | 53.0 | 103.1 | 9.0 % |
-| coop4, hashed | 33.5 | 68.2 | 121.3 | 15.1 % |
+| dm4, 50 Hz | 24.8 -> 23.9 | 48.9 -> 44.8 | 98.4 -> 86.0 | 44 -> 24 (4.8 %) |
+| coop4, 50 Hz | 30.3 -> 27.7 | 65.1 -> 56.7 | 118.2 -> 105.8 | 63 -> 36 (7.2 %) |
+| dm4, 60 Hz | 24.9 -> 23.9 | 50.6 -> 44.8 | 99.3 -> 86.8 | 44 -> 25 |
+| coop4, 60 Hz | 30.3 -> 27.7 | 65.4 -> 57.1 | 119.8 -> 106.6 | 64 -> 36 |
+| dm4, hashed every 16 frames (as a network match) | 28.0 -> 27.0 | 53.0 -> 47.9 | 103.1 -> 90.4 | 45 -> 29 |
+| coop4, hashed | 33.5 -> 30.4 | 68.2 -> 60.3 | 121.3 -> 109.7 | 75 -> 53 |
 
-The flush: 6.3 ms with nothing to draw (the marked groups compared, the
-bar's row, the status row), about 1.5 ms more a group drawn (composition
-and 48 bytes through the port), 2 groups a frame in the median, 10 at the
-90th percentile, 22 at the 99th (explosions). The busy 4-player frames are
-slower than the Spectrum's (48K coop4 local: 24.3 / 46.9 / 62.0): the MSX's
-Z80 loses a cycle on every M1 (opcode fetch), and a group costs more than
-the Spectrum's (two colours per line, the port's pace). Levers if step 2
-needs them: the scan of the marked groups and the bar's row (about 13 % of
-the frame's work), the composition of a group (8 lines x 3 columns), an
-own interrupt handler on a real BIOS.
+(The longest frame, a stage's start drawn anew: 635 -> 490 ms.) The
+Spectrum 48K in zxemu, local: coop4 24.3 / 46.9 / 62.0 and 2.6 % late, dm4
+1.0 %. Step 1b's changes, each measured: the composition column by column
+from parts shifted in advance and 64 cached groups (the most: coop4 63 ->
+43), the display off for a screen drawn anew (the longest frames), the
+4-byte tables (43 -> 38), the unrolled line-by-line colours (-> 36), the
+interrupt routine (1-2). Tried and dropped: a faster pass over the rows
+without marks (no change).
+
+What is left in the late frames (`SAMPLE=1 SAMPLE_LATE=1`): they are the
+explosions, 12-16 groups redrawn, about half of them composed anew (2.2 ms
+each, of which 0.5 ms is the 48 bytes through the port at 29 T-states a
+byte), plus the core's C, which costs about 15 % more than on a Spectrum
+(the MSX's Z80 waits a cycle at every opcode fetch). The flush with
+nothing to draw is about 5.7 ms (the marked groups compared, 24 a frame,
+the bar's row among them). Further levers: a cache of columns rather than
+groups (more hits), fewer bytes through the port.
 
 ## 7. Plan
 
 | Step | Work | Result |
 |---|---|---|
-| 1 | Local play: `c/platform/msx/` (tables, the SCREEN 2 flush, keys, sticks, PSG, frame), the CMake target, the replays in openMSX, the CI's build and size check | done (this section 6), PR "MSX port, step 1: local play" |
+| 1 | Local play: `c/platform/msx/` (tables, the SCREEN 2 flush, keys, sticks, PSG, frame), the CMake target, the replays in openMSX, the CI's build and size check | done (section 6), PR #158 |
+| 1b | Speed: the flush, the interrupt routine; the replays in CI | done (section 6), the same PR |
 | 2a | **TCP/IP UNAPI**, its own PR, designed for the MSX1 64 KB from the start: discovery through EXTBIO (FFCAh, with ARG at F847h), ROM implementations through `CALSLT` with the call stub in page 3, optionally the RAM-helper path; a `tcp.h` under `netdev_soft.c` and `ws.c`. Tested in openMSX 22.0 or later with `-ext smxwifi` (DucaSP's free ESPUNAPI ROM, the emulated ESP32 on the host's sockets) on an **MSX1** configuration (the extension in slot 1 or 2: the ESP ROM "doesn't always work on slot 0 on MSX1") and on an MSX2 one | decided |
 | 2b | Only what the MSX1 still lacks after 2a, a second PR: if the UNAPI ROM cannot run on an MSX1 at all, e.g. an RS-232C interface with a Hayes Wi-Fi modem (as `c/platform/pc`'s and `c/platform/atarist`'s modem backends) | decided |
 | 3 | Cross-play with the other machines through the relay; SCREEN 5 for the MSX2; real hardware with a tester | |
@@ -183,8 +210,8 @@ What step 2 must keep, and step 1 keeps already:
 - **The BIOS and its interrupt chain**: the EXTBIO hook (UNAPI's
   discovery), H.TIMI (the ESP ROM keeps its timeout there; the disk ROM
   its motor timer), H.KEYI, the slot work area, and the RAM just below
-  HIMEM (the ESP ROM takes 30 bytes there): the game keeps MSX-DOS's
-  interrupt handler and only reads `JIFFY`.
+  HIMEM (the ESP ROM takes 30 bytes there): the game's interrupt routine
+  calls H.KEYI and H.TIMI as the BIOS's does.
 - **Nothing the network calls from in page 1.** `CALSLT` to a ROM
   implementation swaps page 1 (4000h-7FFFh) to its slot, and the TPA's
   page 1 holds part of the game: the call stub runs from page 3 (or
@@ -225,8 +252,16 @@ What step 2 must keep, and step 1 keeps already:
   faster than an MSX, a 500-frame replay in under a second. `TIMES=1`
   the frame's work, the flush, the groups drawn, the frame period;
   `NOHASH=1` local play's frames; `SAMPLE=1` the functions' shares (the
-  program counter sampled); `SHOT=file.png` the screen at `SHOT_AT`;
+  program counter sampled; `SAMPLE=flush` the flush only, `SAMPLE_LATE=1`
+  the late frames only); `PROF=1`, `TRACE=K` (T-states between the flush's
+  steps in game frame K); `SHOT=file.png` the screen at `SHOT_AT`;
+  `DUMP_EVERY`, `KEEP_SCREENS=DIR` (the screens of two builds compared);
   `MACHINE=` the machine.
-- CI (step 1): the build and its size check (`build.yml`'s z80 matrix,
-  `MSX`); the emulator jobs come once openMSX's and Nextor's set-up is
-  settled for the runners.
+- CI: the build and its size check (`build.yml`'s z80 matrix, `MSX`), and
+  `emulators.yml`'s `msx` job: openMSX built at `OPENMSX_COMMIT`
+  (`tools/ci/openmsx.sh`, cached by the commit; about 8 minutes on a runner
+  when the cache misses, `libglu1-mesa-dev` and the X11 headers from apt),
+  the MSX-DOS 1 files from `NEXTOR_TOOLS_URL` checked against
+  `NEXTOR_TOOLS_SHA256` (`tools/ci/msxdos_files.sh`, test-only, never
+  shipped), every recording at 50 Hz and dm4 and coop4 at 60 Hz under
+  `tools/ci/par.py`.
