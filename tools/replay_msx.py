@@ -14,7 +14,7 @@ headless and unthrottled.
   TIMES=1        the frame's work (from the frame sync's tick to its next call) and the flush, in ms
   SHOT=file.png  the screen at game frame SHOT_AT (default 200, or the last)
 """
-import os, re, sys
+import glob, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_sizes import z88dk_sym
 import openmsx
@@ -26,6 +26,7 @@ MACHINE = os.environ.get('MACHINE', 'C-BIOS_MSX1_EU_DISK')
 TIMES = os.environ.get('TIMES')
 SHOT = os.environ.get('SHOT')
 SHOT_AT = int(os.environ.get('SHOT_AT', '200'))
+DUMP_EVERY = int(os.environ.get('DUMP_EVERY', '100'))   # the screen checked (and KEEP_SCREENS=DIR: kept) every so many game frames
 PROF = os.environ.get('PROF')
 SAMPLE = os.environ.get('SAMPLE')
 NOHASH = os.environ.get('NOHASH')   # no state hash, none compared: the frame as in local play (for TIMES)   # the program counter every 0.31 ms of MSX time in game frames: the functions' shares   # the flush's parts: from fm_group to fg_send (the composition), to the flush's end
@@ -55,13 +56,13 @@ set recs [list {recs}]
 proc dump {{name}} {{
   global outdir
   set o [open $outdir/screen_$name.bin w]; fconfigure $o -translation binary
-  puts -nonewline $o [debug read_block VRAM 0 0x1800]; puts -nonewline $o [debug read_block memory {sym['shadow_vram']} 1000]
+  puts -nonewline $o [debug read_block VRAM 0 0x3800]; puts -nonewline $o [debug read_block memory {sym['shadow_vram']} 1000]
   puts -nonewline $o [binary format c [debug read memory {sym['title_mode']}]]; close $o
 }}
 set flushes 0; set k 0; set mism 0; set started 0; set msgs ""; set times ""; set t0 0; set tf 0; set flushed 0; set g0 0
 proc finish {{}} {{
   global k mism msgs times outdir
-  set o [open $outdir/result.txt w]; puts $o "$msgs"; puts $o "too fast VRAM accesses: $::toofast"; puts $o [format "game frames with a tone sounding at the flush: %d (mixer %02x)" $::tones $::mixer]; if {{$::pg}} {{puts $o [format "flush: groups %d (composed anew %d) %.1f ms from a group to its output, %.1f ms in all" $::pg $::pnew [expr {{$::tc*1000}}] [expr {{$::tfl*1000}}]]}}; puts $o "done: $k frames compared, $mism mismatches"; close $o
+  set o [open $outdir/result.txt w]; puts $o "$msgs"; puts $o "too fast VRAM accesses: $::toofast"; puts $o [format "game frames with a tone sounding at the flush: %d (mixer %02x)" $::tones $::mixer]; if {{$::pg}} {{puts $o [format "flush: compared %d, groups %d (composed anew %d) %.1f ms from a group to its output, %.1f ms in all" $::pcmp $::pg $::pnew [expr {{$::tc*1000}}] [expr {{$::tfl*1000}}]]}}; puts $o "done: $k frames compared, $mism mismatches"; close $o
   set o [open $outdir/times.txt w]; puts $o $times; close $o
   set o [open $outdir/trace.txt w]; puts $o $::trace; close $o
   set o [open $outdir/pcs.txt w]; puts $o $::pcs; close $o
@@ -87,7 +88,7 @@ proc step {{}} {{
     return
   }}
   if {{!$started}} {{ set started 1; keymatrixup 8 0x01 }}
-  if {{$k % 100 == 99}} {{ dump f$k }}
+  if {{$k % {DUMP_EVERY} == {DUMP_EVERY - 1}}} {{ dump f$k }}
   set r [lindex $recs $k]
   if {{[debug read {{PSG regs}} 8] || [debug read {{PSG regs}} 9] || [debug read {{PSG regs}} 10]}} {{ incr ::tones }}; set ::mixer [debug read {{PSG regs}} 7]
   set h [rd16 {sym['state_hash']}]
@@ -112,9 +113,10 @@ proc fend {{}} {{
 set pcs ""; set inwork 0; set inflush 0; set trace ""; set tt 0
 proc sample {{}} {{ if {{$::started && $::inwork && (!{1 if os.environ.get("SAMPLE") == "flush" else 0} || $::inflush)}} {{ append ::pcs "[expr {{[reg pc] < 0x4000 && ([debug read ioports 0xa8] & 3) != ([debug read memory 0xf341] & 3) ? 65535 : [reg pc]}}]:$::k " }}; after time 0.00031 sample }}
 {'after time 1 sample' if SAMPLE else ''}
-set tones 0; set mixer 0; set toofast 0; set pnew 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
+set tones 0; set mixer 0; set toofast 0; set pcmp 0; set pnew 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
 proc pgroup {{}} {{ incr ::pg; set ::tg [machine_info time] }}
 proc psend {{}} {{ if {{$::tg > 0}} {{ incr ::pc; set ::tc [expr {{$::tc + [machine_info time] - $::tg}}]; set ::tg 0 }} }}
+proc pcmp {{}} {{ incr ::pcmp }}
 proc pend {{}} {{ set ::tfl [expr {{$::tfl + [machine_info time] - $::tf}}] }}
 proc toofast {{args}} {{ incr ::toofast; append ::msgs [format "too fast VRAM access at PC %04x, frame %d\\n" [reg pc] $::k] }}
 set VDP.too_fast_vram_access_callback toofast
@@ -122,8 +124,8 @@ debug set_bp {sym['flush_screen']} {{}} {{step}}
 {f"debug set_watchpoint write_mem {sym['last_tick']} {{}} {{tick}}" if TIMES or SAMPLE else ''}
 {f"debug set_bp {sym['plat_frame_sync']} {{}} {{work}}" if TIMES or SAMPLE else ''}
 {f"debug set_bp {sym['msx_flush_end']} {{}} {{fend}}" if TIMES or SAMPLE else ''}
-{('debug set_bp ' + str(z88dk_sym(mapf, 'fm_group')) + ' {} {pgroup}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_send')) + ' {} {psend}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_new')) + ' {} {incr ::pnew}; debug set_bp ' + str(sym['msx_flush_end']) + ' {} {pend}') if PROF else ''}
-{''.join('debug set_bp ' + str(z88dk_sym(mapf, n)) + ' {} {if {$::k >= ' + os.environ.get('TRACE', '0') + ' && $::k < ' + os.environ.get('TRACE', '0') + ' + 2} { set t [machine_info time]; append ::trace "' + n + ' [format %.0f [expr {($t - $::tt) * 3579545}]]\\n"; set ::tt $t }}\n' for n in ['fm_group', 'fg_new', 'fg_send', 'fm_out24', 'fm_rows0', '_msx_flush_end', '_flush_screen', 'fg_col', 'fm_prep']) if os.environ.get('TRACE') else ''}
+{('debug set_bp ' + str(z88dk_sym(mapf, 'fm_group')) + ' {} {pgroup}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_send')) + ' {} {psend}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_new')) + ' {} {incr ::pnew}; debug set_bp ' + str(z88dk_sym(mapf, 'fm_cmp')) + ' {} {pcmp}; debug set_bp ' + str(sym['msx_flush_end']) + ' {} {pend}') if PROF else ''}
+{''.join('debug set_bp ' + str(z88dk_sym(mapf, n)) + ' {} {if {$::k >= ' + os.environ.get('TRACE', '0') + ' && $::k < ' + os.environ.get('TRACE', '0') + ' + 2} { set t [machine_info time]; append ::trace "' + n + ' [format %.0f [expr {($t - $::tt) * 3579545}]]\\n"; set ::tt $t }}\n' for n in os.environ.get('TRACE_AT', 'fm_group,fg_new,fg_send,fm_out24,fm_rows0,_msx_flush_end,_flush_screen,fg_col,fm_prep').split(',')) if os.environ.get('TRACE') else ''}
 after time 3000 {{ global msgs; append msgs "TIMEOUT (3000 s of MSX time)\\n"; finish }}
 '''
 import tempfile
@@ -151,6 +153,9 @@ if TIMES:
         print('late frames (work, flush, groups):', [(round(float(w_[1])), round(fl[i]) if i < len(fl) else None, gl[i] if i < len(gl) else None) for i, w_ in enumerate(ws) if float(w_[1]) > 60])
     print('flush by groups drawn (median ms): ' + ', '.join(f'{g_}: {sorted(v)[len(v) // 2]:.1f}' for g_, v in sorted(by.items())))
 if os.environ.get('TRACE'): print(' | '.join(open(os.path.join(outdir, 'trace.txt')).read().split('\n')))
+if os.environ.get('KEEP_SCREENS'):   # the dumps kept, for a comparison of two builds
+    import shutil; os.makedirs(os.environ['KEEP_SCREENS'], exist_ok=True)
+    for f in glob.glob(os.path.join(outdir, 'screen_*.bin')): shutil.copy(f, os.environ['KEEP_SCREENS'])
 if SAMPLE:
     import re, collections
     syms = sorted((int(m.group(2), 16), m.group(1)) for m in (re.match(r'(\S+)\s+= \$([0-9A-F]+) ; addr, \w+, , \S+, code', l) for l in open(mapf)) if m)
@@ -171,7 +176,6 @@ if SHOT and os.path.exists(os.path.join(outdir, 'vram.bin')):
 elif SHOT: print('no screenshot: the replay ended before game frame', shot_at)
 # the screen checked against the flush's rule, independently: every 100th game frame and the title, the pattern
 # bytes of rows 0-23 rendered from the cells shadow_vram says are shown (c/platform/msx/tables.c), as the VRAM has them
-import glob
 tsrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'c', 'platform', 'msx', 'tables.c')).read()
 def tab(n):
     i = tsrc.index(n + '['); j = tsrc.index('};', i)
@@ -179,7 +183,7 @@ def tab(n):
 GLY, TABS = tab('msx_glyphs'), {0: tab('msx_game_tab'), 1: tab('msx_title_tab')}
 bad_screens = []
 for f in sorted(glob.glob(os.path.join(outdir, 'screen_*.bin'))):
-    d = open(f, 'rb').read(); vram, shadow, tm = d[:0x1800], d[0x1800:0x1800 + 1000], d[-1]
+    d = open(f, 'rb').read(); vram, shadow, tm = d[:0x3800], d[0x3800:0x3800 + 1000], d[-1]
     wrong = 0
     for r in range(24):
         for g in range(10):
