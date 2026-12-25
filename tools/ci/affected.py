@@ -30,7 +30,7 @@ runs every job. The matrices of the workflows live here, so that an entry nobody
 """
 import json, os, re, sys
 
-PLATFORMS = ['mz', 'zx', 'cpc', 'atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc', 'picopad',
+PLATFORMS = ['mz', 'zx', 'cpc', 'msx', 'atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc', 'picopad',
              'host',    # the host simulator, the portable replays, the networked machines on the PC (netsim)
              'cross']   # tools/crossplay.py and the emulator modules it loads for every match
 ASPECTS = ['build', 'replay', 'net']
@@ -60,17 +60,17 @@ RULES = [
      'the software network device: the builds and matches of the machines with it (not the MZ-800, not the replays)'),
     (r'^c/common/ws\.c$', P(WS, ['build', 'net']) | {'lint'}, 'WebSocket over TCP: the builds and matches of the machines with it (not the browser, the MZ-800)'),
     (r'^c/common/(netdev_card\.c|uc\.h)$', P('mz') | P('host', 'build') | {'lint'}, "the MZ-800's network card (and the host simulator's stub)"),
-    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['bbc', 'apple2', 'picopad'], 'build') | {'lint'},
-     'no network: the replay builds (and the BBC Master\'s, the Apple II\'s and the Picopad\'s device builds, until their step 2)'),
+    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['bbc', 'apple2', 'picopad', 'msx'], 'build') | P('msx', 'replay') | {'lint'},
+     'no network: the replay builds (and the BBC Master\'s, the Apple II\'s and the Picopad\'s device builds and the MSX\'s, until their step 2)'),
     # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
     (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web', 'picopad']), "the Amiga's tables: the ST, PC, browser and Picopad builds too"),
     (r'^c/platform/mz/(tables\.c|[^/]*\.h)$', P(['mz', 'host']), "the MZ-800's tables: the host simulator too"),
-    (r'^c/platform/(mz|zx|cpc|atari|c64|amiga|pc|web|bbc|apple2|picopad)/', None, "the platform's own code"),
+    (r'^c/platform/(mz|zx|cpc|msx|atari|c64|amiga|pc|web|bbc|apple2|picopad)/', None, "the platform's own code"),
     (r'^c/platform/atarist/', P('st'), "the ST's own code"),
     (r'^c/platform/host/tcp_posix\.c$', P(['host', 'picopad']), "tcp.h over POSIX sockets: the host programs, the Picopad's desktop build"),
     (r'^c/platform/(host|sim6502)/', P('host'), 'the host programs'),
-    (r'^c/cpu/z80/', P(['mz', 'zx', 'cpc']), 'the Z80 code'),
+    (r'^c/cpu/z80/', P(['mz', 'zx', 'cpc', 'msx']), 'the Z80 code'),
     (r'^c/cpu/6502/', P(['atari', 'c64', 'bbc', 'apple2']), 'the 6502 code'),
     # the relay and the recordings
     (r'^relay/(relay\.py|names\.json|requirements\.txt)$', P(PLATFORMS, 'net'), 'the relay: every job that starts one'),
@@ -88,6 +88,7 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^make_st_disk\.py$', {'st', 'pc'}),         # the PC's disk image too (build_pc.py --img)
     (r'^(lockstep_zx|replay_zx|next_|zx128_|zx_|make_zx|fusex)|^ci/zesarux', {'zx'}),
     (r'^(cpcemu|lockstep_cpc|replay_cpc|make_cpc)', {'cpc'}),
+    (r'^(replay_msx|make_msx|openmsx)', {'msx'}),
     (r'^(replay\.py|lockstep_test\.py)$', {'mz'}),
     (r'^(c64|make_c64|build_c64)', {'c64'}),
     (r'^(atari|make_atari|build_atari)', {'atari'}),
@@ -118,14 +119,15 @@ SIZES = 'tools/check_sizes.py'
 MZ = ('tools/ci/test_mz.sh', 'tools/ci/mz_cfg.sh', 'tools/ci/emucfg_net/', APT, DISP, RETRY) + PAR + Z80B
 JOBS = {
     'build': {
-        'lint': J(['mz', 'zx', 'cpc'], B, ['lint', 'tools/lint_core.py',    # the shared code and the Z80 platforms';
+        'lint': J(['mz', 'zx', 'cpc', 'msx'], B, ['lint', 'tools/lint_core.py',    # the shared code and the Z80 platforms';
                                           'build_id', 'tools/ci/build_id.py']),   # a recording: its BUILD_ID check
         'host': J('host', B, ['tools/build_host.sh', 'tools/host_sources.sh', 'tools/fresh_test.sh']),
         'z80': [(J(p, B, ['tools/ci/z88dk/', SIZES]), e) for p, e in [
                 ('mz', {'name': 'MZ-800', 'platform': 'mz', 'dir': 'c', 'files': 'bomber.mzf'}),
                 ('zx', {'name': 'ZX Spectrum 48K', 'platform': 'zx', 'dir': 'zx', 'files': 'bomber.tap'}),
                 ('zx', {'name': 'ZX Spectrum 128K', 'platform': 'zx128', 'dir': 'zx128', 'files': 'bomber.tap'}),
-                ('cpc', {'name': 'Amstrad CPC', 'platform': 'cpc', 'dir': 'cpc', 'files': 'bomber.cpc bomber.dsk'})]],
+                ('cpc', {'name': 'Amstrad CPC', 'platform': 'cpc', 'dir': 'cpc', 'files': 'bomber.cpc bomber.dsk'}),
+                ('msx', {'name': 'MSX', 'platform': 'msx', 'dir': 'msx', 'files': 'bomber.com'})]],
         'mos': [(J('atari', B, [SIZES]), {'name': 'Atari XL/XE', 'script': 'build_atari.py --net', 'dir': 'atari'}),   # the FujiNet build is the release
                 (J('c64', B, [SIZES, APT]), {'name': 'Commodore 64', 'script': 'build_c64.py', 'dir': 'c64'}),
                 (J('bbc', B, [SIZES]), {'name': 'BBC Master', 'script': 'build_bbc.py', 'dir': 'bbc'}),   # (no network yet: step 1)
