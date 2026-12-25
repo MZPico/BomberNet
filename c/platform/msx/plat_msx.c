@@ -502,19 +502,20 @@ void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) ASM_ARGS {
  * 24; a title frame compares all of them and clears draw_buf. After
  * clear_buffers the screen is wiped (12 KB through the port, about 110 ms)
  * and only what is not blank is drawn. */
-static uint8_t fm_bar, fm_isbar, fm_crow, fm_hi;
-static uint16_t fm_tab, fm_dptr, fm_off, fm_dsrc, fm_src, fm_shd, fm_vaddr;
-static uint8_t fm_work[32];                /* the four cells' glyphs */
+static uint8_t fm_bar, fm_isbar, fm_fast;   /* fm_fast: the display off for a screen drawn anew */
+static uint16_t fm_tab, fm_dptr, fm_off, fm_delta, fm_src, fm_shd, fm_vaddr;
+static uint8_t fm_g[4];                    /* the four cells' glyphs */
+static uint16_t fm_pm, fm_po, fm_im, fm_io;  /* the bar's column: the parts and the infos of its main and other cell */
 static uint8_t fm_info[8];                 /* per cell: colour, flags (bit 7 figure, bit 0 paper not black) */
 static uint8_t fm_buf[48];                 /* the group's 24 pattern bytes, then its 24 colour bytes, in VRAM order */
-static uint8_t fm_mode[3];                 /* per column: its colour for all 8 lines, or 0: chosen line by line */
+static uint8_t fm_cc[15];                  /* per column: what decides its colour line by line (fm_prep) */
 static uint16_t fm_out, fm_lasttab;        /* where the group is composed (fm_buf or a cache entry); the tables of the cache */
 /* Groups already composed, by their four cells: a playfield has about 20
  * distinct groups and repeats them (the Spectrum's cache, there of the
  * screen bytes; here of the composed 48 bytes, kept until the tables
- * change). 32 entries of 64 bytes: valid, the 4 cells, 3 spare, 48 bytes.
+ * change). 64 entries of 64 bytes: valid, the 4 cells, 3 spare, 48 bytes.
  * Not for the bar's row: its colours differ. */
-static uint8_t fm_cache[32 * 64];
+static uint8_t fm_cache[64 * 64];
 uint8_t msx_groups;                        /* groups drawn (measurements) */
 
 void flush_screen(void) __naked {
@@ -551,7 +552,7 @@ fm_t:
     ld   (_fm_lasttab),hl
     ld   hl,_fm_cache
     ld   de,64
-    ld   b,32
+    ld   b,64
 fm_cclr:
     ld   (hl),0
     add  hl,de
@@ -562,6 +563,14 @@ fm_tsame:
     jr   z,fm_rows0
     xor  a
     ld   (_screen_cleared),a
+    di                      ; the display off until the flush s end: the screen is drawn anew, and the VDP
+    ld   a,0xa0             ; takes a byte every 2 us instead of 8 (fm_fast: the wipe, the groups)
+    out  (0x99),a
+    ld   a,0x81
+    out  (0x99),a
+    ei
+    ld   a,1
+    ld   (_fm_fast),a
     call fm_wipe
     ld   hl,_msx_pcol       ; no player colours
     ld   de,_msx_pcol+1
@@ -576,16 +585,27 @@ fm_tsame:
 fm_rows0:
     ld   hl,_dirty
     ld   (_fm_dptr),hl
-    ld   hl,0
-    ld   (_fm_off),hl
-    ld   hl,_draw_buf
-    ld   (_fm_dsrc),hl
+    ld   hl,_shadow_vram
+    ld   (_fm_off),hl       ; (the shadow of the row)
+    ld   hl,_draw_buf-_shadow_vram
+    ld   (_fm_delta),hl     ; draw buffer = shadow + delta (row 23 under the bar: + 40)
     ld   c,24               ; rows left (row = 24 - C)
 fm_row:
-    ld   hl,(_fm_dptr)      ; DE = .map | .scr of the row, .scr = 0
-    push bc
-    call _dirty_row
-    pop  bc
+    ld   hl,(_fm_dptr)      ; DE = .map | .scr of the row, .scr = 0 (dirty_row, inline)
+    ld   e,(hl)
+    inc  hl
+    ld   d,(hl)
+    inc  hl
+    ld   a,(hl)
+    or   e
+    ld   e,a
+    ld   (hl),0
+    inc  hl
+    ld   a,(hl)
+    or   d
+    ld   d,a
+    ld   (hl),0
+    inc  hl
     ld   (_fm_dptr),hl
     ld   a,(_title_mode)
     or   a
@@ -598,33 +618,44 @@ fm_row:
 fm_tall:
     ld   de,0x3ff
 fm_mask:
-    xor  a
-    ld   (_fm_isbar),a
     ld   a,c
-    cp   1
+    dec  a
     jr   nz,fm_rsrc
     ld   de,0x3ff           ; row 23: all of it, from row 24 under the bar
     ld   a,(_fm_bar)
     or   a
     jr   z,fm_rsrc
     ld   (_fm_isbar),a
-    ld   hl,_draw_buf+40
-    ld   (_fm_dsrc),hl
+    ld   hl,_draw_buf+40-_shadow_vram
+    ld   (_fm_delta),hl
 fm_rsrc:
     ld   a,d
-    ld   (_fm_hi),a
-    ld   a,e
-    ld   b,10
-    call fm_bits            ; groups 0-7
-    ld   a,(_fm_hi)
-    ld   b,2
-    call fm_bits            ; groups 8-9
+    or   e
+    jr   z,fm_next          ; no group of the row to compare
+    ld   hl,(_fm_off)
+    ld   b,0                ; the group
+fm_g:
+    srl  d
+    rr   e
+    call c,fm_cmp
+    ld   a,d
+    or   e
+    jr   z,fm_next
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  b
+    jr   fm_g
+fm_next:
     ld   hl,(_fm_off)
     ld   de,40
     add  hl,de
     ld   (_fm_off),hl
     dec  c
     jr   nz,fm_row
+    xor  a
+    ld   (_fm_isbar),a
 
     ld   a,(_title_mode)
     or   a
@@ -638,84 +669,68 @@ fm_rsrc:
 fm_clr:
     ld   (hl),0x20
     ldir
+    ld   a,(_fm_fast)
+    or   a
+    jr   z,fm_shown
+    xor  a
+    ld   (_fm_fast),a
+    di                      ; the display on again
+    ld   a,0xe0
+    out  (0x99),a
+    ld   a,0x81
+    out  (0x99),a
+    ei
+fm_shown:
     PUBLIC _msx_flush_end       ; (tools/replay_msx.py times the flush to here)
 _msx_flush_end:
     pop  iy
     pop  ix
     ret
 
-; A = the group bits of a row from group 10 - B on: each set one compared
-fm_bits:
-    or   a
-    ret  z
-fm_bit:
-    srl  a
-    jr   c,fm_set
-    dec  b
-    or   a
-    jr   nz,fm_bit
-    ret
-fm_set:
-    push af
-    ld   a,10
-    sub  b
-    add  a,a
-    add  a,a                ; 4 * group
-    ld   hl,(_fm_off)
-    add  a,l
-    ld   l,a
-    jr   nc,fm_set1
-    inc  h                  ; HL = the first cell of the group in the row
-fm_set1:
+; HL = the shadow of group B of row 24 - C: compared with the draw buffer, drawn
+; when it differs. Keeps BC, DE, HL.
+fm_cmp:
     push hl
-    ld   de,(_fm_dsrc)
+    push de
+    ld   de,(_fm_delta)
+    ex   de,hl
     add  hl,de
-    ex   de,hl              ; DE = draw buffer
-    pop  hl
-    push de
-    ld   de,_shadow_vram
-    add  hl,de              ; HL = shadow
+    ex   de,hl              ; DE = draw buffer, HL = shadow
+    ld   a,(de)
+    cp   (hl)
+    jr   nz,fc_chg
+    inc  hl
+    inc  de
+    ld   a,(de)
+    cp   (hl)
+    jr   nz,fc_chg
+    inc  hl
+    inc  de
+    ld   a,(de)
+    cp   (hl)
+    jr   nz,fc_chg
+    inc  hl
+    inc  de
+    ld   a,(de)
+    cp   (hl)
+    jr   nz,fc_chg
     pop  de
+    pop  hl
+    ret
+fc_chg:
+    pop  de
+    pop  hl
     push hl
     push de
-    ld   a,(de)
-    cp   (hl)
-    jr   nz,fm_chg
-    inc  hl
-    inc  de
-    ld   a,(de)
-    cp   (hl)
-    jr   nz,fm_chg
-    inc  hl
-    inc  de
-    ld   a,(de)
-    cp   (hl)
-    jr   nz,fm_chg
-    inc  hl
-    inc  de
-    ld   a,(de)
-    cp   (hl)
-    jr   nz,fm_chg
-    pop  de
-    pop  hl
-fm_same:
-    pop  af
-    dec  b
-    or   a
-    jr   nz,fm_bit
-    ret
-fm_chg:
-    pop  de                 ; DE = draw buffer, HL = shadow, at the group
-    pop  hl
     push bc
-    ld   (_fm_src),de
     ld   (_fm_shd),hl
-    ld   a,10
-    sub  b                  ; group
-    ld   b,a
+    ld   de,(_fm_delta)
+    add  hl,de
+    ld   (_fm_src),hl
+    ld   a,b                ; its first byte column: 1 + 3 * group
     add  a,a
     add  a,b
-    inc  a                  ; its first byte column: 1 + 3 * group
+    inc  a
     add  a,a
     add  a,a
     add  a,a
@@ -724,13 +739,14 @@ fm_chg:
     sub  c                  ; row
     ld   h,a                ; VRAM: row * 256 + column * 8
     ld   (_fm_vaddr),hl
-    ld   (_fm_crow),a
     call fm_group
     pop  bc
-    jr   fm_same
+    pop  de
+    pop  hl
+    ret
 
 ; one group: the four cells at (fm_src) -> shadow and screen
-    PUBLIC fm_group, fg_send, fm_out24, fg_line, fm_scan, fm_rows0
+    PUBLIC fm_group, fg_send, fm_out24, fm_scan, fm_rows0, fg_miss, fg_new, fm_cmp, fm_row, fm_prep, fg_col
 fm_group:
     ld   hl,_msx_groups
     inc  (hl)
@@ -754,7 +770,7 @@ fm_group:
     ld   a,(_fm_isbar)
     or   a
     jr   nz,fg_new
-    ld   hl,(_fm_src)       ; hash: c0 ^ c1 ^ c2 rotated 3 right ^ c3 rotated 1 left, 5 bits (the Spectrum s)
+    ld   hl,(_fm_src)       ; hash: c0 ^ c1 ^ c2 rotated 3 right ^ c3 rotated 1 left, 6 bits (the Spectrum s, a bit more)
     ld   a,(hl)
     inc  hl
     xor  (hl)
@@ -768,7 +784,7 @@ fm_group:
     ld   c,(hl)
     rlc  c
     xor  c
-    and  31
+    and  63
     ld   h,0                ; entry: cache + 64 * hash
     rrca
     rrca
@@ -813,8 +829,8 @@ fg_miss:
     inc  hl
     ld   (_fm_out),hl
 fg_new:
-    ld   hl,(_fm_src)
-    ld   de,_fm_work
+    ld   hl,(_fm_src)       ; the four cells: info (colour, flags) and glyph
+    ld   de,_fm_g
     ld   ix,_fm_info
     ld   b,4
 fg_res:
@@ -827,142 +843,270 @@ fg_res:
     add  hl,hl
     ld   bc,(_fm_tab)
     add  hl,bc
-    ld   a,(hl)             ; glyph | figure << 7
+    ld   b,(hl)             ; glyph | figure << 7
     inc  hl
     ld   c,(hl)             ; colour
     ld   (ix+0),c
+    ld   a,b
+    and  0x7f
+    ld   (de),a             ; the glyph
+    inc  de
+    ld   a,b
+    and  0x7f
+    ld   a,b
+    jr   z,fg_px
+    and  0x80
+    or   2                  ; it has pixels
+    jr   fg_pp
+fg_px:
+    and  0x80
+fg_pp:
     ld   b,a
     ld   a,c
     and  0x0f
     cp   1                  ; paper black?
-    ld   a,b
-    jr   z,fg_np
-    and  0x80
-    or   1
-    jr   fg_fl
-fg_np:
-    and  0x80
+    jr   z,fg_fl
+    set  0,b
 fg_fl:
-    ld   c,a
-    ld   a,b
-    and  0x7f
-    ld   a,c
-    jr   z,fg_fl2
-    or   2                  ; it has pixels
-fg_fl2:
-    ld   (ix+1),a
+    ld   (ix+1),b
     inc  ix
     inc  ix
-    ld   a,b
-    and  0x7f
-    ld   l,a
-    ld   h,0
-    add  hl,hl
-    add  hl,hl
-    add  hl,hl
-    ld   bc,_msx_glyphs
-    add  hl,bc
-    ld   bc,8
-    ldir                    ; DE on to the next cell
     pop  hl
     pop  bc
     djnz fg_res
 
-    ld   de,_fm_info        ; the columns: one colour for all lines where it can be
-    ld   hl,_fm_info+2
-    call fm_pmode
-    ld   (_fm_mode),a
-    ld   de,_fm_info+2
-    ld   hl,_fm_info+4
-    call fm_pmode
-    ld   (_fm_mode+1),a
-    ld   de,_fm_info+6
-    ld   hl,_fm_info+4
-    call fm_pmode
-    ld   (_fm_mode+2),a
-    ld   ix,_fm_work
-    ld   iy,(_fm_out)
-    ld   b,8
-fg_line:
-    push bc
-    ld   l,(ix+0)           ; the line of the four cells: L D E H
-    ld   d,(ix+8)
-    ld   e,(ix+16)
-    ld   h,(ix+24)
-    ld   a,d                ; pattern 0: cell 0, two pixels of cell 1
-    rlca
-    rlca
-    and  0x03
-    or   l
-    ld   (iy+0),a
-    ld   a,e                ; pattern 1: four pixels of cell 1, four of cell 2
-    rrca
-    rrca
-    rrca
-    rrca
-    and  0x0f
-    ld   c,a
-    ld   a,d
-    add  a,a
-    add  a,a
-    and  0xf0
-    or   c
-    ld   (iy+8),a
-    ld   a,h                ; pattern 2: two pixels of cell 2, cell 3
-    rrca
-    rrca
-    and  0x3f
-    ld   c,a
-    ld   a,e
-    rlca
-    rlca
-    rlca
-    rlca
-    and  0xc0
-    or   c
-    ld   (iy+16),a
-    ld   a,(_fm_mode)       ; colour 0: cell 0, else cell 1
+    ld   a,(_fm_isbar)      ; the columns: what decides their colour
     or   a
-    jr   nz,fg_c0
-    ld   a,(ix+8)
-    and  0xc0
-    ld   c,a
-    ld   a,(ix+0)
+    jr   nz,fg_nprep
+    ld   iy,_fm_cc
     ld   de,_fm_info
     ld   hl,_fm_info+2
-    call fm_choose
-fg_c0:
-    ld   (iy+24),a
-    ld   a,(_fm_mode+1)     ; colour 1: cell 1, else cell 2
-    or   a
-    jr   nz,fg_c1
-    ld   a,(ix+16)
-    and  0xf0
-    ld   c,a
-    ld   a,(ix+8)
-    and  0x3c
+    call fm_prep
+    ld   iy,_fm_cc+5
     ld   de,_fm_info+2
     ld   hl,_fm_info+4
-    call fm_choose
-fg_c1:
-    ld   (iy+32),a
-    ld   a,(_fm_mode+2)     ; colour 2: cell 3, else cell 2
-    or   a
-    jr   nz,fg_c2
-    ld   a,(ix+16)
-    and  0x0c
-    ld   c,a
-    ld   a,(ix+24)
+    call fm_prep
+    ld   iy,_fm_cc+10
     ld   de,_fm_info+6
     ld   hl,_fm_info+4
-    call fm_choose
-fg_c2:
-    ld   (iy+40),a
-    inc  ix
-    inc  iy
+    call fm_prep
+fg_nprep:
+    ld   ix,(_fm_out)
+    ld   iy,_fm_cc
+    ld   hl,_fm_info+2
+    ld   (_fm_io),hl
+    ld   a,(_fm_g)          ; column 0: cell 0, cell 1
+    ld   hl,_msx_glyphs
+    call fg_part
+    push hl
+    ld   a,(_fm_g+1)
+    ld   hl,_msx_gp1a
+    call fg_part
+    ex   de,hl
+    pop  hl
+    ld   bc,_fm_info
+    call fg_col
+    ld   iy,_fm_cc+5
+    ld   hl,_fm_info+4
+    ld   (_fm_io),hl
+    ld   a,(_fm_g+1)        ; column 1: cell 1, cell 2
+    ld   hl,_msx_gp1b
+    call fg_part
+    push hl
+    ld   a,(_fm_g+2)
+    ld   hl,_msx_gp2a
+    call fg_part
+    ex   de,hl
+    pop  hl
+    ld   bc,_fm_info+2
+    call fg_col
+    ld   iy,_fm_cc+10
+    ld   hl,_fm_info+4
+    ld   (_fm_io),hl
+    ld   a,(_fm_g+3)        ; column 2: cell 3, cell 2
+    ld   hl,_msx_gp3
+    call fg_part
+    push hl
+    ld   a,(_fm_g+2)
+    ld   hl,_msx_gp2b
+    call fg_part
+    ex   de,hl
+    pop  hl
+    ld   bc,_fm_info+6
+    call fg_col
+    jp   fg_send
+
+; a column: DE = the main cell s info (colour, flags), HL = the other s, IY ->
+; 5 bytes: the main s paper counts (FFh) or not (0), the other s, the main s
+; colour, the other s, the colour where both have pixels (a figure before
+; scenery, else the main). A column in one colour for all lines (the same
+; colour, or one cell empty: no pixels, black paper): both papers FFh and that
+; colour last.
+fm_prep:
+    ld   a,(de)
+    cp   (hl)
+    jr   z,pp_cm
+    inc  hl
+    ld   a,(hl)
+    dec  hl
+    and  3
+    jr   z,pp_cm
+    inc  de
+    ld   a,(de)
+    dec  de
+    and  3
+    jr   z,pp_co
+    inc  de
+    ld   a,(de)
+    dec  de
+    and  1
+    jr   z,pp_1
+    ld   a,0xff
+pp_1:
+    ld   (iy+0),a
+    inc  hl
+    ld   a,(hl)
+    dec  hl
+    and  1
+    jr   z,pp_2
+    ld   a,0xff
+pp_2:
+    ld   (iy+1),a
+    ld   a,(de)
+    ld   (iy+2),a
+    ld   a,(hl)
+    ld   (iy+3),a
+    inc  hl
+    ld   a,(hl)
+    dec  hl
+    rlca
+    jr   nc,pp_bm           ; the other is no figure: the main
+    inc  de
+    ld   a,(de)
+    dec  de
+    rlca
+    jr   c,pp_bm            ; both figures: the main
+    ld   a,(hl)
+    ld   (iy+4),a
+    ret
+pp_bm:
+    ld   a,(de)
+    ld   (iy+4),a
+    ret
+pp_co:
+    ld   a,(hl)
+    jr   pp_c
+pp_cm:
+    ld   a,(de)
+pp_c:
+    ld   (iy+4),a
+    ld   a,0xff
+    ld   (iy+0),a
+    ld   (iy+1),a
+    ret
+
+; HL = a part table, A = the glyph -> HL = its 8 lines
+fg_part:
+    add  a,a
+    add  a,a
+    add  a,a
+    ld   e,a
+    ld   d,0
+    jr   nc,fp_n
+    inc  d
+fp_n:
+    add  hl,de
+    ret
+
+; a column: HL = the main cell s part, DE = the other s, IX = its 8 pattern bytes
+; (its colours 24 further), IY = its fm_cc, BC = the main cell s info (the bar)
+; -> IX + 8
+fg_col:
+    push hl
+    push de
+    push bc
+    push ix
     pop  bc
-    dec  b
-    jp   nz,fg_line
+    REPT 8
+    ld   a,(de)             ; the pattern: both parts
+    or   (hl)
+    ld   (bc),a
+    inc  hl
+    inc  de
+    inc  bc
+    ENDR
+    ld   bc,8
+    add  ix,bc
+    pop  bc
+    pop  de
+    pop  hl
+    ld   a,(_fm_isbar)
+    or   a
+    jr   nz,gc_bar
+    ld   a,(iy+0)           ; one colour for all lines
+    and  (iy+1)
+    inc  a
+    jr   nz,gc_lines
+    ld   a,(iy+4)
+    ld   (ix+16),a
+    ld   (ix+17),a
+    ld   (ix+18),a
+    ld   (ix+19),a
+    ld   (ix+20),a
+    ld   (ix+21),a
+    ld   (ix+22),a
+    ld   (ix+23),a
+    ret
+gc_lines:                   ; line by line: the main has nothing there (no pixels, black paper): the other s;
+    ld   b,8                ; the other has nothing: the main s; both: (iy+4)
+    push ix
+gc_l:
+    ld   a,(hl)
+    or   (iy+0)
+    jr   z,gc_o
+    ld   a,(de)
+    or   (iy+1)
+    jr   z,gc_m
+    ld   a,(iy+4)
+    jr   gc_s
+gc_o:
+    ld   a,(iy+3)
+    jr   gc_s
+gc_m:
+    ld   a,(iy+2)
+gc_s:
+    ld   (ix+16),a
+    inc  hl
+    inc  de
+    inc  ix
+    djnz gc_l
+    pop  ix
+    ret
+gc_bar:                     ; the bar: fm_choose s rule, line by line
+    ld   (_fm_pm),hl
+    ld   (_fm_po),de
+    ld   (_fm_im),bc
+    push ix
+    ld   b,8
+gb_l:
+    push bc
+    ld   hl,(_fm_po)
+    ld   c,(hl)
+    inc  hl
+    ld   (_fm_po),hl
+    ld   hl,(_fm_pm)
+    ld   a,(hl)
+    inc  hl
+    ld   (_fm_pm),hl
+    ld   de,(_fm_im)
+    ld   hl,(_fm_io)
+    call fm_choose
+    ld   (ix+16),a
+    inc  ix
+    pop  bc
+    djnz gb_l
+    pop  ix
+    ret
 
 fg_send:
     ld   hl,(_fm_vaddr)     ; the patterns, then the colours
@@ -975,31 +1119,6 @@ fg_send:
     call fm_out24
     ret
 
-; DE = the main cell s info, HL = the other s -> A = the column s colour for all
-; its lines, or 0: line by line (always on the bar)
-fm_pmode:
-    ld   a,(_fm_isbar)
-    or   a
-    jr   nz,pm_lines
-    ld   a,(de)             ; the same colour
-    cp   (hl)
-    ret  z
-    inc  hl                 ; the other empty (no pixels, black paper): the main s
-    ld   a,(hl)
-    dec  hl
-    and  3
-    ld   a,(de)
-    ret  z
-    inc  de                 ; the main empty: the other s
-    ld   a,(de)
-    dec  de
-    and  3
-    ld   a,(hl)
-    ret  z
-pm_lines:
-    xor  a
-    ret
-
 ; HL = VRAM address, DE = 24 bytes -> DE after them
 fm_out24:
     di
@@ -1010,6 +1129,13 @@ fm_out24:
     out  (0x99),a
     ex   de,hl
     ld   bc,0x1898          ; 24 bytes to port 98h
+    ld   a,(_fm_fast)
+    or   a
+    jr   z,fo_l
+    otir                    ; (the display off: 23 T-states a byte)
+    ei
+    ex   de,hl
+    ret
 fo_l:
     outi                    ; 29 T-states a byte with the jump (M1 wait states included)
     jp   nz,fo_l
@@ -1108,6 +1234,19 @@ fw_fill:                    ; 6 KB of E from HL
     or   0x40
     out  (0x99),a
     ei
+    ld   a,(_fm_fast)
+    or   a
+    jr   z,fw_slow
+    ld   a,e
+    ld   d,0                ; (the display off: 12 T-states a byte) 256 x 24
+fw_f:
+    REPT 24
+    out  (0x98),a
+    ENDR
+    dec  d
+    jr   nz,fw_f
+    ret
+fw_slow:
     ld   a,e
     ld   d,24
     ld   b,0

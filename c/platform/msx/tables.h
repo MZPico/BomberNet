@@ -5,4 +5,9 @@
 extern const uint8_t msx_glyphs[632];
 extern const uint8_t msx_game_tab[512];
 extern const uint8_t msx_title_tab[512];
+extern const uint8_t msx_gp1a[632];
+extern const uint8_t msx_gp1b[632];
+extern const uint8_t msx_gp2a[632];
+extern const uint8_t msx_gp2b[632];
+extern const uint8_t msx_gp3[632];
 #endif
