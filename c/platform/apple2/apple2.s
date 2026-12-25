@@ -1,0 +1,394 @@
+; The Apple II's assembly (plat_apple2.c, docs/port-apple2.md): the screen
+; flush, the vertical blank's clock, the speaker, the paddle timers.
+;
+; Hi-res page 1: line y at $2000 + (y & 7) * $400 + ((y >> 3) & 7) * $80
+; + (y >> 6) * 40, so text row r's 8 lines are $400 apart from
+; a2_row_lo/hi[r]. A cell is 8 bytes, one a line, from a2_planes: the screen
+; bytes of every code (plat_apple2.c makes them when the screen switches),
+; plane l (line l) of the even columns at a2_planes + l * 256, of the odd
+; ones 2 KB on (the colours' pixel phase alternates from byte to byte: 7
+; pixels a byte).
+;
+; The clock: the IIe's vertical blank flag (RDVBLBAR, $C019: bit 7 low
+; during the blank, polled). a2_poll counts a blank when it sees one begin;
+; the flush polls between rows, the frame's wait, the tones and the copy
+; loops (memcpy, memset) all the time, so that no blank goes by unseen.
+        .set fl_d, __rc2
+        .set fl_s, __rc4
+        .set fl_bits, __rc6
+        .set fl_row, __rc8
+        .set fl_off, __rc10
+        .set hgr_l, __rc12      ; the 8 line pointers of the row being flushed (__rc20-29 saved)
+        .set fl_c, __rc28       ; a2_col's row: a drawn cell's colour forgotten (plat_apple2.c)
+
+        .section .bss.a2_clock,"aw",@nobits
+        .global a2_ticks
+a2_ticks: .zero 1
+vbl_in: .zero 1                 ; 1: in a blank already counted
+
+; ---- the clock ----
+        .section .text.a2_poll,"ax",@progbits
+        .global a2_poll         ; (A changed; X, Y kept)
+        .global __cyg_profile_func_enter_bare   ; (-finstrument-function-entry-bare: the core's functions poll)
+        .global cpu_poll        ; (c/cpu/6502/loops.s, assembled with CPU_POLL: its long loops poll)
+__cyg_profile_func_enter_bare:
+cpu_poll:
+a2_poll:
+        lda 0xc019
+        bmi 1f
+        lda vbl_in
+        bne 2f
+        inc vbl_in
+        inc a2_ticks
+2:      rts
+1:      lda #0
+        sta vbl_in
+        rts
+
+; ---- the flush ----
+        .section .text.a2_flush,"ax",@progbits
+        .global a2_flush_game, a2_flush_title
+        .macro  cell planes
+        lda (fl_d),y
+        cmp (fl_s),y
+        beq 7f
+        sta (fl_s),y
+        tax
+        lda #0
+        sta (fl_c),y
+        .irp l, 0,1,2,3,4,5,6,7
+        lda \planes + 256 * \l,x
+        sta (hgr_l + 2 * \l),y
+        .endr
+7:      iny
+        .endm
+        .macro  ptr p, base
+        clc
+        lda #<\base
+        adc fl_off
+        sta \p
+        lda #>\base
+        adc fl_off+1
+        sta \p+1
+        .endm
+save:   pla                     ; __rc20-27 (callee-saved) to the stack, under the return address
+        sta fl_d
+        pla
+        sta fl_d+1
+        ldx #9
+0:      lda __rc20,x
+        pha
+        dex
+        bpl 0b
+        lda fl_d+1
+        pha
+        lda fl_d
+        pha
+        rts
+restore:
+        pla
+        sta fl_d
+        pla
+        sta fl_d+1
+        ldx #0
+0:      pla
+        sta __rc20,x
+        inx
+        cpx #10
+        bne 0b
+        lda fl_d+1
+        pha
+        lda fl_d
+        pha
+        rts
+; the 8 line pointers of screen row X
+lines:  lda a2_row_lo,x
+        .irp l, 0,1,2,3,4,5,6,7
+        sta hgr_l + 2 * \l
+        .endr
+        lda a2_row_hi,x
+        .irp l, 0,1,2,3,4,5,6,7
+        sta hgr_l + 2 * \l + 1
+        .if \l < 7
+        clc
+        adc #4
+        .endif
+        .endr
+        rts
+
+; A game frame: the groups of four cells marked in dirty[] (.map | .scr,
+; .scr cleared) of rows 0-22 compared with shadow_vram, the changed ones
+; drawn; the status line (row 24) on the screen's row 23, over the wall
+; (PLAT_ROWS 24), compared and cleared. draw_buf's rows 0-23 stay.
+a2_flush_game:
+        jsr save
+        lda #0
+        sta fl_off
+        sta fl_off+1
+        ldx #0                  ; 4 * row
+1:      jsr a2_poll
+        lda dirty,x             ; .map | .scr
+        ora dirty+2,x
+        sta fl_bits
+        lda dirty+1,x
+        ora dirty+3,x
+        sta fl_bits+1
+        ora fl_bits
+        bne 9f
+        jmp 5f
+9:      lda #0
+        sta dirty+2,x
+        sta dirty+3,x
+        stx fl_row
+        ptr fl_d, draw_buf
+        ptr fl_s, shadow_vram
+        ptr fl_c, a2_col
+        txa
+        lsr
+        lsr
+        tax
+        jsr lines
+        ldy #0
+2:      lsr fl_bits+1
+        ror fl_bits
+        bcs 10f
+        jmp 3f
+10:     cell a2_planes
+        cell a2_planes + 2048
+        cell a2_planes
+        cell a2_planes + 2048
+        jmp 4f
+3:      tya                     ; (carry clear)
+        adc #4
+        tay
+4:      lda fl_bits
+        ora fl_bits+1
+        beq 9f
+        jmp 2b
+9:      ldx fl_row
+5:      clc
+        lda fl_off
+        adc #40
+        sta fl_off
+        bcc 6f
+        inc fl_off+1
+6:      inx
+        inx
+        inx
+        inx
+        cpx #92                 ; rows 0-22: row 23, the wall, is under the status line
+        beq 9f
+        jmp 1b
+9:      lda #0x20               ; dirty[23].scr cleared too (the wall row is never shown)
+        lda #0
+        sta dirty+92+2
+        sta dirty+92+3
+        lda #<(draw_buf + 960)  ; the status line on the screen's row 23, cleared
+        sta fl_d
+        lda #>(draw_buf + 960)
+        sta fl_d+1
+        lda #<(shadow_vram + 960)
+        sta fl_s
+        lda #>(shadow_vram + 960)
+        sta fl_s+1
+        lda #<(a2_col + 960)
+        sta fl_c
+        lda #>(a2_col + 960)
+        sta fl_c+1
+        ldx #23
+        jsr status
+        jsr restore
+        jmp a2_poll
+
+; a row of 40 cells from fl_d (cleared to spaces) against fl_s, to screen row X
+status: jsr lines
+        ldy #0
+1:      lda (fl_d),y
+        tax
+        lda #0x20
+        sta (fl_d),y
+        txa
+        cmp (fl_s),y
+        beq 8f
+        sta (fl_s),y
+        lda #0
+        sta (fl_c),y
+        tya
+        lsr
+        txa
+        bcs 2f
+        tax
+        .irp l, 0,1,2,3,4,5,6,7
+        lda a2_planes + 256 * \l,x
+        sta (hgr_l + 2 * \l),y
+        .endr
+        jmp 8f
+2:      tax
+        .irp l, 0,1,2,3,4,5,6,7
+        lda a2_planes + 2048 + 256 * \l,x
+        sta (hgr_l + 2 * \l),y
+        .endr
+8:      iny
+        cpy #40
+        bne 1b
+        rts
+
+; A title frame: rows 0-23 of draw_buf, every cell, compared and cleared
+; (row 24 is empty: the title moves up a row, core/bomber.c TITLE_UP).
+a2_flush_title:
+        jsr save
+        lda #<draw_buf
+        sta fl_d
+        lda #>draw_buf
+        sta fl_d+1
+        lda #<shadow_vram
+        sta fl_s
+        lda #>shadow_vram
+        sta fl_s+1
+        lda #<a2_col
+        sta fl_c
+        lda #>a2_col
+        sta fl_c+1
+        lda #0
+        sta fl_row
+1:      jsr a2_poll
+        ldx fl_row
+        jsr status
+        clc
+        lda fl_d
+        adc #40
+        sta fl_d
+        bcc 2f
+        inc fl_d+1
+2:      clc
+        lda fl_s
+        adc #40
+        sta fl_s
+        bcc 3f
+        inc fl_s+1
+3:      clc
+        lda fl_c
+        adc #40
+        sta fl_c
+        bcc 4f
+        inc fl_c+1
+4:      inc fl_row
+        lda fl_row
+        cmp #24
+        bne 1b
+        ldx #39                 ; row 24 cleared
+        lda #0x20
+4:      sta draw_buf + 960,x
+        dex
+        bpl 4b
+        jsr restore
+        jmp a2_poll
+
+        .section .rodata.a2_rows,"a",@progbits
+        .global a2_row_lo, a2_row_hi
+a2_row_lo: .irp r, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+        .byte (((\r & 7) * 0x80) + ((\r >> 3) * 40)) & 0xff
+        .endr
+a2_row_hi: .irp r, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+        .byte 0x20 + ((((\r & 7) * 0x80) + ((\r >> 3) * 40)) >> 8)
+        .endr
+
+; ---- the speaker: a2_beep(half, count): count clicks half * 8 cycles apart ----
+; (A: half, X: count low, __rc2: count high; the clock polled at every click)
+        .section .text.a2_beep,"ax",@progbits
+        .global a2_beep
+a2_beep:
+        sta fl_s                ; half
+        lda __rc2               ; (fl_d is __rc2: the high byte first)
+        sta fl_d+1
+        inc fl_d+1              ; (the high byte counted from 1)
+        stx fl_d
+1:      lda 0xc030              ; click
+        jsr a2_poll             ; (about 30 cycles, part of the period)
+        ldy fl_s
+2:      dey                     ; 8 cycles a count with the branch
+        nop
+        bne 2b
+        dec fl_d
+        bne 1b
+        dec fl_d+1
+        bne 1b
+        rts
+
+; ---- the paddle timers: a2_paddles() -> A: paddles low, X: paddles high ----
+; $C070 starts the four timers; a paddle's bit 7 ($C064 + n) stays high for
+; about 11 us a unit of its position (0-255, at most 2.8 ms). Two samples
+; are enough for a joystick: bit n of A set when paddle n ran out by a third
+; of the range (0.94 ms: left or up), of X when it still runs at two thirds
+; (1.88 ms: right or down). About 1.9 ms; the timers must run out before
+; the next start (plat_apple2.c reads them a TV field apart at least).
+        .section .text.a2_paddles,"ax",@progbits
+        .global a2_paddles
+        .macro  sample
+        lda #0
+        .irp n, 3,2,1,0
+        bit 0xc064 + \n        ; N: still running
+        bmi 1f
+        sec
+        bcs 2f
+1:      clc
+2:      rol
+        .endr
+        .endm
+a2_paddles:
+        lda 0xc070              ; start the timers
+        ldx #186                ; 940 cycles: 5 a count
+1:      dex
+        bne 1b
+        sample                  ; bits: ran out (1)
+        sta fl_d
+        ldx #183                ; 1880 cycles from the start
+1:      dex
+        bne 1b
+        sample
+        eor #0x0f               ; still running (1)
+        tax
+        lda fl_d
+        rts
+
+; ---- a2_wait(target): polls until a2_ticks is target; A/X: the loops, 31 cycles each ----
+        .section .text.a2_wait,"ax",@progbits
+        .global a2_wait
+a2_wait:
+        sta fl_s
+        lda #0
+        sta fl_d
+        sta fl_d+1
+1:      inc fl_d                ; 5
+        bne 2f                  ; 3
+        inc fl_d+1
+2:      lda 0xc019              ; 4
+        bmi 3f                  ; 2 / 3
+        lda vbl_in              ; 4: in a blank
+        bne 4f                  ; 3 / 2
+        inc vbl_in
+        inc a2_ticks
+        jmp 4f
+3:      lda #0                  ; 2: not in a blank
+        sta vbl_in              ; 4
+4:      lda a2_ticks            ; 4
+        cmp fl_s                ; 3
+        bne 1b                  ; 3
+        lda fl_d
+        ldx fl_d+1
+        rts
+
+; ---- a2_auxmove(to_aux): the firmware's AUXMOVE (the IIe's, IIc's, IIgs's $C311) ----
+        .section .text.a2_auxmove,"ax",@progbits
+        .global a2_auxmove
+a2_auxmove:
+        lsr                     ; carry: 1 main to auxiliary, 0 back
+        jmp 0xc311
+
+; ---- composite_frame (c/cpu/6502/loops.s) with the clock polled around it: the link's --wrap ----
+        .section .text.__wrap_composite_frame,"ax",@progbits
+        .global __wrap_composite_frame
+__wrap_composite_frame:
+        jsr a2_poll
+        jsr __real_composite_frame
+        jmp a2_poll

@@ -58,7 +58,7 @@ STATE_CB = C.CFUNCTYPE(C.c_int16, C.c_uint, C.c_uint, C.c_uint, C.c_uint)
 
 class AppleWin:
     def __init__(self, content=None, machine='Apple //e (enhanced)', video='Color (Composite Idealized)', options=None,
-                 workdir=None):
+                 workdir=None, reset=False):
         self.workdir = os.path.abspath(workdir or os.path.join('build', 'applewin'))
         os.makedirs(self.workdir, exist_ok=True)
         self.opts = {'applewin_machine': machine, 'applewin_video_mode': video,
@@ -89,10 +89,24 @@ class AppleWin:
         self._info = retro_game_info(os.path.abspath(content).encode(), None, 0, None) if content else None
         if not L.retro_load_game(C.byref(self._info) if self._info else None):
             raise RuntimeError(f'the core refused {content}')
+        if reset: L.retro_reset()             # a restart (the aux pointer then is stale)
         L.retro_get_memory_data.restype = C.c_void_p
         self.ram = (C.c_uint8 * 0x10000).from_address(L.retro_get_memory_data(2))   # RETRO_MEMORY_SYSTEM_RAM
         self.aux = self.maps.get('AuxRAM')
         self.frames = 0
+
+    def pc(self):
+        """The 6502's program counter (AppleWin's regs: a, x, y, ps, pc)."""
+        r = C.addressof(C.c_uint8.in_dll(self.lib, 'regs'))
+        return C.c_uint16.from_address(r + 4).value
+
+    def run_cycles(self, n):
+        """Run about n cycles more (a frame at a time)."""
+        cyc = C.c_uint64.in_dll(self.lib, 'g_nCumulativeCycles')
+        end = cyc.value + n
+        while cyc.value < end: self.run(1)
+
+    def cycles(self): return C.c_uint64.in_dll(self.lib, 'g_nCumulativeCycles').value
 
     def _s(self, s):
         b = self._strings.get(s)
@@ -114,7 +128,7 @@ class AppleWin:
             C.cast(data, C.POINTER(C.c_bool))[0] = False
             return True
         if cmd == ENV_SET_KEYBOARD_CALLBACK:
-            self.keyboard = C.cast(data, C.POINTER(retro_keyboard_callback))[0].callback
+            self.keyboard = KEYBOARD_CB(C.cast(data, C.POINTER(C.c_void_p))[0])   # (the struct is the core's stack: the address copied)
             return True
         if cmd == ENV_SET_MEMORY_MAPS:
             m = C.cast(data, C.POINTER(retro_memory_map))[0]

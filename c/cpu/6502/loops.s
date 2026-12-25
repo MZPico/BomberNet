@@ -242,3 +242,55 @@ tile_bits:                      ; A = x -> __rc2/3 = the groups of x, x+1
         ora __rc3
         sta __rc3
         rts
+
+; hash_run (PLAT_ASM_HASH): hh = rotl16(hh) ^ byte + 9E37h for each of the
+; hash_n bytes at hash_ptr (core/game.c, hbytes, the C reference), about 45
+; cycles a byte. A machine that must poll a clock in long loops (the Apple
+; II's vertical blank, docs/port-apple2.md) assembles this file with
+; --defsym=CPU_POLL=1 and has cpu_poll called every 32 bytes (A changed).
+        .section .text.hash_run,"ax",@progbits
+        .global hash_run
+hash_run:
+        lda hash_ptr
+        sta __rc2
+        lda hash_ptr+1
+        sta __rc3
+        lda hash_n
+        sta __rc4
+        lda hash_n+1
+        sta __rc5
+        ldy #0
+1:      lda __rc4
+        ora __rc5
+        beq 9f
+        lda hh+1
+        asl                     ; carry: bit 15
+        lda hh
+        rol
+        eor (__rc2),y           ; the byte, into the low half
+        tax
+        lda hh+1
+        rol                     ; carry from bit 7 of the low half
+        sta __rc6
+        txa
+        clc
+        adc #0x37
+        sta hh
+        lda __rc6
+        adc #0x9e
+        sta hh+1
+        inc __rc2
+        bne 2f
+        inc __rc3
+2:      lda __rc4
+        bne 3f
+        dec __rc5
+3:      dec __rc4
+.ifdef CPU_POLL
+        lda __rc2
+        and #31
+        bne 1b
+        jsr cpu_poll
+.endif
+        jmp 1b
+9:      rts

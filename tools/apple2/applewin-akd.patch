@@ -1,0 +1,93 @@
+diff --git a/source/Keyboard.h b/source/Keyboard.h
+index c3c27b0..823ebea 100644
+--- a/source/Keyboard.h
++++ b/source/Keyboard.h
+@@ -17,6 +17,7 @@ void    KeybQueueKeypress(WPARAM key, Keystroke_e bASCII);
+ void    KeybToggleCapsLock();
+ void    KeybToggleP8ACapsLock();
+ void    KeybAnyKeyDown(UINT message, WPARAM wparam, bool bIsExtended);
++void    KeybSetAKD(unsigned key, bool down);
+ BYTE    KeybClearStrobe();
+ BYTE    KeybReadData();
+ BYTE    KeybReadFlag();
+diff --git a/source/frontends/libretro/game.cpp b/source/frontends/libretro/game.cpp
+index a419d8c..cad892c 100644
+--- a/source/frontends/libretro/game.cpp
++++ b/source/frontends/libretro/game.cpp
+@@ -11,6 +11,7 @@
+ #include "Registry.h"
+ #include "Interface.h"
+ #include "Memory.h"
++#include "Keyboard.h"
+ 
+ #include "linux/keyboardbuffer.h"
+ #include "linux/paddle.h"
+@@ -139,8 +140,28 @@ namespace ra2
+         }
+     }
+ 
++    // the //e's "any key down" ($C010 bit 7): the Windows frontend tells the keyboard every key's state, this one did not
++    static unsigned akdKey(unsigned keycode)
++    {
++        if (keycode >= RETROK_a && keycode <= RETROK_z)
++            return 'A' + (keycode - RETROK_a);
++        switch (keycode)
++        {
++        case RETROK_UP: return 0x26;
++        case RETROK_DOWN: return 0x28;
++        case RETROK_LEFT: return 0x25;
++        case RETROK_RIGHT: return 0x27;
++        case RETROK_DELETE: return 0x2e;
++        default: return keycode < 0x80 ? keycode : 0;  // space, digits, return, escape, backspace, tab: their ASCII codes
++        }
++    }
++
+     void Game::keyboardCallback(bool down, unsigned keycode, uint32_t character, uint16_t key_modifiers)
+     {
++        if (const unsigned vk = akdKey(keycode))
++        {
++            KeybSetAKD(vk, down);
++        }
+         if (down)
+         {
+             processKeyDown(keycode, character, key_modifiers);
+diff --git a/source/linux/duplicates/Keyboard.cpp b/source/linux/duplicates/Keyboard.cpp
+index a2ddf9d..ebdfdad 100644
+--- a/source/linux/duplicates/Keyboard.cpp
++++ b/source/linux/duplicates/Keyboard.cpp
+@@ -11,6 +11,7 @@ namespace
+     std::queue<BYTE> keys;
+     BYTE keycode = 0;
+     bool bKeyWasRead = false;
++    uint64_t keysDown[4] = {0, 0, 0, 0}; // the keys held now (KeybSetAKD): the //e's "any key down"
+ 
+     void addKeyToBuffer(BYTE key, bool queue)
+     {
+@@ -33,6 +34,17 @@ namespace
+ 
+ } // namespace
+ 
++// a frontend tells a key's state (its code, 0-255) for AKD, $C010's bit 7: some key is held
++void KeybSetAKD(unsigned key, bool down)
++{
++    if (key > 255)
++        return;
++    if (down)
++        keysDown[key >> 6] |= (1ULL << (key & 0x3f));
++    else
++        keysDown[key >> 6] &= ~(1ULL << (key & 0x3f));
++}
++
+ void addKeyToBuffer(BYTE key)
+ {
+     addKeyToBuffer(key, false);
+@@ -88,7 +100,8 @@ BYTE KeybReadFlag()
+     KeybClearStrobe();
+ 
+     // AKD
+-    return keycode | (keys.empty() ? 0 : 0x80);
++    const bool held = keysDown[0] | keysDown[1] | keysDown[2] | keysDown[3];
++    return keycode | ((keys.empty() && !held) ? 0 : 0x80);
+ }
+ 
+ // $C010: write (all) & read (IS_APPLE2)
