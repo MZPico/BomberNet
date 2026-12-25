@@ -163,6 +163,9 @@ int hw_file_read(const char *name, char *buf, int max) {   /* step 2: the SD car
 
 #ifdef PICOPAD_REPLAY
 #include "rec_data.h"                     /* a recording compiled in (tools/build_picopad.py --device --test) */
+#if REC_LEN > 65535
+#error "the recording is over 65535 bytes: hw_recording's length is 16-bit"
+#endif
 const uint8_t *hw_recording(uint16_t *len) { *len = REC_LEN; return rec; }
 #else
 const uint8_t *hw_recording(uint16_t *len) { *len = 0; return NULL; }

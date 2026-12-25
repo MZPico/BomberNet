@@ -2,7 +2,7 @@
 # tools/build_picopad.py --device runs it: PICO_SDK_PATH, PICO_BOARD (pico_w),
 # BOMBERNET_C (the repository's c/), BOMBERNET_GEN (rec_data.h of a replay),
 # BOMBERNET_WIFI (the network over the CYW43 and lwIP: tcp_lwip.c; a pico_w board),
-# WIFI_SSID, WIFI_PASSWORD (provisional: compiled in), BOMBERNET_BOOT3_LD (an
+# BOMBERNET_GEN/wifi_credentials.h (provisional: compiled in, written by the script), BOMBERNET_BOOT3_LD (an
 # RP2040 build: the linker script for the Picopad's Boot3 loader, made by the
 # script from the SDK's; a second target, bombernet_boot3, linked at 0x10008000).
 cmake_minimum_required(VERSION 3.13)
@@ -34,7 +34,7 @@ function(bombernet_target T)
   endif()
   target_link_libraries(${T} pico_stdlib hardware_spi hardware_pwm)
   if(BOMBERNET_WIFI)
-    target_compile_definitions(${T} PRIVATE PICOPAD_WIFI WIFI_SSID="${WIFI_SSID}" WIFI_PASSWORD="${WIFI_PASSWORD}")
+    target_compile_definitions(${T} PRIVATE PICOPAD_WIFI)   # (the name and password: wifi_credentials.h in BOMBERNET_GEN)
     target_link_libraries(${T} pico_cyw43_arch_lwip_poll)
   endif()
   pico_enable_stdio_uart(${T} 1)      # UART0 (TX 0, RX 1): the replay's result

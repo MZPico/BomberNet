@@ -294,6 +294,15 @@ default `~/src/picopad-loader/LOADER.UF2`). For the replays on the device's
 CPU: `qemu-arm-static` (`qemu-user-static`). The desktop build:
 `libsdl2-dev` (`pkg-config sdl2`), Pillow for the PNGs.
 
+The helper's default directory is `~/picopad-tc`, not the `~/src` defaults
+above; after `tools/ci/picopad_toolchain.sh`, point the build at it (as the
+CI jobs do):
+
+```sh
+export ARM_GNU=~/picopad-tc/arm-gnu PICO_SDK_PATH=~/picopad-tc/pico-sdk \
+       picotool_DIR=~/picopad-tc/picotool/picotool PICOPAD_LOADER=~/picopad-tc/LOADER.UF2
+```
+
 **CI.** The build workflow's Picopad job: the desktop build, its title as
 the preview, the device builds (`pico_w` with `BOMBER.UF2`, `pico2_w`, the
 Wi-Fi build) within their budgets (the flash after the loader; 64 KB of the
