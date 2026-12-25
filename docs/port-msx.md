@@ -108,7 +108,10 @@ are rendered from VRAM dumps, `tools/openmsx.py`.)
 - **The BIOS's interrupt routine stays**: it reads the VDP's status and
   the PSG's joystick registers and scans the keyboard, so every two-step
   port access here (a VRAM address, a PSG register, a keyboard row) runs
-  with interrupts off. The key click is off (CLIKSW). An own handler at
+  with interrupts off; the wipe's 12 KB stream with them on (the status
+  read does not move the VRAM address), which a hook writing to the VDP
+  would break: none does on the MSX1, a step 2 network ROM must be checked.
+  The key click is off (CLIKSW). An own handler at
   38h (H.KEYI, H.TIMI and JIFFY kept) made no difference on C-BIOS, whose
   routine is short; on a real BIOS it is a lever if frames need it.
 - **Sound**: the MZ's tones on the PSG, a channel per kind (14 on A, 12
