@@ -40,7 +40,7 @@ check('Spectrum', runs(['c/platform/zx/plat_zx.c']), {
 check('Amiga', runs(['c/platform/amiga/plat_amiga.c', 'tools/amiga_match.py']), {'build.amiga', 'emulators.amiga'})
 check('ST', runs(['c/platform/atarist/plat_st.c']), {'build.st', 'emulators.st'})
 check('Z80 shared code', runs(['c/cpu/z80/loops.c']), {
-    'build.lint', 'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'build.z80:MSX', 'test.z80',
+    'build.lint', 'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'build.z80:MSX', 'test.z80', 'emulators.msx',
     'emulators.mz:replays and a match', 'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:mz cpc', 'emulators.mz:cpc zx'})
 check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.mos:Apple II', 'emulators.atari', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'})
@@ -67,8 +67,8 @@ check('an Amiga header: ST, PC, browser, Picopad too', touches('c/platform/amiga
 check('the Amiga code alone', touches('c/platform/amiga/plat_amiga.c'), P({'amiga'}))
 check('the MZ tables: the host too', runs(['c/platform/mz/tables.c']) >= {'build.host', 'test.portable', 'build.z80:MZ-800'}, True)
 check('MSX', runs(['c/platform/msx/plat_msx.c', 'tools/replay_msx.py', 'tools/openmsx.py', 'tools/make_msx_tables.py']),
-      {'build.lint', 'build.z80:MSX'})
-check('netdev_none.c: the MSX build (no network yet)', 'build.z80:MSX' in runs(['c/common/netdev_none.c']), True)
+      {'build.lint', 'build.z80:MSX', 'emulators.msx'})
+check('the openMSX and MSX-DOS scripts: the MSX replays', runs(['tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh']), {'emulators.msx'})
 check('lint on Z80 platform code', 'build.lint' in runs(['c/platform/zx/plat_zx.c']), True)
 check('lint on the CPU code', 'build.lint' in runs(['c/cpu/z80/loops.c']), True)
 check('no lint for the Amiga', 'build.lint' in runs(['c/platform/amiga/plat_amiga.c']), False)
@@ -81,7 +81,7 @@ builds = {f'build.{j}' for j, v in JOBS['build'].items() if not isinstance(v, li
     f'build.{j}:{list(e.values())[0]}' for j, v in JOBS['build'].items() if isinstance(v, list) for _, e in v}
 check('the version alone', runs(['c/core/version.h']), builds | {'test.portable', 'emulators.c64'})   # (its build/c64nt size check)
 check('the version: the C64 network build checked for size', 'emulators.c64' in runs(['c/core/version.h']), True)
-check('the version: every build', builds <= runs(['c/core/version.h']) and len(builds) == 15, True)
+check('the version: every build', builds <= runs(['c/core/version.h']) and len(builds) == 16, True)
 check('the version with the game code: everything', runs(['c/core/version.h', 'c/core/game.h']), every)
 # a push to main: what passed on the pull request for the same tree does not run again
 full = plan('emulators', ALL)
@@ -100,9 +100,9 @@ check('the relay: its packages, its names alike', runs(['relay/requirements.txt'
 check("the relay's tests: the relay job", runs(['relay/test_relay.py', 'relay/test_rooms.py']), {'test.relay'})
 check('dm4.bnr: every replay, the emulators too, the BUILD_ID check', runs(['tests/recordings/dm4.bnr']), {
     'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
-    'emulators.mz:replays and a match', 'emulators.bbc', 'emulators.apple2', 'test.picopad'})
+    'emulators.mz:replays and a match', 'emulators.bbc', 'emulators.apple2', 'test.picopad', 'emulators.msx'})
 check('another recording: the jobs that replay all of them, the BUILD_ID check', runs(['tests/recordings/coop1.bnr']), {
-    'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.mz:replays and a match', 'emulators.bbc', 'emulators.apple2', 'test.picopad'})
+    'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.mz:replays and a match', 'emulators.bbc', 'emulators.apple2', 'test.picopad', 'emulators.msx'})
 check('a new recording: the same', runs(['tests/recordings/new.bnr']), runs(['tests/recordings/coop1.bnr']))
 for wf in JOBS:
     check(f'{wf}.yml: that workflow, all of it', runs([f'.github/workflows/{wf}.yml']), {r for r in every if r.startswith(wf + '.')})
@@ -115,10 +115,10 @@ check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['
       == {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('test_relay.sh: the relay job', runs(['tools/ci/test_relay.sh', 'tools/ci/softnet.sh']), {'test.relay'})
 check('par.py: the BBC replays too (no relay)', 'emulators.bbc' in runs(['tools/ci/par.py']), True)
-check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.bbc', 'emulators.apple2'} == runs(['tools/ci/with_relay.sh']) ==
+check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.bbc', 'emulators.apple2', 'emulators.msx'} == runs(['tools/ci/with_relay.sh']) ==
       {'test.relay', 'test.z80'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('build_z80.sh: the tests that build Z80 code', runs(['tools/ci/build_z80.sh']),
-      {'test.z80'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']})
+      {'test.z80', 'emulators.msx'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']})
 check('the z88dk wrapper: the Z80 builds too', runs(['tools/ci/z88dk/z88dk.zcc']) >= runs(['tools/ci/build_z80.sh']) | {
     'build.z80:MZ-800', 'build.z80:Amstrad CPC'}, True)
 check('relay.sh: the emulators that start one', runs(['tools/ci/relay.sh']), {

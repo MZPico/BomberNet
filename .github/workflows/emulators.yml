@@ -439,6 +439,51 @@ jobs:
           path: build/par/
           retention-days: 7
 
+  msx:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).msx
+    name: MSX in openMSX
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60                 # (openMSX built when its cache misses: about 30 min; the replays about 2)
+    env:
+      JOB_MINUTES: 60                   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
+    steps:
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END)
+        run: echo "PAR_END=$(( $(date +%s) + JOB_MINUTES * 60 - 90 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: toolchain versions
+        run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
+      - name: the MSX build (z88dk in Docker)
+        run: |
+          docker pull -q "$Z88DK_IMAGE"
+          PATH="$PWD/tools/ci/z88dk:$PATH" tools/ci/build_z80.sh msx:build/msx
+      - uses: actions/cache@v4
+        id: openmsx
+        with:
+          path: ~/openmsx
+          key: openmsx-${{ env.OPENMSX_COMMIT }}-${{ hashFiles('tools/ci/openmsx.sh') }}
+      - name: openMSX (tools/ci/openmsx.sh, with its own libraries)
+        if: steps.openmsx.outputs.cache-hit != 'true'
+        run: |
+          tools/ci/apt.sh --no-install-recommends cmake libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev \
+            libxrandr-dev libxss-dev libxtst-dev libgl-dev libglu1-mesa-dev libasound2-dev
+          tools/ci/openmsx.sh ~/openmsx ~/src/openmsx
+      - name: the MSX-DOS 1 files (tools/ci/msxdos_files.sh, Nextor's tools, checked)
+        run: tools/ci/msxdos_files.sh ~/msxdos
+      # every recording at 50 Hz, dm4 and coop4 at 60 Hz too, side by side (tools/ci/par.py), each with a second chance
+      # (tools/ci/retry.sh): every hash checked, no too fast VRAM access (tools/replay_msx.py: a few seconds each)
+      - name: replays
+        run: |
+          for r in tests/recordings/*.bnr; do
+            n=$(basename "$r" .bnr)
+            echo "replay_$n [120]: tools/ci/retry.sh python3 tools/replay_msx.py $r"
+          done > /tmp/msx.tasks
+          for n in dm4 coop4; do
+            echo "replay_${n}_60hz [120]: MACHINE=C-BIOS_MSX1_DISK tools/ci/retry.sh python3 tools/replay_msx.py tests/recordings/$n.bnr"
+          done >> /tmp/msx.tasks
+          OPENMSX=~/openmsx/bin/openmsx MSXDOS_FILES=~/msxdos python3 tools/ci/par.py -j 4 /tmp/msx.tasks
+          echo "- MSX replays: passed" >> "$GITHUB_STEP_SUMMARY"
+
   cross:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).cross
@@ -581,7 +626,7 @@ jobs:
   result:
     name: emulators result
     if: always()                                # the one check branch protection requires: every job passed or was skipped
-    needs: [changes, pc, web, st, amiga, c64, atari, bbc, apple2, cross, mz]
+    needs: [changes, pc, web, st, amiga, c64, atari, bbc, apple2, msx, cross, mz]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

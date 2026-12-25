@@ -153,6 +153,7 @@ JOBS = {
         'atari': J('atari', 'replay', [APT, DISP, RETRY]),                  # a replay only
         'bbc': J('bbc', 'replay', ['recordings', 'tools/ci/bbc_roms.sh', 'tools/ci/par.py', APT, RETRY]),   # every recording, in MAME
         'apple2': J('apple2', 'replay', ['recordings', 'tools/ci/applewin.sh', 'tools/apple2/', 'tools/ci/par.py', APT, RETRY]),   # every recording, PAL and NTSC, in AppleWin
+        'msx': J('msx', 'replay', ['recordings', 'tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh', 'tools/ci/par.py', APT, RETRY, *Z80B]),   # every recording, in openMSX
         'cross': [(J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'web pc'}),   # each one hosting
                   (J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'pc web'})],
         'mz': [(J('mz', RN, ['recordings', *MZ]), {'test': 'replays and a match'}),   # every recording, the matches
