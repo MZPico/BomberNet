@@ -93,7 +93,7 @@ try:
     names = [l.split()[1] for l in lines if l.startswith('snap ')]
     os.makedirs(shots, exist_ok=True)
     for name, f in zip(names, snaps): shutil.copy(os.path.join(sdir, f), os.path.join(shots, f'{name}.png'))
-    pos = {l.split()[1]: [tuple(map(int, p.split(','))) for p in l.split()[2:]] for l in lines if l.startswith('pos ')}
+    samples = [(l.split()[1], [tuple(map(int, p.split(','))) for p in l.split()[2:]]) for l in lines if l.startswith('pos ')]   # in order
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 fails = []
@@ -104,13 +104,13 @@ def check(what, ok):
     if not ok: fails.append(what)
 
 
-check('the run finished', 'start' in pos)
-if 'start' in pos:
-    prev = pos['start']
-    for k, p, axis, sign in (('→', 0, 0, 1), ('←', 0, 0, -1), ('↓', 0, 1, 1), ('↑', 0, 1, -1),
-                             ('A', 1, 0, -1), ('D', 1, 0, 1), ('W', 1, 1, -1), ('S', 1, 1, 1)):
-        now = pos[k]
+MOVES = (('→', 0, 0, 1), ('←', 0, 0, -1), ('↓', 0, 1, 1), ('↑', 0, 1, -1),
+         ('A', 1, 0, -1), ('D', 1, 0, 1), ('W', 1, 1, -1), ('S', 1, 1, 1))
+labels = [l for l, _ in samples]
+check('the run finished', labels[:1 + len(MOVES)] == ['start'] + [k for k, *_ in MOVES])
+if labels[:1 + len(MOVES)] == ['start'] + [k for k, *_ in MOVES]:
+    for i, (k, p, axis, sign) in enumerate(MOVES):    # each move against the sample just before it
+        prev, now = samples[i][1], samples[i + 1][1]
         check(f'key {k}: player {p + 1} {prev[p]} -> {now[p]}', (now[p][axis] - prev[p][axis]) * sign > 0)
-        prev = now
 print(f'screenshots in {shots}')
 sys.exit(1 if fails else 0)
