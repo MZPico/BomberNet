@@ -43,32 +43,35 @@ static uint16_t ring_in, ring_out;       /* ring_in == ring_out: empty */
 void pp_tcp_close(void);
 void picopad_net_poll(void) { if (wifi_up) cyw43_arch_poll(); }
 
+static void join(void) {                 /* the join started (again: after a failure) */
+  if (!cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD, WIFI_PASSWORD[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN))
+    wifi_up = 2;
+}
+
 uint8_t pp_tcp_present(void) {
   if (wifi_up) return 1;
   if (!WIFI_SSID[0] || cyw43_arch_init()) return 0;   /* no name, or no CYW43 (a Pico without W) */
   cyw43_arch_enable_sta_mode();
   wifi_up = 1;
-  if (!cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD, WIFI_PASSWORD[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN))
-    wifi_up = 2;
+  join();
   return 1;
 }
 
+/* lwIP's flow control: a pbuf that does not fit in the ring is refused (ERR_MEM: lwIP keeps it and offers it
+ * again), and the window opens only by what pp_tcp_recv hands out (tcp_recved there); TCP_WND (lwipopts.h)
+ * is below the ring's size */
 static err_t on_recv(void *arg, struct tcp_pcb *p, struct pbuf *b, err_t err) {
   struct pbuf *q;
-  uint16_t i, taken = 0;
-  (void)arg;
+  uint16_t i, used = (uint16_t)((ring_in + sizeof ring - ring_out) % sizeof ring);
+  (void)arg; (void)p; (void)err;
   if (!b) { closed = 1; return ERR_OK; } /* the other end closed */
+  if (b->tot_len > sizeof ring - 1 - used) return ERR_MEM;
   for (q = b; q; q = q->next)
     for (i = 0; i < q->len; i++) {
-      uint16_t next = (uint16_t)((ring_in + 1) % sizeof ring);
-      if (next == ring_out) break;       /* full: the rest is dropped (the relay's lines are short; 4 KB is many frames) */
       ring[ring_in] = ((uint8_t *)q->payload)[i];
-      ring_in = next;
-      taken++;
+      ring_in = (uint16_t)((ring_in + 1) % sizeof ring);
     }
-  tcp_recved(p, b->tot_len);
   pbuf_free(b);
-  (void)taken; (void)err;
   return ERR_OK;
 }
 
@@ -82,9 +85,9 @@ static void on_dns(const char *name, const ip_addr_t *ip, void *arg) {
   if (ip) { addr = *ip; resolved = 1; } else resolved = 2;
 }
 
-static uint8_t wait_for(volatile uint8_t *flag, uint32_t ms) {   /* polls until *flag or the time is up */
+static uint8_t wait_for(volatile uint8_t *flag, uint32_t ms) {   /* polls until *flag, the connection's end, or the time is up */
   absolute_time_t end = make_timeout_time_ms(ms);
-  while (!*flag && !time_reached(end)) { cyw43_arch_poll(); sleep_ms(1); }
+  while (!*flag && !(flag == &connected && closed) && !time_reached(end)) { cyw43_arch_poll(); sleep_ms(1); }
   return *flag;
 }
 
@@ -92,7 +95,11 @@ uint8_t pp_tcp_open(const char *host, uint16_t port) {
   absolute_time_t end;
   pp_tcp_close();
   if (!wifi_up && !pp_tcp_present()) return 0xfa;
-  end = make_timeout_time_ms(JOIN_MS);   /* the join: started at net_detect */
+  end = make_timeout_time_ms(JOIN_MS);   /* the join: started at net_detect; again after a failed one */
+  {
+    int s = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+    if (wifi_up != 2 || s == CYW43_LINK_FAIL || s == CYW43_LINK_NONET || s == CYW43_LINK_BADAUTH) join();
+  }
   while (cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) != CYW43_LINK_UP) {
     int s = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
     if (s == CYW43_LINK_FAIL || s == CYW43_LINK_NONET || s == CYW43_LINK_BADAUTH || time_reached(end)) return 0xfa;
@@ -136,6 +143,7 @@ int16_t pp_tcp_recv(uint8_t *buf, uint16_t max) {
   uint16_t n = 0;
   cyw43_arch_poll();
   while (n < max && ring_out != ring_in) { buf[n++] = ring[ring_out]; ring_out = (uint16_t)((ring_out + 1) % sizeof ring); }
+  if (n && pcb) tcp_recved(pcb, n);      /* the window opens by what was taken */
   if (!n && (closed || !pcb)) return -1;
   return (int16_t)n;
 }
