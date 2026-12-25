@@ -76,6 +76,15 @@ elseif(PLATFORM STREQUAL "cpc")
                      "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c" "${CPU_DIR}/loops.c")
     set(APP_SUFFIX cpc)
     set(OUT_SUFFIX cpc)
+elseif(PLATFORM STREQUAL "msx")
+    # MSX1 with 64 KB and a disk drive: an MSX-DOS program (BOMBER.COM) from 0100h,
+    # up to the BDOS (D606h with one drive under MSX-DOS 1); the variables are in the
+    # file (zeroed as it loads). docs/port-msx.md. tools/check_sizes.py checks the end.
+    set(TARGET_FLAGS +msx -subtype=msxdos -pragma-define:CRT_ENABLE_STDIO=0 -pragma-define:CLIB_OPEN_MAX=0
+                     -pragma-define:CLIB_EXIT_STACK_SIZE=0 -pragma-define:CLIB_DEFAULT_SCREEN_MODE=-1
+                     -pragma-redirect:fputc_cons=msx_no_console)
+    set(PLAT_SOURCES "${PLAT_DIR}/plat_msx.c" "${PLAT_DIR}/tables.c" "${COMMON_DIR}/netdev_none.c" "${CPU_DIR}/loops.c")
+    set(OUT_SUFFIX com)
 else()
     message(FATAL_ERROR "unknown PLATFORM ${PLATFORM}")
 endif()
@@ -142,6 +151,14 @@ if(PLATFORM STREQUAL "zx128")
         COMMAND ${ZCC_EXECUTABLE} ${COMMON_FLAGS} -o ${BOMBER_OUTPUT} ${BOMBER_SOURCES}
         COMMAND ${Python3_EXECUTABLE} ${TOOLS_DIR}/make_zx128_tap.py ${BOMBER_OUTPUT} ${BOMBER_OUTPUT}.map bank6 ${BOMBER_APP}
         DEPENDS ${BOMBER_SOURCES} ${BOMBER_HEADERS} bank6 bank6_entries.h ${TOOLS_DIR}/make_zx128_tap.py
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    )
+elseif(PLATFORM STREQUAL "msx")
+    add_custom_command(                      # (zcc writes the program without a suffix)
+        OUTPUT ${BOMBER_APP}
+        COMMAND ${ZCC_EXECUTABLE} ${COMMON_FLAGS} -o ${BOMBER_OUTPUT} ${BOMBER_SOURCES}
+        COMMAND ${CMAKE_COMMAND} -E copy ${BOMBER_OUTPUT} ${BOMBER_APP}
+        DEPENDS ${BOMBER_SOURCES} ${BOMBER_HEADERS}
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     )
 elseif(APP_SUFFIX STREQUAL OUT_SUFFIX)
