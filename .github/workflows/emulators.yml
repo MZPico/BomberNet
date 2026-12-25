@@ -382,6 +382,63 @@ jobs:
           path: build/par/
           retention-days: 7
 
+  apple2:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).apple2
+    name: Apple II in AppleWin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30                 # (AppleWin built when its cache is cold: about 10 minutes)
+    env:
+      JOB_MINUTES: 30                   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
+      APPLEWIN_CORE: /home/runner/applewin-core/applewin_libretro.so
+    steps:
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END)
+        run: echo "PAR_END=$(( $(date +%s) + JOB_MINUTES * 60 - 90 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: toolchain versions
+        run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: sdk
+        with:
+          path: ~/llvm-mos
+          key: llvm-mos-${{ env.LLVM_MOS_VERSION }}
+      - name: llvm-mos SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o /tmp/llvm-mos.tar.xz \
+            "https://github.com/llvm-mos/llvm-mos-sdk/releases/download/$LLVM_MOS_VERSION/llvm-mos-linux.tar.xz"
+          tar -xJf /tmp/llvm-mos.tar.xz -C ~
+      - name: Python's PIL (the pictures)
+        run: tools/ci/apt.sh --no-install-recommends python3-pil
+      - uses: actions/cache@v4
+        id: applewin
+        with:
+          path: ~/applewin-core
+          key: applewin-${{ env.APPLEWIN_COMMIT }}-${{ hashFiles('tools/ci/applewin.sh', 'tools/apple2/applewin-akd.patch') }}
+      - name: AppleWin's libretro core (tools/ci/applewin.sh, its own ROMs)
+        if: steps.applewin.outputs.cache-hit != 'true'
+        run: |
+          tools/ci/apt.sh --no-install-recommends cmake ninja-build xxd
+          tools/ci/applewin.sh ~/applewin-core
+      - name: the test build
+        run: LLVM_MOS=~/llvm-mos python3 tools/build_apple2.py --test
+      # every recording on PAL and on NTSC, side by side (tools/ci/par.py), each with a second chance
+      # (tools/ci/retry.sh): every hash checked, the frames timed (tools/apple2_test.py: 2-30 s each on a desktop)
+      - name: replays
+        run: |
+          for r in tests/recordings/*.bnr; do
+            n=$(basename "$r" .bnr); t=120; [ "$n" = coop2-score ] && t=300
+            echo "apple2_${n}_pal [$t]: tools/ci/retry.sh python3 tools/apple2_test.py $r --png build/par/apple2_${n}_pal.png"
+            echo "apple2_${n}_ntsc [$t]: tools/ci/retry.sh python3 tools/apple2_test.py $r --ntsc --png build/par/apple2_${n}_ntsc.png"
+          done | LLVM_MOS=~/llvm-mos python3 tools/ci/par.py -j 4 -
+          echo "- Apple II replays (PAL, NTSC): passed" >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple2-failure
+          path: build/par/
+          retention-days: 7
+
   cross:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).cross
@@ -524,7 +581,7 @@ jobs:
   result:
     name: emulators result
     if: always()                                # the one check branch protection requires: every job passed or was skipped
-    needs: [changes, pc, web, st, amiga, c64, atari, bbc, cross, mz]
+    needs: [changes, pc, web, st, amiga, c64, atari, bbc, apple2, cross, mz]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
