@@ -507,10 +507,10 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
 
 /* a network match: this machine's player's entry in inverse video (mode 2's bit 7: a light bar, dark
  * letters; one colour for the whole status line, no room for more), its lives in its colour by the
- * sprite (plat_hud_colour), over the bar */
+ * sprite (plat_hud_colour: the core calls only this for an own entry), over the bar */
 void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) {
   uint8_t *s = atari_screen + 960 + x;
-  (void)player;
+  plat_hud_colour((uint8_t)(x + n - 2), 2, player, 0);   /* (the sprite only: no screen code written) */
   for (; n; n--) *s++ |= 0x80;
 }
 
