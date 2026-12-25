@@ -7,8 +7,8 @@ image (docs/port-apple2.md).
 
 The image: block 0 the boot block (c/platform/apple2/boot.s), which loads the
 program from block 1 on to $4000 through the boot device's block driver and
-starts it; 140 KB (280 blocks), as a 5.25" ProDOS disk, or what FujiNet,
-a hard disk card or AppleWin mounts as a block device.
+starts it; 800 KB (1600 blocks): a block device (FujiNet, a hard disk card,
+AppleWin), not a 5.25" Disk II floppy.
 --test: APPLE2_TEST, a recording replayed with its hashes checked and its
 frames timed (tools/apple2_test.py writes the recording into auxiliary memory).
 CFLAGS_APPLE2: more compiler flags (-DTEST_HASH_OFF: a standalone game).

@@ -60,8 +60,8 @@ RULES = [
      'the software network device: the builds and matches of the machines with it (not the MZ-800, not the replays)'),
     (r'^c/common/ws\.c$', P(WS, ['build', 'net']) | {'lint'}, 'WebSocket over TCP: the builds and matches of the machines with it (not the browser, the MZ-800)'),
     (r'^c/common/(netdev_card\.c|uc\.h)$', P('mz') | P('host', 'build') | {'lint'}, "the MZ-800's network card (and the host simulator's stub)"),
-    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P('bbc', 'build') | {'lint'},
-     'no network: the replay builds (and the BBC Master\'s, until its step 2)'),
+    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['bbc', 'apple2'], 'build') | {'lint'},
+     'no network: the replay builds (and the BBC Master\'s and the Apple II\'s, until their step 2)'),
     # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
     (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web']), "the Amiga's tables: the ST, PC and browser builds too"),

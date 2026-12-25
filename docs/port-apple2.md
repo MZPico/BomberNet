@@ -106,9 +106,8 @@ PAL) is polled, and a blank counts when a poll sees it begin (`a2_poll`,
 `PLAT_CLOCK a2_ticks`). A frame is 3 fields on PAL, 4,3,4,3,4 on NTSC; the
 rate is measured at the start (about 484 loops of `a2_wait` a field on
 NTSC, 577 on PAL). A blank that no poll sees makes its frame a field longer,
-so the polls must come less than a blank apart. They are: the flush between
-rows, the frame's wait, the tones' clicks, the platform's own `memcpy`,
-`memset` and `memcmp` (llvm-mos's are weak; every 256 bytes), every
+so the polls must come less than a blank apart. They are: the flush every group of changed cells (a title row every 8 cells), the frame's wait, the tones' clicks, the platform's own `memcpy`,
+`memset` and `memcmp` (llvm-mos's are weak; every 128 bytes), every
 function of the game (`-finstrument-function-entry-bare`: `a2_poll` is
 `__cyg_profile_func_enter_bare`), `composite_frame` (linked with
 `--wrap`) and `hash_run`: the state hash's byte loop, new in
@@ -146,14 +145,14 @@ passed, to the test's reading of about ten fields):
 
 | recording | PAL work median / p90 | late (over 60 ms) | NTSC work median / p90 | late |
 |---|---|---|---|---|
-| dm4 (4 players, deathmatch) | 39.2 / 53.1 ms | 62 of 461 | 38.9 / 53.1 ms | 57 of 463 |
-| coop4 (4 players) | 42.8 / 55.7 ms | 82 of 461 | 42.6 / 55.7 ms | 90 of 462 |
-| dm2 (2 players) | 32.3 / 43.0 ms | 4 of 461 | 32.1 / 41.9 ms | 11 of 462 |
-| coop2-score (2 players, 2962 frames) | 36.3 / 47.8 ms | 140 of 2962 | 36.1 / 46.5 ms | 176 of 2962 |
+| dm4 (4 players, deathmatch) | 39.7 / 51.8 ms | 67 of 463 | 39.5 / 53.6 ms | 59 of 461 |
+| coop4 (4 players) | 43.2 / 55.7 ms | 88 of 461 | 43.3 / 56.7 ms | 92 of 461 |
+| dm2 (2 players) | 33.6 / 43.6 ms | 6 of 461 | 33.5 / 42.6 ms | 10 of 462 |
+| coop2-score (2 players, 2962 frames) | 36.9 / 47.6 ms | 168 of 2962 | 36.7 / 47.2 ms | 189 of 2962 |
 | coop1, coop2s, dm2s | hash every frame: a test setting | all late (as on the Atari) | | |
 
 **So the frame overruns** in busy 4-player games: about 15 % of their
-frames are over 60 ms (the C64: 1 %), 2-player games fit. Where the time
+frames are over 60 ms, 6 % in coop2-score (the C64: 1 %), 2-player games fit. Where the time
 goes (the program counter sampled, dm4): the game's own code and the
 composite about half, the flush 12 %, the state hash 9 %, the colouring of
 the players and the status line 5 %, the joystick's paddles 3 %, the polls
