@@ -1,8 +1,8 @@
 # Portability: one C game, many machines
 
-BomberNet runs on five processors in ten builds: the Z80 (Sharp MZ-800,
+BomberNet runs on five processors in eleven builds: the Z80 (Sharp MZ-800,
 ZX Spectrum 48K, the 128K build for the eLeMeNt ZX and the Next, Amstrad
-CPC), the 6502 (Atari XL/XE, Commodore 64), the 68000 (Amiga, Atari ST), the
+CPC, MSX), the 6502 (Atari XL/XE, Commodore 64), the 68000 (Amiga, Atari ST), the
 8086 (IBM PC, DOS) and WebAssembly (the browser). These rules keep the game itself in one C source
 for all of them, and keep each machine's speed-ups from turning into copies
 of the game.
@@ -99,7 +99,7 @@ The network, one of four:
 | `c/common/netdev_soft.c` + `ws.c` | `c/common/tcp.h`: `tcp_present`, `tcp_open`, `tcp_send`, `tcp_recv` (non-blocking, -1 closed), `tcp_close` | the Spectrums, the CPC, the Atari, the C64, the PC, the Amiga, the ST |
 | `c/common/netdev_soft.c` + its own `ws.h` | `ws_open`, `ws_send`, `ws_send_bin`, `ws_poll` (with `ws_bin`, `ws_len`), `ws_close`, `ws_open_now`, `ws_lost`, and `tcp_present` | the browser (`ws_web.c`, the page's WebSocket) |
 | `c/common/netdev_card.c` | `c/common/uc.h`: the card's port transport | the MZ-800 (MZPico, Unicard) |
-| `c/common/netdev_none.c` | nothing: no network | the replay builds (`--test`) |
+| `c/common/netdev_none.c` | nothing: no network | the replay builds (`--test`), the MSX (until its step 2) |
 
 `netdev_soft.c` asks the relay for binary input lines (`&bin=1`,
 `docs/net-protocol.md`) and reads no JSON input lines (#130).
@@ -139,7 +139,7 @@ and sim6502 are the test programs'.
 | `NET_PLATFORM` | none | the relay's statistics: `&pf=<id>`, at most 16 characters (the request path's room: a longer one stops the build) | all but mz (its card says it) and zx128 |
 | `NET_PLATFORM_AT` | none | the address where a driver wrote `&pf=<id>` | zx128 (bank 6) |
 | `NET_RELAY_HOST`, `NET_RELAY_PORT` | `api.mzpico.com`, 80 | the relay a build connects to (`-D` at build time, both together: the defaults come as a pair; `tools/set_relay.py` rewrites a release file) | none (a build option) |
-| `ASM_ARGS` | empty | the calling convention of a function with an assembly version: `c/cpu/z80/cpu.h` (included by the Z80 ports' `plat_config.h`) makes it zsdcc's `__smallc` | mz, zx, cpc |
+| `ASM_ARGS` | empty | the calling convention of a function with an assembly version: `c/cpu/z80/cpu.h` (included by the Z80 ports' `plat_config.h`) makes it zsdcc's `__smallc` | mz, zx, cpc, msx |
 | `NOINLINE` | `noinline` on gcc and clang, else empty | a helper kept out of line (llvm-mos's LTO would copy it into every caller) | none |
 | `PLAT_NO_PREDICT` | none | builds without the own-player prediction (`OWN_PREDICT`); a test of `tools/test_portable.sh` only, no port | none |
 
