@@ -325,6 +325,68 @@ static uint8_t rdslt_bios_2b(void) __naked {   /* the main BIOS's byte at 002Bh 
   __endasm;
 }
 
+/* An interrupt routine of our own at 38h (RAM under MSX-DOS), instead of
+ * MSX-DOS's, which calls the BIOS's through the slots: that one scans the
+ * whole keyboard, runs the PLAY queue and more, 1-2 % of a frame on C-BIOS
+ * (tools/replay_msx.py SAMPLE=1), more on a real BIOS. Ours keeps what the
+ * BIOS's does for others: H.KEYI (FD9Ah) at every interrupt (interfaces
+ * with interrupts of their own), H.TIMI (FD9Fh, the VDP status in A) at the
+ * VDP's (the disk ROM's motor timer, a network ROM's timeout in step 2),
+ * then JIFFY. The game reads the keyboard itself. */
+static void msx_isr(void) __naked {
+  __asm
+    push af
+    push bc
+    push de
+    push hl
+    ex   af,af
+    exx
+    push af
+    push bc
+    push de
+    push hl
+    push ix
+    push iy
+    call 0xfd9a             ; H.KEYI
+    in   a,(0x99)           ; the VDP status (clears its interrupt)
+    and  a
+    jp   p,is_done          ; bit 7: the frame interrupt
+    push af
+    call 0xfd9f             ; H.TIMI, the status in A
+    pop  af
+    ld   hl,(0xfc9e)        ; JIFFY
+    inc  hl
+    ld   (0xfc9e),hl
+is_done:
+    pop  iy
+    pop  ix
+    pop  hl
+    pop  de
+    pop  bc
+    pop  af
+    ex   af,af
+    exx
+    pop  hl
+    pop  de
+    pop  bc
+    pop  af
+    ei
+    ret
+  __endasm;
+}
+
+static void isr_install(void) __naked {
+  __asm
+    di
+    ld   a,0xc3             ; jp _msx_isr
+    ld   (0x0038),a
+    ld   hl,_msx_isr
+    ld   (0x0039),hl
+    ei
+    ret
+  __endasm;
+}
+
 void plat_init(void) {
   *(volatile uint8_t *)0xf3db = 0;         /* CLIKSW: no key click */
   hz60 = !(rdslt_bios_2b() & 0x80);
@@ -350,6 +412,7 @@ void plat_init(void) {
   vdp_reg(1, 0xe0);                        /* 16 KB, display on, interrupts on, 8 x 8 sprites */
   psg(7, 0xb8);
   psg(8, 0); psg(9, 0); psg(10, 0);
+  isr_install();
 }
 
 /* VRAM colour address of the 8 lines of byte column c (0-31) in text row r */
