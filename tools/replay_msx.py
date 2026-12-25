@@ -111,7 +111,7 @@ proc fend {{}} {{
   if {{$started && ![debug read memory {sym['title_mode']}]}} {{ set g [debug read memory {sym['msx_groups']}]; append times "f [expr {{([machine_info time] - $tf) * 1000}}]\\ng [expr {{($g - $::g0) & 255}}]\\n" }}; set ::g0 [debug read memory {sym['msx_groups']}]
 }}
 set pcs ""; set inwork 0; set inflush 0; set trace ""; set tt 0
-proc sample {{}} {{ if {{$::started && $::inwork && (!{1 if os.environ.get("SAMPLE") == "flush" else 0} || $::inflush)}} {{ append ::pcs "[expr {{[reg pc] < 0x4000 && ([debug read ioports 0xa8] & 3) != ([debug read memory 0xf341] & 3) ? 65535 : [reg pc]}}]:$::k " }}; after time 0.00031 sample }}
+proc sample {{}} {{ if {{$::started && $::inwork && (!{1 if os.environ.get("SAMPLE") == "flush" else 0} || $::inflush)}} {{ set pg [expr {{[reg pc] >> 14}}]; append ::pcs "[expr {{(([debug read ioports 0xa8] >> (2 * $pg)) & 3) != ([debug read memory [expr {{0xf341 + $pg}}]] & 3) ? 65535 : [reg pc]}}]:$::k " }}; after time 0.00031 sample }}
 {'after time 1 sample' if SAMPLE else ''}
 set tones 0; set mixer 0; set toofast 0; set pcmp 0; set pnew 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
 proc pgroup {{}} {{ incr ::pg; set ::tg [machine_info time] }}
@@ -168,7 +168,8 @@ if SAMPLE:
             if l.startswith('w ') and float(l.split()[1]) > 60: late.add(int(l.split()[2]))
         pk = [x for x in pk if x[1] in late or x[1] - 1 in late]
     pcs = [x[0] for x in pk]
-    c = collections.Counter('(the BIOS, page 0 switched: its interrupt routine)' if pc == 65535 else syms[bisect.bisect_right(addrs, pc) - 1][1] if pc >= addrs[0] else f'{pc:04x}' for pc in pcs)
+    c = collections.Counter('(another slot: the BIOS, the disk ROM, in the interrupt)' if pc == 65535 else syms[bisect.bisect_right(addrs, pc) - 1][1] if pc >= addrs[0] else f'{pc:04x}' for pc in pcs)
+    if os.environ.get('RAWPC'): print(collections.Counter(f'{pc:04x}' for pc in pcs if pc != 65535).most_common(12))
     for n, k in c.most_common(int(os.environ.get("TOP", "25"))): print(f'{k * 100 / len(pcs):5.1f} %  {n}')
 if SHOT and os.path.exists(os.path.join(outdir, 'vram.bin')):
     openmsx.screen2_png(open(os.path.join(outdir, 'vram.bin'), 'rb').read(), SHOT)
