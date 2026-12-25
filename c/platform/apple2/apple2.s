@@ -122,7 +122,10 @@ a2_flush_game:
         ror fl_bits
         bcs 10f
         jmp 3f
-10:     jsr a2_poll             ; (a row of changes is longer than NTSC's blank)
+10:     lda 0xc019              ; (a row of changes is longer than NTSC's blank: a poll a group, in
+        bmi 11f                 ; full in a blank only; the row's poll ends it)
+        jsr a2_poll
+11:
         cell a2_planes
         cell a2_planes + 2048
         cell a2_planes
@@ -200,7 +203,9 @@ status: jsr lines
         tya
         and #7
         bne 9f
-        jsr a2_poll             ; (every 8 cells: a whole row is longer than NTSC's blank)
+        lda 0xc019              ; (every 8 cells: a whole row is longer than NTSC's blank)
+        bmi 9f
+        jsr a2_poll
 9:      cpy #40
         bne 1b
         rts

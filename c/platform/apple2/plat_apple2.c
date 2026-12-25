@@ -190,6 +190,7 @@ void plat_frame_sync(void) {                        /* 60 ms: 3 PAL fields, or 4
   a2_test.ticks += (uint8_t)(a2_ticks - tick_seen); tick_seen = a2_ticks;
   if (timing) {
     uint16_t w;                                     /* the work in a2_wait's loops (a2_field a TV field) */
+    input_hold();                                   /* (first, as the wait's loop below has it: the paddles) */
     if ((uint8_t)(a2_ticks - last_tick) >= need) a2_test.late++, w = 0xffff;
     else w = (uint16_t)(need * a2_field - a2_wait(target));
     if (a2_test.n < 3000) a2_auxwrite(WORK_AUX + 2 * a2_test.n, &w, 2);
@@ -218,12 +219,12 @@ void plat_tone(uint16_t ratio, uint8_t len) {
     a2_tone_played = 1;
   }
   if (ratio < 0x100) ratio = 0x100;
-  h = (uint16_t)(((uint32_t)ratio * 471 >> 10) - 38) / 7;
-  if (h > 255) h = 255;
-  count = (uint16_t)(((uint32_t)len * 2062) / ratio);
+  h = (uint16_t)((ratio >> 4) + (ratio >> 8));       /* (ratio * 0.46 - 38) / 7, near enough */
+  h = h > 260 ? 255 : (h > 5 ? h - 5 : 1);
+  count = (uint16_t)((uint16_t)len * 129 / (ratio >> 4));   /* len * 2062 / ratio in 16 bits */
   if (!title_mode) count /= 3;
   if (count < 2) count = 2;
-  a2_beep((uint8_t)(h ? h : 1), count);
+  a2_beep((uint8_t)h, count);
 }
 
 /* ---- screen ---- */
@@ -336,8 +337,10 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
 }
 
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
+  uint8_t c = (uint8_t)(player_colours[player] & 7);
   (void)blank;
-  for (; n; n--, x++) draw_cell(x, HUD_ROW, HUD_ROW - 1, (uint8_t)(player_colours[player] & 7), 0);
+  for (; n; n--, x++)
+    if ((a2_col + HUD_ROW * SCREEN_W)[x] != c) draw_cell(x, HUD_ROW, HUD_ROW - 1, c, 0);   /* (in it already: no call) */
 }
 
 /* a network match: this machine's player's entry inverse in the player's colour, every frame */
