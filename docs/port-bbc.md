@@ -16,6 +16,9 @@ The owner's decisions (December 2026):
 - **The test bench: MAME** (`bbcm`), headless, driven by Lua.
 - **The network (step 2): a Hayes Wi-Fi modem on the RS423 port**, below.
 - No real hardware for now.
+- The key sets stay as they are (cursor keys + SPACE/COPY, W A S D + E);
+  the sticks keep the BBC's convention (a high reading is left or up),
+  untested in play.
 
 ## Steps
 
@@ -208,6 +211,13 @@ MAME rompath:
   `cmos.bin` (DFS, BASIC);
 - `saa5050/saa5050`: the teletext character ROM, made from b-em's
   `src/m7makechars.c` (960 bytes: 96 characters of 10 rows of 5 bits).
+
+`tools/ci/bbc_roms.sh [DIR]` fetches them (`BEM_COMMIT` in
+`tools/ci/toolchains.env`) and makes the SAA5050 file. CI's emulators job
+"BBC Master in MAME" installs Ubuntu's MAME (`MAME_VERSION`), caches the
+ROMs, and replays every recording side by side (`tools/ci/par.py`, each
+with a second chance), every hash checked: about 40 s for all seven on a
+desktop.
 
 `tools/bbc_test.py` and `tools/bbc_play.py` run MAME headless
 (`-video none`, SDL's dummy drivers, `nice`), with their own nvram and cfg

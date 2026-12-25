@@ -328,6 +328,60 @@ jobs:
           path: build/atari/test.png
           retention-days: 7
 
+  bbc:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).bbc
+    name: BBC Master in MAME
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
+    env:
+      JOB_MINUTES: 20                   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
+      MAME: /usr/games/mame
+    steps:
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END)
+        run: echo "PAR_END=$(( $(date +%s) + JOB_MINUTES * 60 - 90 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: toolchain versions
+        run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: sdk
+        with:
+          path: ~/llvm-mos
+          key: llvm-mos-${{ env.LLVM_MOS_VERSION }}
+      - name: llvm-mos SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o /tmp/llvm-mos.tar.xz \
+            "https://github.com/llvm-mos/llvm-mos-sdk/releases/download/$LLVM_MOS_VERSION/llvm-mos-linux.tar.xz"
+          tar -xJf /tmp/llvm-mos.tar.xz -C ~
+      - uses: actions/cache@v4
+        id: roms
+        with:
+          path: ~/bbc-roms
+          key: bbc-roms-${{ env.BEM_COMMIT }}-${{ hashFiles('tools/ci/bbc_roms.sh') }}
+      - name: the ROMs (b-em's, tools/ci/bbc_roms.sh)
+        if: steps.roms.outputs.cache-hit != 'true'
+        run: tools/ci/bbc_roms.sh ~/bbc-roms
+      - name: MAME (headless: -video none)
+        run: |
+          tools/ci/apt.sh --no-install-recommends "mame=$MAME_VERSION"
+          $MAME -version
+      # every recording, side by side (tools/ci/par.py), each with a second chance (tools/ci/retry.sh): every hash
+      # checked, the frames timed (tools/bbc_test.py: 10-13 s each on a desktop, coop2-score's 2994 frames 39 s)
+      - name: replays
+        run: |
+          for r in tests/recordings/*.bnr; do
+            n=$(basename "$r" .bnr); t=120; [ "$n" = coop2-score ] && t=300
+            echo "replay_$n [$t]: tools/ci/retry.sh python3 tools/bbc_test.py $r --shots build/par"
+          done | BBC_ROMS=~/bbc-roms LLVM_MOS=~/llvm-mos python3 tools/ci/par.py -j 4 -
+          echo "- BBC Master replays: passed" >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bbc-failure
+          path: build/par/
+          retention-days: 7
+
   cross:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).cross
@@ -470,7 +524,7 @@ jobs:
   result:
     name: emulators result
     if: always()                                # the one check branch protection requires: every job passed or was skipped
-    needs: [changes, pc, web, st, amiga, c64, atari, cross, mz]
+    needs: [changes, pc, web, st, amiga, c64, atari, bbc, cross, mz]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
