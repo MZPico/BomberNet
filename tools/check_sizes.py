@@ -5,11 +5,11 @@ on a player's machine. (A z88dk build over 64 KB fails by itself; one that
 grows into the stack does not: the 128K Spectrum once kept 32 bytes, see
 docs/net-timing.md.)
 
-  tools/check_sizes.py [build dir ...]     default: whichever of build/c, zx, zx128, cpc, c64, pc exist
+  tools/check_sizes.py [build dir ...]     default: whichever of build/c, zx, zx128, cpc, c64, pc, bbc exist
 
 A named folder is told by its files (bomber.mzf: the MZ-800, bomber.cpc: the
 CPC, bank6.map: the 128K Spectrum, bomber.tap: the 48K, bomber.prg.elf: the
-C64, BOMBER.EXE: the PC); one with none of them, with files of two machines,
+C64, BOMBER.EXE: the PC, bomber.ssd: the BBC Master); one with none of them, with files of two machines,
 or without its map fails.
 
 The Spectrum limits: the stack starts at FFFFh. Since the lobby's buffers
@@ -78,6 +78,30 @@ def check_c64(d):
                                      f'{C64_STACK:04X}h ({C64_STACK - end:+d} bytes)')
 
 
+BBC_STACK = 0xE000 - 1024   # the Master's variables in HAZEL ($C000-$DFFF), the soft stack down from $E000: 1 KB kept
+BBC_LOW_SPARE = 1024        # free in low memory ($0E00-$2FFF), where the interrupt's code must be: step 2's RS423
+                            # driver (docs/port-bbc.md)
+
+
+def check_bbc(d):
+    """the variables' end under the soft stack's room, and room in low memory for the serial driver"""
+    elf = os.path.join(d, 'bomber.elf')
+    if not os.path.exists(elf): return None
+    import subprocess
+    sdk = os.environ.get('LLVM_MOS', os.path.expanduser('~/src/llvm-mos-dl/llvm-mos'))
+    nm = subprocess.run([os.path.join(sdk, 'bin', 'llvm-nm'), elf], capture_output=True, text=True).stdout
+    hdr = subprocess.run([os.path.join(sdk, 'bin', 'llvm-readelf'), '-S', '-W', elf], capture_output=True, text=True).stdout
+    m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
+    if not m: return ('BBC Master', False, 'no __heap_start in the ELF (LLVM_MOS: the SDK)')
+    end = int(m.group(1), 16)
+    low = sum(int(s, 16) for a, s in re.findall(r'\]\s+\S+\s+(?:PROGBITS|NOBITS)\s+([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)', hdr)
+              if 0x0e00 <= int(a, 16) < 0x3000)
+    spare = 0x3000 - 0x0e00 - low
+    return ('BBC Master', end <= BBC_STACK and spare >= BBC_LOW_SPARE,
+            f'the variables end at {end:04X}h, the soft stack wants them under {BBC_STACK:04X}h ({BBC_STACK - end:+d} bytes); '
+            f'low memory {spare} bytes free, {BBC_LOW_SPARE} kept')
+
+
 def check_pc(d):
     mapf = os.path.join(d, 'bomber.map')
     if not os.path.exists(mapf): return None
@@ -95,10 +119,11 @@ CPC = check_cpc
 ZX128 = lambda d: check_z80('ZX 128K', d, 0xFEA0, Z80)
 ZX48 = lambda d: check_z80('ZX 48K', d, 0xFEA0, Z80)
 DEFAULT = [(os.path.join(ROOT, 'build', d), fn) for d, fn in
-           (('c', MZ), ('zx', ZX48), ('zx128', ZX128), ('cpc', CPC), ('c64', check_c64), ('pc', check_pc))]
+           (('c', MZ), ('zx', ZX48), ('zx128', ZX128), ('cpc', CPC), ('c64', check_c64), ('pc', check_pc), ('bbc', check_bbc))]
 KINDS = [                                  # a named build told by its files: the machine, its check
     ('bomber.mzf', 'MZ-800', MZ), ('bomber.cpc', 'CPC', CPC), ('bank6.map', 'ZX 128K', ZX128),
     ('bomber.tap', 'ZX 48K', ZX48), ('bomber.prg.elf', 'C64', check_c64), ('BOMBER.EXE', 'PC', check_pc),
+    ('bomber.ssd', 'BBC Master', check_bbc),
 ]
 
 
@@ -107,7 +132,7 @@ def check_named(d):
     found = [(m, fn) for f, m, fn in KINDS if os.path.exists(os.path.join(d, f))]
     if len(found) == 2 and found[0][0] == 'ZX 128K' and found[1][0] == 'ZX 48K': found = found[:1]   # the 128K's tape too
     name = os.path.relpath(d)
-    if not found: return (name, False, 'not a build this knows (no bomber.mzf, .cpc, .tap, bank6.map, .prg.elf, BOMBER.EXE)')
+    if not found: return (name, False, 'not a build this knows (no bomber.mzf, .cpc, .tap, bank6.map, .prg.elf, BOMBER.EXE, .ssd)')
     if len(found) > 1: return (name, False, 'files of more than one machine: ' + ', '.join(m for m, _ in found))
     r = found[0][1](d)
     if r is None: return (f'{found[0][0]} ({name})', False, 'its map is missing (bomber.map, or bomber.prg.elf)')

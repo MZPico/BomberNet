@@ -30,7 +30,7 @@ runs every job. The matrices of the workflows live here, so that an entry nobody
 """
 import json, os, re, sys
 
-PLATFORMS = ['mz', 'zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web',
+PLATFORMS = ['mz', 'zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'bbc',
              'host',    # the host simulator, the portable replays, the networked machines on the PC (netsim)
              'cross']   # tools/crossplay.py and the emulator modules it loads for every match
 ASPECTS = ['build', 'replay', 'net']
@@ -44,7 +44,7 @@ def P(plats, aspects=ASPECTS):
 
 SOFTNET = ['zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'host']   # c/common/netdev_soft.c's (the MZ-800: its card)
 WS = [p for p in SOFTNET if p != 'web']                                        # c/common/ws.c's (the browser: ws_web.c)
-TESTBUILD = ['atari', 'c64', 'amiga', 'st', 'pc', 'web']   # their replay builds take c/common/netdev_none.c (--test)
+TESTBUILD = ['atari', 'c64', 'amiga', 'st', 'pc', 'web', 'bbc']   # their replay builds take c/common/netdev_none.c (--test)
 
 DOCS = re.compile(r'^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE)|\.md$')
 # (path pattern, marks, why); the first that matches. None: the platform the pattern's group names, all of it.
@@ -65,11 +65,11 @@ RULES = [
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
     (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web']), "the Amiga's tables: the ST, PC and browser builds too"),
     (r'^c/platform/mz/(tables\.c|[^/]*\.h)$', P(['mz', 'host']), "the MZ-800's tables: the host simulator too"),
-    (r'^c/platform/(mz|zx|cpc|atari|c64|amiga|pc|web)/', None, "the platform's own code"),
+    (r'^c/platform/(mz|zx|cpc|atari|c64|amiga|pc|web|bbc)/', None, "the platform's own code"),
     (r'^c/platform/atarist/', P('st'), "the ST's own code"),
     (r'^c/platform/(host|sim6502)/', P('host'), 'the host programs'),
     (r'^c/cpu/z80/', P(['mz', 'zx', 'cpc']), 'the Z80 code'),
-    (r'^c/cpu/6502/', P(['atari', 'c64']), 'the 6502 code'),
+    (r'^c/cpu/6502/', P(['atari', 'c64', 'bbc']), 'the 6502 code'),
     # the relay and the recordings
     (r'^relay/(relay\.py|names\.json|requirements\.txt)$', P(PLATFORMS, 'net'), 'the relay: every job that starts one'),
     (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay') | {'build_id'}, 'the recording every replay plays (the emulators too)'),
@@ -89,6 +89,7 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^(replay\.py|lockstep_test\.py)$', {'mz'}),
     (r'^(c64|make_c64|build_c64)', {'c64'}),
     (r'^(atari|make_atari|build_atari)', {'atari'}),
+    (r'^(bbc_|make_bbc|build_bbc)', {'bbc'}),
     (r'^(amiga|make_amiga|build_amiga)', {'amiga'}),
     (r'^(st_|make_st|build_st)', {'st'}),
     (r'^(pc_|build_pc)', {'pc'}),
@@ -122,7 +123,8 @@ JOBS = {
                 ('zx', {'name': 'ZX Spectrum 128K', 'platform': 'zx128', 'dir': 'zx128', 'files': 'bomber.tap'}),
                 ('cpc', {'name': 'Amstrad CPC', 'platform': 'cpc', 'dir': 'cpc', 'files': 'bomber.cpc bomber.dsk'})]],
         'mos': [(J('atari', B, [SIZES]), {'name': 'Atari XL/XE', 'script': 'build_atari.py --net', 'dir': 'atari'}),   # the FujiNet build is the release
-                (J('c64', B, [SIZES, APT]), {'name': 'Commodore 64', 'script': 'build_c64.py', 'dir': 'c64'})],
+                (J('c64', B, [SIZES, APT]), {'name': 'Commodore 64', 'script': 'build_c64.py', 'dir': 'c64'}),
+                (J('bbc', B, [SIZES]), {'name': 'BBC Master', 'script': 'build_bbc.py', 'dir': 'bbc'})],   # (no network yet: step 1)
         'amiga': J('amiga', B), 'st': J('st', B, [APT]), 'pc': J('pc', B, [SIZES]), 'web': J('web', B),
     },
     'test': {

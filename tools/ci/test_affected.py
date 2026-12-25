@@ -43,7 +43,8 @@ check('Z80 shared code', runs(['c/cpu/z80/loops.c']), {
     'build.lint', 'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'test.z80',
     'emulators.mz:replays and a match', 'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:mz cpc', 'emulators.mz:cpc zx'})
 check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
-    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'emulators.atari', 'emulators.c64'})
+    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'emulators.atari', 'emulators.c64'})
+check('BBC Master', runs(['c/platform/bbc/plat_bbc.c', 'tools/build_bbc.py', 'tools/bbc_test.py', 'tools/make_bbc_tables.py']), {'build.mos:BBC Master'})
 check('browser', runs(['c/platform/web/plat_web.c']), {
     'build.web', 'test.web', 'emulators.web', 'emulators.cross:web pc', 'emulators.cross:pc web'})
 check('a Spectrum tool', touches('tools/lockstep_zx.py'), P({'zx'}))
@@ -69,7 +70,7 @@ builds = {f'build.{j}' for j, v in JOBS['build'].items() if not isinstance(v, li
     f'build.{j}:{list(e.values())[0]}' for j, v in JOBS['build'].items() if isinstance(v, list) for _, e in v}
 check('the version alone', runs(['c/core/version.h']), builds | {'test.portable', 'emulators.c64'})   # (its build/c64nt size check)
 check('the version: the C64 network build checked for size', 'emulators.c64' in runs(['c/core/version.h']), True)
-check('the version: every build', builds <= runs(['c/core/version.h']) and len(builds) == 12, True)
+check('the version: every build', builds <= runs(['c/core/version.h']) and len(builds) == 13, True)
 check('the version with the game code: everything', runs(['c/core/version.h', 'c/core/game.h']), every)
 # a push to main: what passed on the pull request for the same tree does not run again
 full = plan('emulators', ALL)
@@ -122,7 +123,7 @@ check('lint_core.py: the lint', runs(['tools/lint_core.py']), {'build.lint'})
 check('build_id.py: the lint job (its BUILD_ID check)', runs(['tools/ci/build_id.py']), {'build.lint'})
 check('check_sizes.py: the jobs that check sizes', runs(['tools/check_sizes.py']), {
     'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC',
-    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.pc', 'emulators.c64'})
+    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.pc', 'emulators.c64'})
 softnet = runs(['c/common/netdev_soft.c'])
 check('netdev_soft.c: no MZ-800 build, no replay alone', softnet & {
     'build.z80:MZ-800', 'test.web', 'emulators.atari', 'emulators.mz:replays and a match'}, set())
