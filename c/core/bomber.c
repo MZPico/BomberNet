@@ -343,6 +343,9 @@ static void menu_validate(void) {
   uint8_t i, maxp = 0;
   for (i = INPUT_KBD_A; i <= INPUT_JOY2; i++)        /* as many local players as usable inputs */
     if (input_allowed(i)) maxp++;
+#ifdef PLAT_ONE_INPUT                                     /* one usable input: no offline deathmatch (the MODE row stays COOP) */
+  if (maxp < 2 && menu_net == NET_OFF) menu_mode = GAME_COOP;
+#endif
   if (menu_mode == GAME_DM && menu_players < 2) menu_players = 2;
   if (menu_net != NET_OFF) {                              /* the room counts the players: LOCAL only */
     if (menu_local > 3) menu_local = 3;                   /* menu rows: 4 fixed + 3 */
