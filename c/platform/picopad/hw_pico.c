@@ -99,8 +99,8 @@ static void lcd_init(void) {
 #ifdef PICOPAD_BOOT3
 #include "hardware/watchdog.h"
 static void to_loader(void) {             /* Y: back to the Boot3 loader's menu (Pajenicko's reset_to_boot_loader) */
+  watchdog_enable(1, 1);                  /* (it writes its own magic into scratch 4: first) */
   watchdog_hw->scratch[4] = 0x64616f4cu;  /* "Load": the loader shows its menu, not this program again */
-  watchdog_enable(1, 1);
   for (;;) tight_loop_contents();
 }
 #endif
@@ -151,6 +151,7 @@ void hw_tone(uint16_t hz, uint16_t ms) {
   pwm_set_gpio_level(PIN_SND, (uint16_t)(top / 2));
   tone_on = 1;
   tone_alarm = add_alarm_in_ms(ms, tone_stop, NULL, true);
+  if (tone_alarm <= 0) tone_stop(0, NULL);   /* no alarm free (or the time already up): silent rather than stuck */
 }
 uint8_t hw_tone_busy(void) { return tone_on; }
 
