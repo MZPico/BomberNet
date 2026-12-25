@@ -391,9 +391,9 @@ void plat_init(void) {
   *(volatile uint8_t *)0xf3db = 0;         /* CLIKSW: no key click */
   hz60 = !(rdslt_bios_2b() & 0x80);
   if (hz60) msx_ticks_10s = 600;
-  msx_wall = msx_game_tab[2 * C_WALL + 1] >> 4;
+  msx_wall = msx_game_tab[4 * C_WALL] >> 4;
   msx_bar = 0x10 | msx_wall;
-  fm_blank = msx_game_tab[2 * C_SPACE + 1];
+  fm_blank = msx_game_tab[4 * C_SPACE];
   /* SCREEN 2: display off while VRAM is set up; patterns 0000h, names 1800h,
    * sprite attributes 1B00h (none shown), colours 2000h, sprite patterns
    * 3800h, black border */
@@ -525,7 +525,7 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
   s = (uint8_t)(x * 6);
   vp_addr = COLOUR_AT(y, (s >> 3) + 1);           /* the field starts at byte column 1 */
   s &= 7;                                         /* 0, 2, 4 or 6 */
-  pc_g = (uint8_t *)msx_glyphs + ((msx_game_tab[2 * shadow_vram[row_off[y] + x]] & 0x7f) << 3);
+  pc_g = (uint8_t *)msx_glyphs + ((uint16_t)msx_game_tab[4 * shadow_vram[row_off[y] + x] + 2] << 3);
   pc_s = s;
   vp_val = (uint8_t)(flash_ink[player] << 4 | 1);
   pc_masks();
@@ -895,51 +895,26 @@ fg_miss:
     inc  hl
     ld   (_fm_out),hl
 fg_new:
-    ld   hl,(_fm_src)       ; the four cells: info (colour, flags) and glyph
-    ld   de,_fm_g
-    ld   ix,_fm_info
-    ld   b,4
-fg_res:
-    push bc
+    ld   hl,(_fm_src)       ; the four cells: info (colour, flags) and glyph, from the tables
+    ld   de,_fm_info
+    ld   ix,_fm_g
+    REPT 4
     ld   a,(hl)
     inc  hl
     push hl
     ld   l,a
     ld   h,0
     add  hl,hl
+    add  hl,hl
     ld   bc,(_fm_tab)
     add  hl,bc
-    ld   b,(hl)             ; glyph | figure << 7
-    inc  hl
-    ld   c,(hl)             ; colour
-    ld   (ix+0),c
-    ld   a,b
-    and  0x7f
-    ld   (de),a             ; the glyph
-    inc  de
-    ld   a,b
-    and  0x7f
-    ld   a,b
-    jr   z,fg_px
-    and  0x80
-    or   2                  ; it has pixels
-    jr   fg_pp
-fg_px:
-    and  0x80
-fg_pp:
-    ld   b,a
-    ld   a,c
-    and  0x0f
-    cp   1                  ; paper black?
-    jr   z,fg_fl
-    set  0,b
-fg_fl:
-    ld   (ix+1),b
-    inc  ix
+    ldi
+    ldi
+    ld   a,(hl)
+    ld   (ix+0),a
     inc  ix
     pop  hl
-    pop  bc
-    djnz fg_res
+    ENDR
 
     ld   a,(_fm_isbar)      ; the columns: what decides their colour
     or   a
@@ -1072,15 +1047,13 @@ pp_c:
     ret
 
 ; HL = a part table, A = the glyph -> HL = its 8 lines
-fg_part:
-    add  a,a
-    add  a,a
-    add  a,a
-    ld   e,a
-    ld   d,0
-    jr   nc,fp_n
-    inc  d
-fp_n:
+fg_part:                    ; (DE lost)
+    ex   de,hl
+    ld   l,a
+    ld   h,0
+    add  hl,hl
+    add  hl,hl
+    add  hl,hl
     add  hl,de
     ret
 
