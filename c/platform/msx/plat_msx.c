@@ -1081,11 +1081,11 @@ fg_col:
     pop  hl
     ld   a,(_fm_isbar)
     or   a
-    jr   nz,gc_bar
+    jp   nz,gc_bar
     ld   a,(iy+0)           ; one colour for all lines
     and  (iy+1)
     inc  a
-    jr   nz,gc_lines
+    jp   nz,gc_lines
     ld   a,(iy+4)
     ld   (ix+16),a
     ld   (ix+17),a
@@ -1097,7 +1097,124 @@ fg_col:
     ld   (ix+23),a
     ret
 gc_lines:                   ; line by line: the main has nothing there (no pixels, black paper): the other s;
-    ld   b,8                ; the other has nothing: the main s; both: (iy+4)
+    ld   a,(iy+0)           ; the other has nothing: the main s; both: (iy+4)
+    or   (iy+1)
+    jp   nz,gc_papers
+    ld   b,(iy+2)           ; no paper counts (the game): unrolled, the colours in registers
+    ld   c,(iy+3)
+    ld   a,(hl)             ; line 0
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+16),a
+    inc  hl
+    inc  de
+    ld   a,(hl)             ; line 1
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+17),a
+    inc  hl
+    inc  de
+    ld   a,(hl)             ; line 2
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+18),a
+    inc  hl
+    inc  de
+    ld   a,(hl)             ; line 3
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+19),a
+    inc  hl
+    inc  de
+    ld   a,(hl)             ; line 4
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+20),a
+    inc  hl
+    inc  de
+    ld   a,(hl)             ; line 5
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+21),a
+    inc  hl
+    inc  de
+    ld   a,(hl)             ; line 6
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+22),a
+    inc  hl
+    inc  de
+    ld   a,(hl)             ; line 7
+    or   a
+    jr   z,ASMPC+11         ; (the main: nothing) -> the other s
+    ld   a,(de)
+    or   a
+    jr   z,ASMPC+10         ; (the other: nothing) -> the main s
+    ld   a,(iy+4)           ; both
+    jr   ASMPC+6
+    ld   a,c
+    jr   ASMPC+3
+    ld   a,b
+    ld   (ix+23),a
+    ret
+gc_papers:
+    ld   b,8
     push ix
 gc_l:
     ld   a,(hl)
