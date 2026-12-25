@@ -25,7 +25,8 @@ flags = list(opts) + ['-finstrument-function-entry-bare'] + os.environ.get('CFLA
 if '--test' in sys.argv: flags.append('-DAPPLE2_TEST')
 c = os.path.join(ROOT, 'c')
 p = f'{c}/platform/apple2'
-src = [f'{c}/core/{n}.c' for n in ('bomber', 'netplay', 'data', 'map', 'game', 'input', 'video', 'enemy', 'bomb', 'player')]
+HOT = os.environ.get('A2_HOT', 'game enemy bomb player').split()   # the game's busiest code at -O2 (time over room)
+src = [f'{c}/core/{n}.c' for n in ('bomber', 'netplay', 'data', 'map', 'game', 'input', 'video', 'enemy', 'bomb', 'player') if n not in HOT]
 src += [f'{p}/plat_apple2.c', f'{p}/tables.c', f'{p}/apple2.s', f'{c}/common/netdev_none.c']
 inc = [f'-I{c}/core', f'-I{c}/common', f'-I{p}']
 CC = f'{SDK}/bin/mos-apple2-clang'
@@ -34,12 +35,17 @@ lo = os.path.join(out, 'loops.o')         # the 6502 loops, their long ones poll
 r = subprocess.run([CC, '-c', '-Wa,--defsym,CPU_POLL=1', f'{c}/cpu/6502/loops.s', '-o', lo], capture_output=True, text=True)
 if r.returncode: sys.exit(r.stderr[-4000:])
 src.append(lo)
+for n in HOT:                             # (LTO objects still: compiled at -O2, linked with the rest)
+    ho = os.path.join(out, f'hot_{n}.o')
+    r = subprocess.run([CC, *[f for f in flags if not f.startswith('-O')], '-O2', *inc, '-c', f'{c}/core/{n}.c', '-o', ho], capture_output=True, text=True)
+    if r.returncode: sys.exit(r.stderr[-4000:])
+    src.append(ho)
 mo = os.path.join(out, 'mem_apple2.o')    # the library's memcpy, memset: a plain object (LTO and libcalls do not mix)
 r = subprocess.run([CC, *flags, '-fno-lto', *inc, '-c', f'{p}/mem_apple2.c', '-o', mo], capture_output=True, text=True)
 if r.returncode: sys.exit(r.stderr[-4000:])
 src.append(mo)
 elf = os.path.join(out, name + '.elf'); binf = os.path.join(out, name + '.bin')
-r = subprocess.run([CC, *flags, *inc, *src, '-o', binf, '-Wl,--gc-sections', '-Wl,--wrap=composite_frame', '-T', f'{p}/apple2.ld', '-Wl,--Map=' + os.path.join(out, name + '.map')],
+r = subprocess.run([CC, *flags, *inc, *src, '-o', binf, '-Wl,--gc-sections', '-Wl,--wrap=composite_frame', '-Wl,--wrap=mark_tile', '-Wl,--wrap=mark_blast', '-Wl,--wrap=mark_rows', '-T', f'{p}/apple2.ld', '-Wl,--Map=' + os.path.join(out, name + '.map')],
                    capture_output=True, text=True)
 if r.returncode: sys.exit(r.stderr[-4000:])
 os.replace(binf + '.elf', elf) if os.path.exists(binf + '.elf') else None
