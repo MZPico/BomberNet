@@ -15,13 +15,13 @@ broke a port before. Comments and strings are left out. Exit 1 on a find.
 import glob, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-FILES = [f for p in ('core', 'common', 'cpu/z80', 'platform/zx', 'platform/mz', 'platform/cpc')
+FILES = [f for p in ('core', 'common', 'cpu/z80', 'platform/zx', 'platform/mz', 'platform/cpc', 'platform/msx')
          for f in sorted(glob.glob(os.path.join(ROOT, 'c', p, '*.c')))]
 CODE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
 BAD = re.compile(r'(\+\s+\+\+|-\s+--)\s*[A-Za-z_(]')
 fails = 0
 MARKERS = ('ASM_ARGS', 'TCP_ARGS')
-HEADERS = [f for p in ('core', 'common', 'cpu/z80', 'platform/zx', 'platform/mz', 'platform/cpc')
+HEADERS = [f for p in ('core', 'common', 'cpu/z80', 'platform/zx', 'platform/mz', 'platform/cpc', 'platform/msx')
            for f in sorted(glob.glob(os.path.join(ROOT, 'c', p, '*.h')))]
 PROTO = re.compile(r'\b(\w+)\s*\([^;{}()]*\)[^;{}()]*?\b(ASM_ARGS|TCP_ARGS|__z88dk_fastcall)\b[^;{}()]*;')
 DEF = re.compile(r'^[ \t]*(?:static\s+)?[A-Za-z_][\w \t\*]*?\b(\w+)\s*\(([^;{}()]*)\)([^;{}()]*)\{', re.M)

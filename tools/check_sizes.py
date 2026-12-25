@@ -5,10 +5,10 @@ on a player's machine. (A z88dk build over 64 KB fails by itself; one that
 grows into the stack does not: the 128K Spectrum once kept 32 bytes, see
 docs/net-timing.md.)
 
-  tools/check_sizes.py [build dir ...]     default: whichever of build/c, zx, zx128, cpc, c64, pc, bbc exist
+  tools/check_sizes.py [build dir ...]     default: whichever of build/c, zx, zx128, cpc, msx, c64, pc, bbc exist
 
 A named folder is told by its files (bomber.mzf: the MZ-800, bomber.cpc: the
-CPC, bank6.map: the 128K Spectrum, bomber.tap: the 48K, bomber.prg.elf: the
+CPC, bomber.com: the MSX, bank6.map: the 128K Spectrum, bomber.tap: the 48K, bomber.prg.elf: the
 C64, BOMBER.EXE: the PC, bomber.ssd: the BBC Master); one with none of them, with files of two machines,
 or without its map fails.
 
@@ -113,15 +113,21 @@ def check_pc(d):
     return ('PC', False, 'no DGROUP in the map')
 
 
+MSX = 0xC000   # an MSX-DOS program: from 0100h to the BDOS (D606h on an MSX1 with one drive under MSX-DOS 1, C-BIOS;
+               # lower with more drives, a Nextor or a network ROM), the stack below it: C000h keeps about 5 KB for
+               # those and the stack
+
+
 Z80 = 'the stack (down from FFFFh) wants it under'
 MZ = lambda d: check_z80('MZ-800', d, 0xC000, 'the stack (from D000h) wants it under')
 CPC = check_cpc
+MSXC = lambda d: check_z80('MSX', d, MSX, 'MSX-DOS 1 (the BDOS from D606h down, the stack under it) wants it under')
 ZX128 = lambda d: check_z80('ZX 128K', d, 0xFEA0, Z80)
 ZX48 = lambda d: check_z80('ZX 48K', d, 0xFEA0, Z80)
 DEFAULT = [(os.path.join(ROOT, 'build', d), fn) for d, fn in
-           (('c', MZ), ('zx', ZX48), ('zx128', ZX128), ('cpc', CPC), ('c64', check_c64), ('pc', check_pc), ('bbc', check_bbc))]
+           (('c', MZ), ('zx', ZX48), ('zx128', ZX128), ('cpc', CPC), ('msx', MSXC), ('c64', check_c64), ('pc', check_pc), ('bbc', check_bbc))]
 KINDS = [                                  # a named build told by its files: the machine, its check
-    ('bomber.mzf', 'MZ-800', MZ), ('bomber.cpc', 'CPC', CPC), ('bank6.map', 'ZX 128K', ZX128),
+    ('bomber.mzf', 'MZ-800', MZ), ('bomber.cpc', 'CPC', CPC), ('bomber.com', 'MSX', MSXC), ('bank6.map', 'ZX 128K', ZX128),
     ('bomber.tap', 'ZX 48K', ZX48), ('bomber.prg.elf', 'C64', check_c64), ('BOMBER.EXE', 'PC', check_pc),
     ('bomber.ssd', 'BBC Master', check_bbc),
 ]
@@ -132,7 +138,7 @@ def check_named(d):
     found = [(m, fn) for f, m, fn in KINDS if os.path.exists(os.path.join(d, f))]
     if len(found) == 2 and found[0][0] == 'ZX 128K' and found[1][0] == 'ZX 48K': found = found[:1]   # the 128K's tape too
     name = os.path.relpath(d)
-    if not found: return (name, False, 'not a build this knows (no bomber.mzf, .cpc, .tap, bank6.map, .prg.elf, BOMBER.EXE, .ssd)')
+    if not found: return (name, False, 'not a build this knows (no bomber.mzf, .cpc, .com, .tap, bank6.map, .prg.elf, BOMBER.EXE, .ssd)')
     if len(found) > 1: return (name, False, 'files of more than one machine: ' + ', '.join(m for m, _ in found))
     r = found[0][1](d)
     if r is None: return (f'{found[0][0]} ({name})', False, 'its map is missing (bomber.map, or bomber.prg.elf)')

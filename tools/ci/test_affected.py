@@ -40,7 +40,7 @@ check('Spectrum', runs(['c/platform/zx/plat_zx.c']), {
 check('Amiga', runs(['c/platform/amiga/plat_amiga.c', 'tools/amiga_match.py']), {'build.amiga', 'emulators.amiga'})
 check('ST', runs(['c/platform/atarist/plat_st.c']), {'build.st', 'emulators.st'})
 check('Z80 shared code', runs(['c/cpu/z80/loops.c']), {
-    'build.lint', 'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'test.z80',
+    'build.lint', 'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'build.z80:MSX', 'test.z80',
     'emulators.mz:replays and a match', 'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:mz cpc', 'emulators.mz:cpc zx'})
 check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.mos:Apple II', 'emulators.atari', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'})
@@ -66,6 +66,9 @@ check('the Amiga tables: ST, PC, browser, Picopad too', touches('c/platform/amig
 check('an Amiga header: ST, PC, browser, Picopad too', touches('c/platform/amiga/tables.h'), P({'amiga', 'st', 'pc', 'web', 'picopad'}))
 check('the Amiga code alone', touches('c/platform/amiga/plat_amiga.c'), P({'amiga'}))
 check('the MZ tables: the host too', runs(['c/platform/mz/tables.c']) >= {'build.host', 'test.portable', 'build.z80:MZ-800'}, True)
+check('MSX', runs(['c/platform/msx/plat_msx.c', 'tools/replay_msx.py', 'tools/openmsx.py', 'tools/make_msx_tables.py']),
+      {'build.lint', 'build.z80:MSX'})
+check('netdev_none.c: the MSX build (no network yet)', 'build.z80:MSX' in runs(['c/common/netdev_none.c']), True)
 check('lint on Z80 platform code', 'build.lint' in runs(['c/platform/zx/plat_zx.c']), True)
 check('lint on the CPU code', 'build.lint' in runs(['c/cpu/z80/loops.c']), True)
 check('no lint for the Amiga', 'build.lint' in runs(['c/platform/amiga/plat_amiga.c']), False)
@@ -131,7 +134,7 @@ check('web_test.py: the browser replays', runs(['tools/web_test.py']), {'test.we
 check('lint_core.py: the lint', runs(['tools/lint_core.py']), {'build.lint'})
 check('build_id.py: the lint job (its BUILD_ID check)', runs(['tools/ci/build_id.py']), {'build.lint'})
 check('check_sizes.py: the jobs that check sizes', runs(['tools/check_sizes.py']), {
-    'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC',
+    'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'build.z80:MSX',
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.mos:Apple II', 'build.pc', 'emulators.c64'})
 softnet = runs(['c/common/netdev_soft.c'])
 check('netdev_soft.c: no MZ-800 build, no replay alone', softnet & {
@@ -147,7 +150,7 @@ check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev
     f'emulators.mz:{e["test"]}' for m, e in JOBS['emulators']['mz'] if 'mz/net' in m})
 check('netdev_none.c: the replay builds and the lint', runs(['c/common/netdev_none.c']), {
     'build.lint', 'test.web', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
-    'build.mos:BBC Master', 'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.picopad', 'test.picopad'})   # (their builds have no network yet)
+    'build.mos:BBC Master', 'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.picopad', 'test.picopad', 'build.z80:MSX', 'emulators.msx'})   # (their builds have no network yet)
 check('every c/common file: the lint', all('build.lint' in runs([f'c/common/{f}']) for f in os.listdir(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'c', 'common'))), True)
 # the workflows' tools/ci scripts, and the ones those call, are the uses of the jobs that run them: a job that runs a
