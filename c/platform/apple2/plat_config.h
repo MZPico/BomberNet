@@ -8,6 +8,7 @@
 #define PLAT_ASM_COMPOSITE 1    /* cpu/6502/loops.s */
 #define PLAT_ASM_MARK 1         /* mark_tile, mark_blast, mark_rows in cpu/6502/loops.s */
 #define PLAT_ASM_HASH 1         /* hash_run in cpu/6502/loops.s, polling the vertical blank (CPU_POLL) */
+#define PLAT_OWN_HOLD 1         /* input_hold in plat_apple2.c: the paddles read there, in the wait */
 #define NET_PLATFORM "apple2"   /* the relay's statistics: &pf= (docs/net-protocol.md) */
 extern volatile uint8_t a2_ticks;   /* apple2.s: +1 at every vertical blank seen (polled) */
 #define PLAT_CLOCK a2_ticks     /* the match's silence (core/netplay.c) */

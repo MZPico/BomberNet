@@ -126,16 +126,22 @@ static uint8_t playing(uint8_t input) {            /* a player of the menu plays
   return 0;
 }
 
-/* the paddles, at most once in two TV fields (their timers must run out before they start again) */
+/* The paddles, read in input_hold (the frame's wait, and once a late frame), at most once in two TV fields
+ * (their timers must run out before they start again) and only for a joystick a player plays with;
+ * plat_joy (the frame's read) takes what they read last. */
 static uint8_t pdl_lo, pdl_hi, pdl_tick = 0x80;
+static void read_paddles(void) {
+  uint16_t p;
+  if (joy_type == JOY_NONE || (!playing(INPUT_JOY1) && !playing(INPUT_JOY2))) return;
+  if ((uint8_t)(a2_ticks - pdl_tick) < 2) return;
+  p = a2_paddles();                                 /* (1.9 ms) */
+  pdl_lo = (uint8_t)p; pdl_hi = (uint8_t)(p >> 8);
+  pdl_tick = a2_ticks;
+}
+
 uint8_t plat_joy(uint8_t n) {
   uint8_t k = 0, lo, hi;
-  if (joy_type == JOY_NONE || !playing((uint8_t)(INPUT_JOY1 + n))) return 0;   /* (the paddles take 1.9 ms) */
-  if ((uint8_t)(a2_ticks - pdl_tick) >= 2) {
-    uint16_t p = a2_paddles();
-    pdl_lo = (uint8_t)p; pdl_hi = (uint8_t)(p >> 8);
-    pdl_tick = a2_ticks;
-  }
+  if (joy_type == JOY_NONE || !playing((uint8_t)(INPUT_JOY1 + n))) return 0;
   lo = (uint8_t)(n ? pdl_lo >> 2 : pdl_lo); hi = (uint8_t)(n ? pdl_hi >> 2 : pdl_hi);
   if (lo & 1) k |= KEY_LEFT;
   if (hi & 1) k |= KEY_RIGHT;
@@ -144,6 +150,17 @@ uint8_t plat_joy(uint8_t n) {
   if (n) { if (REG(0xc063) & 0x80) k |= KEY_SPACE; }
   else if ((REG(0xc062) & 0x80) || (!playing(INPUT_KBD_A) && (REG(0xc061) & 0x80))) k |= KEY_SPACE;
   return k;
+}
+
+/* the keys pressed meanwhile (core/input.c's, PLAT_OWN_HOLD: the paddles read here first) */
+void input_hold(void) {
+  uint8_t s, k;
+  read_paddles();
+  for (s = INPUT_KBD_A; s <= INPUT_JOY2; s++) {
+    k = input_now(s);
+    input_last[s] &= k;                             /* let go meanwhile: up at the last read from now on */
+    input_held[s] |= k & (uint8_t)~input_last[s];
+  }
 }
 
 uint8_t plat_key_char(void) {                       /* letters and digits, 8 delete, 13 RETURN, 0x1b ESC */
@@ -274,14 +291,17 @@ static void set_mode(uint8_t title) {               /* everything is drawn again
   memset((void *)0x2000, 0, 0x2000);
 }
 
-/* cell i (of draw_buf) in a colour on screen row r (inverse: the bar of plat_hud_own), unless it is already */
-static void draw_cell(uint16_t i, uint8_t r, uint8_t colour, uint8_t inverse) {
-  uint8_t l, x = (uint8_t)(i % SCREEN_W), mark = (uint8_t)((colour & 7) | inverse);
+/* cell x of row y (of draw_buf) in a colour on screen row r (inverse: the bar of plat_hud_own), unless it is
+ * already: in that colour, or drawn by the flush in its code's own colour, the same */
+static void draw_cell(uint8_t x, uint8_t y, uint8_t r, uint8_t colour, uint8_t inverse) {
+  uint16_t i = (uint16_t)y * SCREEN_W + x;
+  uint8_t l, mark = (uint8_t)((colour & 7) | inverse), code = shadow_vram[i];
   const uint8_t *rows, *e;
   uint8_t *p;
   if (a2_col[i] == mark) return;
+  if (!a2_col[i] && !inverse && (mode ? a2_title_colour : a2_game_colour)[code] == colour) { a2_col[i] = mark; return; }
   a2_col[i] = mark;
-  rows = a2_glyphs + (uint16_t)(mode ? a2_title_glyph : a2_game_glyph)[shadow_vram[i]] * 8;
+  rows = a2_glyphs + (uint16_t)(mode ? a2_title_glyph : a2_game_glyph)[code] * 8;
   e = exp_tab[(colour & 7) - 1][x & 1];
   p = (uint8_t *)((uint16_t)a2_row_lo[r] | (uint16_t)a2_row_hi[r] << 8) + x;
   for (l = 0; l < 8; l++, p += 0x400) {
@@ -312,18 +332,17 @@ void flush_screen(void) {
 }
 
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
-  draw_cell((uint16_t)(y * SCREEN_W + x), y == HUD_ROW ? HUD_ROW - 1 : y,
-            (player & PLAYER_FLASH) ? A2_WHITE : player_colours[player], 0);
+  draw_cell(x, y, y == HUD_ROW ? HUD_ROW - 1 : y, (player & PLAYER_FLASH) ? A2_WHITE : player_colours[player], 0);
 }
 
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
   (void)blank;
-  for (; n; n--, x++) draw_cell(HUD_ROW * SCREEN_W + x, HUD_ROW - 1, (uint8_t)(player_colours[player] & 7), 0);
+  for (; n; n--, x++) draw_cell(x, HUD_ROW, HUD_ROW - 1, (uint8_t)(player_colours[player] & 7), 0);
 }
 
 /* a network match: this machine's player's entry inverse in the player's colour, every frame */
 void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) {
-  for (; n; n--, x++) draw_cell(HUD_ROW * SCREEN_W + x, HUD_ROW - 1, (uint8_t)(player_colours[player] & 7), 0x40);
+  for (; n; n--, x++) draw_cell(x, HUD_ROW, HUD_ROW - 1, (uint8_t)(player_colours[player] & 7), 0x40);
 }
 
 void plat_init(void) {
@@ -334,12 +353,12 @@ void plat_init(void) {
   REG(0xc05f) = 0;                                  /* AN3 on: no double hi-res */
   memset((void *)0x2000, 0, 0x2000);
   (void)REG(0xc050); (void)REG(0xc052); (void)REG(0xc054); (void)REG(0xc057);   /* hi-res page 1, full screen */
-  /* the rate: a TV field is 20,280 cycles on PAL, 17,030 on NTSC: about 577 and 484 of a2_wait's loops */
+  /* the rate: a TV field is 20,280 cycles on PAL, 17,030 on NTSC: about 632 and 530 of a2_wait's loops */
   a2_wait((uint8_t)(a2_ticks + 1));
   a2_wait((uint8_t)(a2_ticks + 1));
   a = a2_wait((uint8_t)(a2_ticks + 1));
   b = a2_wait((uint8_t)(a2_ticks + 1));
-  a2_ntsc = (uint8_t)(a + b < 2 * 530);       /* about 484 loops a field on NTSC, 577 on PAL */
+  a2_ntsc = (uint8_t)(a + b < 2 * 581);       /* about 530 loops a field on NTSC, 632 on PAL */
   a2_field = (uint16_t)((a + b) >> 1);
   joy_type = JOY_APPLE;
   make_exp();
