@@ -362,7 +362,7 @@ jobs:
       - name: the ROMs (b-em's, tools/ci/bbc_roms.sh)
         if: steps.roms.outputs.cache-hit != 'true'
         run: tools/ci/bbc_roms.sh ~/bbc-roms
-      - name: MAME (headless: -video none)
+      - name: MAME (run headless, -video none)
         run: |
           tools/ci/apt.sh --no-install-recommends "mame=$MAME_VERSION"
           $MAME -version
