@@ -632,6 +632,9 @@ fm_tsame:
     ld   a,0x81
     out  (0x99),a
     ei
+    ld   b,40               ; (it takes effect within a scan line: until then the 8 us apply)
+fm_blw:
+    djnz fm_blw
     ld   a,1
     ld   (_fm_fast),a
     call fm_wipe
