@@ -360,11 +360,12 @@ void plat_init(void) {
   REG(0xfe08) = 0x03;                           /* the ACIA reset */
   *(void (**)(void))0x204 = bbc_irq;            /* IRQ1V */
   /* the screen: Mode 2, 25 rows, in the shadow RAM, black until drawn */
+  for (r = 0; r < 16; r++) ULA_PAL = (uint8_t)(r << 4 | 7);   /* all black while the screen is cleared */
   for (r = 0; r < 14; r++) { CRTC_A = r; CRTC_D = crtc_mode2[r]; }
   ULA_CTRL = 0xf4;                              /* Mode 2: 2 MHz, 20 characters a line (80 bytes), no flash */
-  for (r = 0; r < 16; r++) ULA_PAL = (uint8_t)(r << 4 | ((r & 7) ^ 7));   /* logical n: colour n (8-15 not flashing) */
   bbc_clear();
   REG(0xfe34) = 0x09;                           /* ACCCON: HAZEL, the shadow screen shown */
+  for (r = 0; r < 16; r++) ULA_PAL = (uint8_t)(r << 4 | ((r & 7) ^ 7));   /* logical n: colour n (8-15 not flashing) */
   /* the keyboard read key by key (the scan off: the latch's bit 3 low); the sound chip silent */
   SYS_ORB = 0x03;
   snd_write(0x9f); snd_write(0xbf); snd_write(0xdf); snd_write(0xff);
@@ -374,7 +375,7 @@ void plat_init(void) {
   USR_ACR = (uint8_t)(USR_ACR & 0xdf);          /* T2 timed: it counts on past 0 */
   USR_T2L = 0xff; USR_T2H = 0xff;
   bbc_us_last = 0xffff;
-  REG(0xfec0) = 0;                              /* the ADC: channel 0, 8 bits */
+  REG(0xfe18) = 0;                              /* the ADC (the Master's at $FE18): channel 0, 8 bits */
   REG(0xfe4e) = 0x80 | 0x02 | 0x40 | 0x10;      /* the system VIA: CA1 (vsync), T1, CB1 (the ADC) */
   joy_type = JOY_NONE;                          /* no stick unless asked for: an empty port reads anything */
   set_mode(1);

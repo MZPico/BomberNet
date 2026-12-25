@@ -44,6 +44,7 @@ check('Z80 shared code', runs(['c/cpu/z80/loops.c']), {
     'emulators.mz:replays and a match', 'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:mz cpc', 'emulators.mz:cpc zx'})
 check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'emulators.atari', 'emulators.c64'})
+check('netdev_none.c: the BBC Master build (no network yet)', 'build.mos:BBC Master' in runs(['c/common/netdev_none.c']), True)
 check('BBC Master', runs(['c/platform/bbc/plat_bbc.c', 'tools/build_bbc.py', 'tools/bbc_test.py', 'tools/make_bbc_tables.py']), {'build.mos:BBC Master'})
 check('browser', runs(['c/platform/web/plat_web.c']), {
     'build.web', 'test.web', 'emulators.web', 'emulators.cross:web pc', 'emulators.cross:pc web'})
@@ -137,7 +138,8 @@ check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev
     'build.lint', 'build.host', 'build.z80:MZ-800', 'test.portable'} | {
     f'emulators.mz:{e["test"]}' for m, e in JOBS['emulators']['mz'] if 'mz/net' in m})
 check('netdev_none.c: the replay builds and the lint', runs(['c/common/netdev_none.c']), {
-    'build.lint', 'test.web', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari'})
+    'build.lint', 'test.web', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
+    'build.mos:BBC Master'})   # (its build has no network yet)
 check('every c/common file: the lint', all('build.lint' in runs([f'c/common/{f}']) for f in os.listdir(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'c', 'common'))), True)
 # the workflows' tools/ci scripts, and the ones those call, are the uses of the jobs that run them: a job that runs a
