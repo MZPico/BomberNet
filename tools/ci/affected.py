@@ -30,7 +30,7 @@ runs every job. The matrices of the workflows live here, so that an entry nobody
 """
 import json, os, re, sys
 
-PLATFORMS = ['mz', 'zx', 'cpc', 'atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc',
+PLATFORMS = ['mz', 'zx', 'cpc', 'atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc', 'picopad',
              'host',    # the host simulator, the portable replays, the networked machines on the PC (netsim)
              'cross']   # tools/crossplay.py and the emulator modules it loads for every match
 ASPECTS = ['build', 'replay', 'net']
@@ -42,9 +42,9 @@ def P(plats, aspects=ASPECTS):
     return {f'{p}/{a}' for p in ([plats] if isinstance(plats, str) else plats) for a in ([aspects] if isinstance(aspects, str) else aspects)}
 
 
-SOFTNET = ['zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'host']   # c/common/netdev_soft.c's (the MZ-800: its card)
+SOFTNET = ['zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'picopad', 'host']   # c/common/netdev_soft.c's (the MZ-800: its card)
 WS = [p for p in SOFTNET if p != 'web']                                        # c/common/ws.c's (the browser: ws_web.c)
-TESTBUILD = ['atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc']   # their replay builds take c/common/netdev_none.c (--test)
+TESTBUILD = ['atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc', 'picopad']   # their replay builds take c/common/netdev_none.c (--test)
 
 DOCS = re.compile(r'^(docs/|\.github/ISSUE_TEMPLATE/|LICENSE)|\.md$')
 # (path pattern, marks, why); the first that matches. None: the platform the pattern's group names, all of it.
@@ -60,14 +60,15 @@ RULES = [
      'the software network device: the builds and matches of the machines with it (not the MZ-800, not the replays)'),
     (r'^c/common/ws\.c$', P(WS, ['build', 'net']) | {'lint'}, 'WebSocket over TCP: the builds and matches of the machines with it (not the browser, the MZ-800)'),
     (r'^c/common/(netdev_card\.c|uc\.h)$', P('mz') | P('host', 'build') | {'lint'}, "the MZ-800's network card (and the host simulator's stub)"),
-    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['bbc', 'apple2'], 'build') | {'lint'},
-     'no network: the replay builds (and the BBC Master\'s and the Apple II\'s, until their step 2)'),
+    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['bbc', 'apple2', 'picopad'], 'build') | {'lint'},
+     'no network: the replay builds (and the BBC Master\'s, the Apple II\'s and the Picopad\'s device builds, until their step 2)'),
     # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
-    (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web']), "the Amiga's tables: the ST, PC and browser builds too"),
+    (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web', 'picopad']), "the Amiga's tables: the ST, PC, browser and Picopad builds too"),
     (r'^c/platform/mz/(tables\.c|[^/]*\.h)$', P(['mz', 'host']), "the MZ-800's tables: the host simulator too"),
-    (r'^c/platform/(mz|zx|cpc|atari|c64|amiga|pc|web|bbc|apple2)/', None, "the platform's own code"),
+    (r'^c/platform/(mz|zx|cpc|atari|c64|amiga|pc|web|bbc|apple2|picopad)/', None, "the platform's own code"),
     (r'^c/platform/atarist/', P('st'), "the ST's own code"),
+    (r'^c/platform/host/tcp_posix\.c$', P(['host', 'picopad']), "tcp.h over POSIX sockets: the host programs, the Picopad's desktop build"),
     (r'^c/platform/(host|sim6502)/', P('host'), 'the host programs'),
     (r'^c/cpu/z80/', P(['mz', 'zx', 'cpc']), 'the Z80 code'),
     (r'^c/cpu/6502/', P(['atari', 'c64', 'bbc', 'apple2']), 'the 6502 code'),
@@ -92,6 +93,7 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^(atari|make_atari|build_atari)', {'atari'}),
     (r'^(bbc_|make_bbc|build_bbc)', {'bbc'}),
     (r'^(apple2|make_apple2|build_apple2|applewin)', {'apple2'}),
+    (r'^(picopad_|build_picopad)', {'picopad'}),
     (r'^(amiga|make_amiga|build_amiga)', {'amiga'}),
     (r'^(st_|make_st|build_st)', {'st'}),
     (r'^(pc_|build_pc)', {'pc'}),
@@ -129,10 +131,12 @@ JOBS = {
                 (J('bbc', B, [SIZES]), {'name': 'BBC Master', 'script': 'build_bbc.py', 'dir': 'bbc'}),   # (no network yet: step 1)
                 (J('apple2', B, [SIZES]), {'name': 'Apple II', 'script': 'build_apple2.py', 'dir': 'apple2'})],   # (the build checks its size)
         'amiga': J('amiga', B), 'st': J('st', B, [APT]), 'pc': J('pc', B, [SIZES]), 'web': J('web', B),
+        'picopad': J('picopad', B, [APT, 'tools/ci/picopad_toolchain.sh']),   # the desktop build, the device builds (Pico SDK) and their budgets
     },
     'test': {
         'portable': J('host', ['build', 'replay'], ['recordings', 'tools/test_portable.sh', APT]),   # (it builds netsim too)
         'web': J('web', 'replay', ['recordings', 'tools/web_test.py']),
+        'picopad': J('picopad', 'replay', ['recordings', APT, 'tools/ci/picopad_toolchain.sh']),   # every recording: the desktop build, the Cortex-M0+ code in qemu-arm
         'relay': J('host', 'net', ['tools/ci/test_relay.sh', 'tools/ci/softnet.sh', 'tools/softnet_test.sh', 'tools/build_netsim.sh',
                                    'tools/lobby_test.py', 'relay/test_relay.py', 'relay/test_rooms.py', *PAR]),
         'z80': J(['zx', 'cpc'], RN, ['recordings', 'tools/ci/test_z80.sh', *PAR, *Z80B]),

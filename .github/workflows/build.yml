@@ -245,10 +245,50 @@ jobs:
             build/web/bombernet.wasm
           retention-days: 14
 
+  picopad:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).picopad
+    name: Picopad (RP2040)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain versions
+        run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
+      - name: SDL2 (the desktop build)
+        run: tools/ci/apt.sh --no-install-recommends libsdl2-dev
+      - uses: actions/cache@v4
+        id: tc
+        with:
+          path: ~/picopad-tc
+          key: picopad-tc-${{ env.ARM_GNU_VERSION }}-${{ env.PICO_SDK_VERSION }}-${{ env.PICOTOOL_VERSION }}-${{ env.PICOLIBSDK_COMMIT }}-${{ hashFiles('tools/ci/picopad_toolchain.sh') }}
+      - name: the Arm GNU toolchain, the Pico SDK, picotool, the Boot3 loader (tools/ci/picopad_toolchain.sh)
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: tools/ci/picopad_toolchain.sh ~/picopad-tc
+      - name: the desktop build, its title for the loader's preview
+        run: |
+          python3 tools/build_picopad.py
+          build/picopad/bombernet-picopad --headless --shot 40:build/picopad/title.ppm --exit 40
+      - name: the device builds and their budgets (Picopad, Pico 2 W, the Wi-Fi build)
+        run: |
+          export ARM_GNU=~/picopad-tc/arm-gnu PICO_SDK_PATH=~/picopad-tc/pico-sdk picotool_DIR=~/picopad-tc/picotool/picotool \
+                 PICOPAD_LOADER=~/picopad-tc/LOADER.UF2
+          python3 tools/build_picopad.py --device --bmp build/picopad/title.ppm
+          python3 tools/build_picopad.py --device --board pico2_w --out build/picopad-dev2
+          WIFI_SSID=ci python3 tools/build_picopad.py --device --wifi --out build/picopad-wifi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: picopad
+          path: |
+            build/picopad-dev/GAME/
+            build/picopad-dev/bombernet.uf2
+            build/picopad-dev2/bombernet.uf2
+          retention-days: 14
+
   result:
     name: build result
     if: always()                                # the one check branch protection requires: every job passed or was skipped
-    needs: [changes, lint, host, z80, mos, amiga, st, pc, web]
+    needs: [changes, lint, host, z80, mos, amiga, st, pc, web, picopad]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

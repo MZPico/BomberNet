@@ -14,23 +14,27 @@ is built and tested on the desktop first (#153's comment).
    written against a small hardware layer (`hw.h`) with an SDL2
    implementation for the desktop; every recording replayed with every
    hash equal; the same code built for the RP2040 with the Pico SDK and its
-   size checked. Done, see below.
+   size checked; `BOMBER.UF2` for the Picopad's loader; CI (build and test
+   workflows). Done, see below.
 2. **The network** over the Pico W's Wi-Fi: `tcp.h` over the CYW43 driver
    and lwIP (`tcp_lwip.c`), with `netdev_soft.c` and `ws.c`. Compiles and
    links; not run anywhere yet. Still to do: the Wi-Fi's name and password
-   from where the owner decides (below), a network match of the desktop
-   build against the relay in CI, `picopad` in the relay's platforms
-   (`relay/relay.py`: `PLATFORMS`, the names, `RUNAHEAD`).
+   from the SD card (FatFs and an SPI SD driver, decision (d) below), a
+   network match of the desktop build against the relay in CI (a test hook
+   to drive its lobby). `picopad` is in `relay/relay.py`'s platforms
+   (PICOPAD, PPAD in the list room, a run-ahead machine); mzpico.com's own
+   relay (mz-catalog's `net.js`) still needs it.
 3. **On real hardware before a release** (#153's comment): the LCD's
    start-up and its frame time, the buttons, the PWM sound, the Wi-Fi
    (joining, drops, latency over a long match), the run-ahead's lead, and
    the Picopad's loader. A cheap stand-in: a Pico W with a 320 x 240 ST7789
    SPI LCD and a few buttons on the same pins.
 
-## Decisions for the owner
+## Decisions
 
-What is known, the options, and a recommendation for each. Nothing below is
-hard to change yet; what the code does now is marked *provisional*.
+The owner's, 2026-12-25: the recommendations below, each one as
+recommended, and the offline deathmatch hidden on one-input machines. The
+facts each one was made on stay here.
 
 ### (a) Which devices
 
@@ -53,7 +57,7 @@ hard to change yet; what the code does now is marked *provisional*.
   runs ordinary Pico SDK UF2 files from the SD card. PicoLibSDK does not
   support it.
 
-Recommendation: **the Picopad Wifi and Pro first** (one build: same MCU, same
+**Decided: the Picopad Wifi and Pro first** (one build: same MCU, same
 LCD controller, pins to be confirmed on the Pro), the Pico 2 W variant as a
 second build of the same code. The hardware layer (`hw.h`: an 8 x 8 block,
 a fill, the buttons, a tone, a clock, a file) is the seam for the PicoCalc
@@ -91,11 +95,11 @@ by 60 lines) and its keyboard, which would give real text entry
   and a script that prepends LOADER.UF2 and writes the CRC. Its last 4 KB
   of flash are reserved by the loader (a configuration sector).
 
-Recommendation: **the official Pico SDK** (the only one with Wi-Fi), the
+**Decided: the official Pico SDK** (the only one with Wi-Fi), the
 UF2 **repackaged for the Picopad's loader** as Pajenicko's template does
-(a linker script, the header, a small `tools/` script). A plain Pico SDK
-UF2 copied by BOOTSEL works too, but overwrites the loader (the Picopad
-then needs its LOADER.UF2 again to run its other games).
+(done: `tools/build_picopad.py`, below). A plain Pico SDK UF2 copied by
+BOOTSEL works too, but overwrites the loader (the Picopad then needs its
+LOADER.UF2 again to run its other games).
 
 ### (c) The file and how players install it
 
@@ -108,7 +112,9 @@ then needs its LOADER.UF2 again to run its other games).
 - Both as release assets next to the other machines' files, and on
   mzpico.com's download list.
 
-Recommendation: as listed, the Picopad's file first.
+**Decided: as listed**, the Picopad's file first: `GAME/BOMBER.UF2`,
+`.BMP`, `.TXT` (the loader's `GAME` folder, as PicoLibSDK's games), the
+same `BOMBER.UF2` by BOOTSEL.
 
 ### (d) The Wi-Fi's name and password
 
@@ -127,14 +133,14 @@ join a Wi-Fi itself (CYW43, WPA2).
 - **Compiled in** (*provisional*, `WIFI_SSID`/`WIFI_PASSWORD` at build
   time): for testing only, never for a release file.
 
-Recommendation: **the SD card file**, read once at the start; a settings
-screen only if players ask. A missing file or a failed join: the NETWORK
-row stays OFF, as on a machine without a network device, and the title's
-status says why (to be designed).
+**Decided: the SD card file** (`BOMBER/WIFI.TXT`, two lines; FatFs and an
+SPI SD driver on SPI1, pins 10-13), read once at the start: step 2. A
+missing file or a failed join: NETWORK OFF, as on a machine without a
+network device.
 
 ### (e) The screen
 
-- *Provisional*: **320 x 200 letterboxed** in the 320 x 240 LCD, 20 black
+- **320 x 200 letterboxed** in the 320 x 240 LCD, 20 black
   lines above and below: pixel for pixel, as every other bitmap port.
 - Stretched to 240 lines: every fifth line twice (uneven) or a 1.2 scale
   (blurred on an 8 x 8 font): no.
@@ -144,19 +150,22 @@ status says why (to be designed).
 - **The colours**: the Amiga's 12-bit palette (`amiga_palette`) widened to
   RGB565 exactly (4 bits to 5 and 6 by repeating the top bits).
 
-Recommendation: the letterbox.
+**Decided: the letterbox**, as built.
 
-### Also for the owner
+### (f) One player a Picopad, the buttons
 
-- **One player a Picopad.** There is only one set of buttons, so key set A
-  is the only input (`plat_input_allowed`), and the menu's PLAYERS row stops
-  at 1; an offline deathmatch therefore has one player (it runs, but is no
-  game). Options: leave it (the Picopad is a network machine), hide the
-  offline deathmatch on one-input machines (a small core change), or two
-  players on one Picopad (the D-pad against X/Y/B: cramped).
-- **The buttons** (*provisional*): D-pad and A (fire) are key set A; B is
-  BREAK and cancels a text entry; X deletes a letter; Y is left free for the
-  loader's convention (back to its menu).
+- **One input.** There is only one set of buttons, so key set A is the only
+  input (`plat_input_allowed`), and the menu's PLAYERS row stops at 1; an
+  offline deathmatch would have one player. **Decided: hidden** on a
+  one-input machine: `PLAT_ONE_INPUT` (the Picopad's `plat_config.h`) makes
+  `menu_validate` (`core/bomber.c`) keep MODE at COOP while NETWORK is OFF
+  and only one input is usable; with NETWORK on, DEATHMATCH is there as
+  everywhere. The menu only: no other port defines the macro, the match
+  and the BUILD_ID are unchanged (a replay allows every input, so its
+  deathmatch stays).
+- **The buttons**: D-pad and A (fire) are key set A; B is BREAK and cancels
+  a text entry; X deletes a letter; Y goes back to the loader's menu in
+  `BOMBER.UF2` (the Picopad's convention; nothing in the plain build).
 
 ## Design
 
@@ -220,14 +229,52 @@ own, so the file defines `tcp.h`'s functions as `pp_tcp_*` and the device
 build compiles `ws.c` and `netdev_soft.c` with `-Dtcp_open=pp_tcp_open` and
 so on (`CMakeLists.txt`): no change to the shared code.
 
+## Boot3: BOMBER.UF2
+
+`tools/build_picopad.py --device` builds an RP2040 board twice from the
+same objects' sources: `bombernet.uf2`, plain (at 10000000h with the SDK's
+boot2), and `bombernet_boot3` for the Picopad's loader:
+
+- **Linked at 10008000h**, 2 MB - 32 KB - 4 KB long, no boot2, and the
+  loader's 32 bytes of RAM at 20041000h left alone (SCRATCH_Y from
+  20041020h): the SDK's `memmap_default.ld` so changed by the script (an
+  SDK whose script differs stops the build).
+- **The vectors and the header** (`boot3_header.c`): the SDK's vector table
+  has its default handlers right after its 48 words, where the loader wants
+  `PPAD`, so the build starts with a table of its own: the stack, a reset
+  that jumps to the SDK's reset handler (`__vectors[1]`), a trap for the
+  rest (the SDK's runtime installs its RAM vector table at once), then
+  `PPAD`, the length and the CRC. The linker script asserts it is first.
+- **The length and the CRC** filled in after the link: the length after the
+  51-word header, CRC-32/MPEG-2 over it (Pajenicko's `copy_build.py`'s;
+  checked against PicoLibSDK's `GAME/ANTS.UF2`).
+- **The loader in front**: PicoLibSDK's `!PicoPad10/LOADER.UF2` (pinned:
+  `PICOLIBSDK_COMMIT`), its 32 KB with zeros after it, then the game: one
+  UF2 of the whole flash from 10000000h (RP2040 family), so the same file
+  works from the SD card (the loader skips its first 64 KB, its own blocks)
+  and by BOOTSEL.
+- **`BOMBER.TXT`** (`c/platform/picopad/BOMBER.TXT`, the loader's markup)
+  and **`BOMBER.BMP`** (`--bmp title.ppm`: the desktop build's title, 2 x 2
+  averaged to 160 x 120 RGB565, the header byte for byte as PicoLibSDK's
+  `LOADER.BMP`).
+- **Y** in that build goes back to the loader's menu (the watchdog's
+  scratch 4 = "Load", then a watchdog reset, as Pajenicko's
+  `reset_to_boot_loader`).
+
+Not yet: the RP2350 loader (64 KB, PicoLibSDK's `picopad20`): the
+`pico2_w` build is plain only. Not seen on a device: whether the SDK's
+start-up is happy entered from the loader (its clocks and peripherals
+already set up; arduino-pico, the SDK underneath, works so).
+
 ## The test bench
 
 ```sh
 tools/build_picopad.py                 # the desktop build: build/picopad/bombernet-picopad (SDL2)
 tools/picopad_test.py [--shots]        # every recording replayed headless; the title and dm4 as PNGs
 tools/picopad_test.py --arm            # the same replays by arm-none-eabi-gcc's Cortex-M0+ code in qemu-arm
-tools/build_picopad.py --device [--board pico2_w] [--wifi] [--test rec.bnr]
-                                       # the device's UF2 (build/picopad-dev/bombernet.uf2) and its size
+tools/build_picopad.py --device [--board pico2_w] [--wifi] [--test rec.bnr] [--bmp title.ppm]
+                                       # build/picopad-dev/bombernet.uf2 and GAME/BOMBER.UF2, .TXT, .BMP; the budgets
+tools/ci/picopad_toolchain.sh [dir]    # the pinned device toolchain (Arm GNU, Pico SDK, picotool, the loader)
 build/picopad/bombernet-picopad        # play on the desktop (a window); --headless, --shot n:file.ppm, --exit n
 ```
 
@@ -236,28 +283,46 @@ POSIX sockets, `c/platform/host/tcp_posix.c`); it has no test hook yet to
 drive the lobby (as the browser's `web_poke` or the PC's `PC_NETTEST`), so a
 network match in CI is still to do.
 
-**Toolchain** (no root needed): `arm-none-eabi-gcc` 13.2.1 (Ubuntu's
-`gcc-arm-none-eabi`), the Pico SDK 2.2.0 in `~/src/pico-sdk` (`git clone -b
-2.2.0`, submodules `lib/cyw43-driver`, `lib/lwip`, `lib/btstack`), and its
-picotool 2.2.0 built without USB (`cmake -DPICOTOOL_NO_LIBUSB=1
--DPICOTOOL_FLAT_INSTALL=1`, installed into `~/src/picotool-2.2.0/install`;
-`tools/build_picopad.py` finds it there). For the replays on the device's
+**Toolchain** (no root needed), pinned in `tools/ci/toolchains.env` and
+fetched by `tools/ci/picopad_toolchain.sh` (CI caches it): the Arm GNU
+toolchain 14.2.rel1 (`ARM_GNU`; Ubuntu's `gcc-arm-none-eabi` 13.2.1 works
+too, from the PATH), the Pico SDK 2.2.0 (`PICO_SDK_PATH`, default
+`~/src/pico-sdk`; submodules `lib/cyw43-driver`, `lib/lwip`, `lib/btstack`),
+its picotool 2.2.0 built without USB (`picotool_DIR`, default
+`~/src/picotool-2.2.0/install/picotool`), the loader (`PICOPAD_LOADER`,
+default `~/src/picopad-loader/LOADER.UF2`). For the replays on the device's
 CPU: `qemu-arm-static` (`qemu-user-static`). The desktop build:
 `libsdl2-dev` (`pkg-config sdl2`), Pillow for the PNGs.
+
+**CI.** The build workflow's Picopad job: the desktop build, its title as
+the preview, the device builds (`pico_w` with `BOMBER.UF2`, `pico2_w`, the
+Wi-Fi build) within their budgets (the flash after the loader; 64 KB of the
+RAM kept for the heap and the stacks), the files as an artifact. The test
+workflow's: every recording on the desktop build and in qemu-arm.
+`tools/ci/affected.py`: the platform `picopad` (its code, its tools, the
+Amiga's tables, `netdev_soft.c`, `ws.c`, `netdev_none.c`,
+`c/platform/host/tcp_posix.c`).
 
 **Results (2026-12-25).**
 
 - Every recording (`tests/recordings`, 7) replays with 0 mismatches on the
   desktop build, also with AddressSanitizer and UBSan, and in qemu-arm as
   Cortex-M0+ code; a recording with one hash changed fails in both.
-- The window opens and runs under Xvfb (`SDL_AUDIODRIVER=dummy`).
-- The device builds (CMake's Release: `-O3`; 1 KB = 1024 bytes):
+- The window opens and runs under Xvfb (`SDL_AUDIODRIVER=dummy`); driven
+  by xdotool: with NETWORK OFF, RIGHT on MODE keeps COOP; NETWORK HOST
+  allows DEATHMATCH, and back to OFF returns MODE to COOP.
+- `BOMBER.UF2` read back: the loader's blocks identical to `LOADER.UF2`, the
+  stack and reset at 10008000h, `PPAD` at word 48, the CRC right.
+- The device builds (the Arm GNU toolchain 14.2.rel1, the Pico SDK 2.2.0,
+  CMake's Release: `-O3`; 1 KB = 1024 bytes; Ubuntu's gcc 13.2 makes them
+  about 1 KB smaller):
 
 | build | flash | RAM (static) | of |
 |---|---|---|---|
-| `pico_w`, no network | 60.3 KB | 8.3 KB | 2 MB, 264 KB (RP2040) |
-| `pico2_w`, no network | 59.1 KB | 8.8 KB | 4 MB, 520 KB (RP2350) |
-| `pico_w`, Wi-Fi (CYW43 + lwIP + `netdev_soft` + `ws.c`) | 369 KB | 64.7 KB | 2 MB, 264 KB |
+| `pico_w`, no network, plain | 61.2 KB | 7.9 KB | 2 MB, 264 KB (RP2040) |
+| the same as `BOMBER.UF2` | 61.3 KB after the loader's 32 KB | 7.9 KB | 2012 KB, 264 KB |
+| `pico2_w`, no network | 59.8 KB | 8.4 KB | 4 MB, 520 KB (RP2350) |
+| `pico_w`, Wi-Fi (CYW43 + lwIP + `netdev_soft` + `ws.c`), `BOMBER.UF2` | 370 KB | 64.4 KB | 2012 KB, 264 KB |
 
   The Wi-Fi build's flash is mostly the CYW43's firmware (about 225 KB);
   its RAM mostly lwIP's buffers (`lwipopts.h`: an 8 KB heap, 24 pool

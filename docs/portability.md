@@ -108,23 +108,24 @@ The network, one of four:
 
 Every macro the shared code (`c/core`, `c/common`, `c/cpu`) reads from a
 port's `plat_config.h`. Ports: mz, zx (48K; zx128 = the same folder with
-`ZX128`), cpc, atari, c64, apple2, amiga, st (`c/platform/atarist`), pc, web; host
+`ZX128`), cpc, atari, c64, apple2, amiga, st (`c/platform/atarist`), pc, web, picopad; host
 and sim6502 are the test programs'.
 
 | macro | default | effect | set by |
 |---|---|---|---|
 | `PLAT_ROWS` | (required) | the machine's text rows: 25, or 24 (the status line shown over the bottom wall by the flush, `draw_buf` untouched; the title moves up a row) | all; 24: zx, apple2 |
 | `PLAT_JOY_TYPES` | (required) | `joy_type`'s kinds, `JOY_NONE` included; the `JOY_*` names are the port's own | all |
-| `PLAT_CLOCK16`, `PLAT_CLOCK16_10S` | none | a 16-bit clock that does not wrap in 10 s and its ticks in 10 s: the match's CONNECTION LOST after 10 s without a frame (`core/netplay.c`) | zx, amiga, st, pc, web |
+| `PLAT_CLOCK16`, `PLAT_CLOCK16_10S` | none | a 16-bit clock that does not wrap in 10 s and its ticks in 10 s: the match's CONNECTION LOST after 10 s without a frame (`core/netplay.c`) | zx, amiga, st, pc, web, picopad |
 | `PLAT_CLOCK`, `PLAT_CLOCK_QUARTER` | none | an 8-bit clock and its ticks in a quarter second, the same limit counted in quarters; the network's checks (every 16th poll of a wait) must come less than 256 - `PLAT_CLOCK_QUARTER` ticks apart, or the difference wraps | mz, cpc, atari, c64, bbc, apple2 |
 | `PLAT_NO_CLOCK` | none | neither clock, deliberately: no CONNECTION LOST (a port with none of the three stops the build: `#error`) | host, sim6502 |
-| `PLAT_HASH_PORTABLE` | none | the state hash field by field, not as the records lie in memory (rule 5): big-endian or padded | amiga, st, pc, web |
-| `PLAT_RUNAHEAD` | none | the run-ahead (`docs/rollback-plan.md`): the snapshot, the guessed frames; needs `plat_frame_idle` | amiga, st, pc, web, zx128 |
+| `PLAT_HASH_PORTABLE` | none | the state hash field by field, not as the records lie in memory (rule 5): big-endian or padded | amiga, st, pc, web, picopad |
+| `PLAT_RUNAHEAD` | none | the run-ahead (`docs/rollback-plan.md`): the snapshot, the guessed frames; needs `plat_frame_idle` | amiga, st, pc, web, zx128, picopad |
 | `PLAT_SNAP_BANK` | none | the run-ahead's snapshot in a RAM bank (`snap_bank_save`/`_restore`, `c/platform/zx/snap_bank.c`) | zx128 |
 | `PLAT_FULL_FRAME` | none | no dirty marks: `composite_frame` copies the whole field and the flush compares all of it (short of memory, not of time) | atari |
 | `PLAT_PLAYER_SPRITES` | none | `plat_player_colour` colours a sprite, wherever the figure is (no prediction cells) | atari |
+| `PLAT_ONE_INPUT` | none | the machine may have one usable input only (`plat_input_allowed`): with one, offline (NETWORK OFF) MODE stays COOP, as a deathmatch needs two players (`core/bomber.c`, `menu_validate`; the menu only) | picopad |
 | `PLAT_NET_NO_ADAPT` | none | as the host, keeps the lobby's input delay (still reports and follows as a joiner): code saved | zx (48K and 128K) |
-| `PLAT_TONE_BUSY` | `0` | a tone now would cut one still sounding or not be heard: the prediction's step sound waits (`core/player.c`) | amiga, st, pc, apple2, host |
+| `PLAT_TONE_BUSY` | `0` | a tone now would cut one still sounding or not be heard: the prediction's step sound waits (`core/player.c`) | amiga, st, pc, apple2, host, picopad |
 | `PLAT_TONE_BUSY_VAR`, `PLAT_TONE_BUSY_AT` | none | the same as a variable and its assembly name, for `PLAT_ASM_PREDICT` (`c/cpu/z80/loops.c`) | mz, zx 48K |
 | `PLAT_TONES_DUE()` | empty | ends a tone whose time is up; called in the network's waits too, where tones end only in the frame's waits | mz, zx128, cpc, atari, host |
 | `PLAT_ASM_COMPOSITE` | none | `composite_map`, `composite_frame` in assembly | mz, zx, cpc, atari, c64, bbc, apple2 |

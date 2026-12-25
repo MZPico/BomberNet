@@ -173,10 +173,35 @@ jobs:
             build/cpc_net_*.png
           retention-days: 7
 
+  picopad:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).picopad
+    name: replays, the Picopad builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain versions
+        run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
+      - name: SDL2 (the desktop build), QEMU (the Cortex-M0+ code)
+        run: tools/ci/apt.sh --no-install-recommends libsdl2-dev qemu-user-static
+      - uses: actions/cache@v4
+        id: tc
+        with:
+          path: ~/picopad-tc
+          key: picopad-tc-${{ env.ARM_GNU_VERSION }}-${{ env.PICO_SDK_VERSION }}-${{ env.PICOTOOL_VERSION }}-${{ env.PICOLIBSDK_COMMIT }}-${{ hashFiles('tools/ci/picopad_toolchain.sh') }}
+      - name: the Arm GNU toolchain, the Pico SDK, picotool, the Boot3 loader (tools/ci/picopad_toolchain.sh)
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: tools/ci/picopad_toolchain.sh ~/picopad-tc
+      - name: every recording, the desktop build (headless)
+        run: python3 tools/picopad_test.py
+      - name: every recording, the device's compiler and CPU (qemu-arm -cpu cortex-m0)
+        run: ARM_GNU=~/picopad-tc/arm-gnu python3 tools/picopad_test.py --arm
+
   result:
     name: test result
     if: always()                                # the one check branch protection requires: every job passed or was skipped
-    needs: [changes, portable, web, relay, z80]
+    needs: [changes, portable, web, relay, z80, picopad]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
