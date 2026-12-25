@@ -18,13 +18,13 @@
         .set fl_bits, __rc6
         .set fl_row, __rc8
         .set fl_off, __rc10
-        .set hgr_l, __rc12      ; the 8 line pointers of the row being flushed (__rc20-29 saved)
-        .set fl_c, __rc28       ; a2_col's row: a drawn cell's colour forgotten (plat_apple2.c)
+        .set hgr_l, 0x20        ; the 8 line pointers of the row being flushed ($20-$2F: the monitor's, no ROM runs)
+        .set fl_c, 0x30         ; a2_col's row: a drawn cell's colour forgotten (plat_apple2.c)
+        .set vbl_in, 0x32       ; 1: in a blank already counted
 
         .section .bss.a2_clock,"aw",@nobits
         .global a2_ticks
 a2_ticks: .zero 1
-vbl_in: .zero 1                 ; 1: in a blank already counted
 
 ; ---- the clock ----
         .section .text.a2_poll,"ax",@progbits
@@ -71,36 +71,6 @@ a2_poll:
         adc fl_off+1
         sta \p+1
         .endm
-save:   pla                     ; __rc20-29 (callee-saved) to the stack, under the return address
-        sta fl_d
-        pla
-        sta fl_d+1
-        ldx #9
-0:      lda __rc20,x
-        pha
-        dex
-        bpl 0b
-        lda fl_d+1
-        pha
-        lda fl_d
-        pha
-        rts
-restore:
-        pla
-        sta fl_d
-        pla
-        sta fl_d+1
-        ldx #0
-0:      pla
-        sta __rc20,x
-        inx
-        cpx #10
-        bne 0b
-        lda fl_d+1
-        pha
-        lda fl_d
-        pha
-        rts
 ; the 8 line pointers of screen row X
 lines:  lda a2_row_lo,x
         .irp l, 0,1,2,3,4,5,6,7
@@ -121,7 +91,6 @@ lines:  lda a2_row_lo,x
 ; drawn; the status line (row 24) on the screen's row 23, over the wall
 ; (PLAT_ROWS 24), compared and cleared. draw_buf's rows 0-23 stay.
 a2_flush_game:
-        jsr save
         lda #0
         sta fl_off
         sta fl_off+1
@@ -197,7 +166,6 @@ a2_flush_game:
         sta fl_c+1
         ldx #23
         jsr status
-        jsr restore
         jmp a2_poll
 
 ; a row of 40 cells from fl_d (cleared to spaces) against fl_s, to screen row X
@@ -240,7 +208,6 @@ status: jsr lines
 ; A title frame: rows 0-23 of draw_buf, every cell, compared and cleared
 ; (row 24 is empty: the title moves up a row, core/bomber.c TITLE_UP).
 a2_flush_title:
-        jsr save
         lda #<draw_buf
         sta fl_d
         lda #>draw_buf
@@ -285,7 +252,6 @@ a2_flush_title:
 4:      sta draw_buf + 960,x
         dex
         bpl 4b
-        jsr restore
         jmp a2_poll
 
         .section .rodata.a2_rows,"a",@progbits
@@ -358,7 +324,7 @@ a2_paddles:
         lda fl_d
         rts
 
-; ---- a2_wait(target): polls until a2_ticks is target; A/X: the loops (about 35 cycles each, measured) ----
+; ---- a2_wait(target): polls until a2_ticks is target; A/X: the loops (32 cycles each, measured) ----
         .section .text.a2_wait,"ax",@progbits
         .global a2_wait
 a2_wait:
@@ -399,3 +365,103 @@ __wrap_composite_frame:
         jsr a2_poll
         jsr __real_composite_frame
         jmp a2_poll
+
+; ---- memcpy, memcmp, __memset (llvm-mos's are weak): 13-16 cycles a byte, the clock polled every page ----
+; (llvm-mos's convention: the pointers in __rc2/3 and __rc4/5, a size_t in A/X; __memset: the value
+; in A, the size in X/__rc4; a pointer returned in __rc2/3, an int in A/X)
+        .section .text.memcpy,"ax",@progbits
+        .global memcpy
+memcpy:
+        sta __rc8
+        stx __rc9
+        lda __rc2
+        sta __rc6
+        lda __rc3
+        sta __rc7
+        jsr a2_poll
+        ldy #0
+        ldx __rc9
+        beq 3f
+1:      lda (__rc4),y
+        sta (__rc6),y
+        iny
+        bne 1b
+        inc __rc5
+        inc __rc7
+        jsr a2_poll
+        dex
+        bne 1b
+3:      ldx __rc8
+        beq 5f
+4:      lda (__rc4),y
+        sta (__rc6),y
+        iny
+        dex
+        bne 4b
+5:      rts
+
+        .section .text.memcmp,"ax",@progbits
+        .global memcmp
+memcmp:
+        sta __rc8
+        stx __rc9
+        jsr a2_poll
+        ldy #0
+        ldx __rc9
+        beq 3f
+1:      lda (__rc2),y
+        cmp (__rc4),y
+        bne 6f
+        iny
+        bne 1b
+        inc __rc3
+        inc __rc5
+        jsr a2_poll
+        dex
+        bne 1b
+3:      ldx __rc8
+        beq 5f
+4:      lda (__rc2),y
+        cmp (__rc4),y
+        bne 6f
+        iny
+        dex
+        bne 4b
+5:      lda #0
+        tax
+        rts
+6:      bcc 7f                  ; (the sign of a - b is all that is asked)
+        lda #1
+        ldx #0
+        rts
+7:      lda #0xff
+        tax
+        rts
+
+        .section .text.__memset,"ax",@progbits
+        .global __memset
+__memset:
+        sta __rc6
+        stx __rc8
+        lda __rc4
+        sta __rc9
+        jsr a2_poll
+        lda __rc6
+        ldy #0
+        ldx __rc9
+        beq 3f
+1:      sta (__rc2),y
+        iny
+        bne 1b
+        inc __rc3
+        jsr a2_poll
+        lda __rc6
+        dex
+        bne 1b
+3:      ldx __rc8
+        beq 5f
+4:      sta (__rc2),y
+        iny
+        dex
+        bne 4b
+5:      rts

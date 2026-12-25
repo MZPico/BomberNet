@@ -244,53 +244,80 @@ tile_bits:                      ; A = x -> __rc2/3 = the groups of x, x+1
         rts
 
 ; hash_run (PLAT_ASM_HASH): hh = rotl16(hh) ^ byte + 9E37h for each of the
-; hash_n bytes at hash_ptr (core/game.c, hbytes, the C reference), about 45
-; cycles a byte. A machine that must poll a clock in long loops (the Apple
-; II's vertical blank, docs/port-apple2.md) assembles this file with
-; --defsym=CPU_POLL=1 and has cpu_poll called every 32 bytes (A changed).
+; hash_n bytes at hash_ptr (core/game.c, hbytes, the C reference), about 48
+; cycles a byte: hh in the zero page meanwhile, blocks of 32 bytes. A machine
+; that must poll a clock in long loops (the Apple II's vertical blank,
+; docs/port-apple2.md) assembles this file with --defsym=CPU_POLL=1 and has
+; cpu_poll called after every block (A changed, X and Y kept).
         .section .text.hash_run,"ax",@progbits
         .global hash_run
+        .macro  hash_byte
+        lda __rc7
+        asl                     ; carry: bit 15
+        rol __rc6               ; low: << 1 | bit 15; carry: its bit 7
+        rol __rc7               ; high: << 1 | that
+        lda __rc6
+        eor (__rc2),y           ; the byte, into the low half
+        clc
+        adc #0x37
+        sta __rc6
+        lda __rc7
+        adc #0x9e
+        sta __rc7
+        iny
+        bne 8f
+        inc __rc3
+8:
+        .endm
 hash_run:
         lda hash_ptr
         sta __rc2
         lda hash_ptr+1
         sta __rc3
-        lda hash_n
-        sta __rc4
+        lda hh
+        sta __rc6
+        lda hh+1
+        sta __rc7
+        lda hash_n              ; blocks of 32 (__rc4/5), the rest after them
+        and #31
+        sta __rc8
         lda hash_n+1
         sta __rc5
+        lda hash_n
+        lsr __rc5
+        ror
+        lsr __rc5
+        ror
+        lsr __rc5
+        ror
+        lsr __rc5
+        ror
+        lsr __rc5
+        ror
+        sta __rc4
         ldy #0
 1:      lda __rc4
         ora __rc5
-        beq 9f
-        lda hh+1
-        asl                     ; carry: bit 15
-        lda hh
-        rol
-        eor (__rc2),y           ; the byte, into the low half
-        tax
-        lda hh+1
-        rol                     ; carry from bit 7 of the low half
-        sta __rc6
-        txa
-        clc
-        adc #0x37
-        sta hh
-        lda __rc6
-        adc #0x9e
-        sta hh+1
-        inc __rc2
-        bne 2f
-        inc __rc3
-2:      lda __rc4
-        bne 3f
-        dec __rc5
-3:      dec __rc4
+        beq 3f
+        ldx #32
+2:      hash_byte
+        dex
+        bne 2b
 .ifdef CPU_POLL
-        lda __rc2
-        and #31
-        bne 1b
         jsr cpu_poll
 .endif
+        lda __rc4
+        bne 9f
+        dec __rc5
+9:      dec __rc4
         jmp 1b
-9:      rts
+3:      ldx __rc8
+        beq 5f
+4:      hash_byte
+        dex
+        bne 4b
+5:      lda __rc6
+        sta hh
+        lda __rc7
+        sta hh+1
+        rts

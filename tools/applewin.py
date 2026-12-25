@@ -108,6 +108,19 @@ class AppleWin:
 
     def cycles(self): return C.c_uint64.in_dll(self.lib, 'g_nCumulativeCycles').value
 
+    def step(self, n):
+        """Run about n CPU cycles, as the frontend's frame does in its 1 ms batches (CommonFrame::Execute), for a
+        profile at a finer grain than a frame (tools/apple2_profile.py); the picture is not presented."""
+        L = self.lib
+        if not hasattr(self, '_cpu'):
+            self._cpu = getattr(L, '_Z10CpuExecutejb'); self._cpu.restype = C.c_uint32
+            self._cpu.argtypes = [C.c_uint32, C.c_bool]
+            self._cpf = getattr(L, '_Z22NTSC_GetCyclesPerFramev'); self._cpf.restype = C.c_uint32
+            self._ctf = C.c_uint32.in_dll(L, 'g_dwCyclesThisFrame')
+        done = self._cpu(n, True)
+        self._ctf.value = (self._ctf.value + done) % self._cpf()
+        return done
+
     def _s(self, s):
         b = self._strings.get(s)
         if b is None: b = self._strings[s] = C.create_string_buffer(s.encode())
