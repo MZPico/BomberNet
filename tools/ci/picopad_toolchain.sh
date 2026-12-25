@@ -15,10 +15,9 @@ if [ ! -x "$dir/arm-gnu/bin/arm-none-eabi-gcc" ]; then
     "https://developer.arm.com/-/media/Files/downloads/gnu/$arm/binrel/arm-gnu-toolchain-$arm-x86_64-arm-none-eabi.tar.xz"
   mkdir -p "$dir/arm-gnu" && tar -xJf "$dir/arm.tar.xz" -C "$dir/arm-gnu" --strip-components=1 && rm "$dir/arm.tar.xz"
 fi
-if [ ! -f "$dir/pico-sdk/pico_sdk_init.cmake" ]; then
+[ -f "$dir/pico-sdk/pico_sdk_init.cmake" ] ||
   git clone -q --depth 1 -b "$sdk" https://github.com/raspberrypi/pico-sdk.git "$dir/pico-sdk"
-  git -C "$dir/pico-sdk" submodule update -q --init --depth 1 lib/cyw43-driver lib/lwip lib/btstack
-fi
+git -C "$dir/pico-sdk" submodule update -q --init --depth 1 lib/cyw43-driver lib/lwip lib/btstack   # (again: an interrupted run)
 if [ ! -f "$dir/picotool/picotool/picotoolConfig.cmake" ]; then
   git clone -q --depth 1 -b "$pt" https://github.com/raspberrypi/picotool.git "$dir/picotool-src"
   PICO_SDK_PATH="$dir/pico-sdk" cmake -S "$dir/picotool-src" -B "$dir/picotool-src/build" -DPICOTOOL_NO_LIBUSB=1 \
@@ -26,7 +25,10 @@ if [ ! -f "$dir/picotool/picotool/picotoolConfig.cmake" ]; then
   make -C "$dir/picotool-src/build" -j 4 install > /dev/null
   rm -rf "$dir/picotool-src"
 fi
-[ -f "$dir/LOADER.UF2" ] || curl -fsSL --retry 5 --retry-delay 5 -o "$dir/LOADER.UF2" \
-  "https://raw.githubusercontent.com/Panda381/PicoLibSDK/$pls/%21PicoPad10/LOADER.UF2"
+if [ ! -f "$dir/LOADER.UF2" ]; then                  # a temporary name: a partial download is never taken for the loader
+  curl -fsSL --retry 5 --retry-delay 5 -o "$dir/LOADER.UF2.part" \
+    "https://raw.githubusercontent.com/Panda381/PicoLibSDK/$pls/%21PicoPad10/LOADER.UF2"
+  mv "$dir/LOADER.UF2.part" "$dir/LOADER.UF2"
+fi
 "$dir/arm-gnu/bin/arm-none-eabi-gcc" --version | head -1
 ls -l "$dir/LOADER.UF2"

@@ -191,7 +191,10 @@ void plat_init(void) {
   joy_type = JOY_NONE;
   set_mode(1);
   rec = hw_recording(&rec_len);
-  if (rec) {
+  if (rec) {                              /* the header checked: the title reads the menu's values as indices */
+    uint8_t bad = rec_len < 16 || memcmp(rec, "BNR1", 4) || rec[6] > GAME_DM || rec[7] < 1 || rec[7] > MAX_PLAYERS;
+    for (i = 8; i < 12; i++) if (rec[i] < INPUT_KBD_A || rec[i] > INPUT_JOY2) bad = 1;
+    if (bad) { printf("not a recording: its header (BNR1, mode, players, inputs)\n"); hw_exit(2); }
     match_seed = rec[4] | (uint16_t)(rec[5] << 8);
     menu_mode = rec[6]; menu_players = rec[7];
     memcpy(menu_inputs, rec + 8, 4);

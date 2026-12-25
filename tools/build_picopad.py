@@ -99,9 +99,14 @@ board = arg('--board', 'pico_w')
 rp2040 = not board.startswith('pico2')
 gen = os.path.join(out, 'gen')
 os.makedirs(gen, exist_ok=True)
+def c_string(s):                                 # every byte as an octal escape: no quote, backslash or ; can break the C or CMake
+    return '"' + ''.join(f'\\{b:03o}' for b in s.encode()) + '"'
+with open(os.path.join(gen, 'wifi_credentials.h'), 'w') as f:   # (provisional: step 2 reads them from the SD card)
+    f.write(f'#define WIFI_SSID {c_string(os.environ.get("WIFI_SSID", ""))}\n#define WIFI_PASSWORD {c_string(os.environ.get("WIFI_PASSWORD", ""))}\n')
 test = arg('--test')
 if test:
     data = open(test, 'rb').read()
+    if not 16 <= len(data) <= 0xffff or data[:4] != b'BNR1': sys.exit(f'{test}: not a recording, or over 65535 bytes (REC_LEN is 16-bit)')
     with open(os.path.join(gen, 'rec_data.h'), 'w') as f:
         f.write(f'#define REC_LEN {len(data)}u\nstatic const uint8_t rec[REC_LEN] = {{\n')
         for i in range(0, len(data), 24): f.write('  ' + ', '.join(str(b) for b in data[i:i + 24]) + ',\n')
@@ -131,8 +136,7 @@ if rp2040:
 
 run(['cmake', '-S', f'{C}/platform/picopad', '-B', out, f'-DPICO_BOARD={board}', f'-DBOMBERNET_C={C}',
      f'-DBOMBERNET_GEN={gen}', f'-DBOMBERNET_REPLAY={"ON" if test else "OFF"}',
-     f'-DBOMBERNET_WIFI={"ON" if "--wifi" in sys.argv else "OFF"}', f'-DWIFI_SSID={os.environ.get("WIFI_SSID", "")}',
-     f'-DWIFI_PASSWORD={os.environ.get("WIFI_PASSWORD", "")}', f'-DBOMBERNET_BOOT3_LD={boot3_ld or ""}',
+     f'-DBOMBERNET_WIFI={"ON" if "--wifi" in sys.argv else "OFF"}', f'-DBOMBERNET_BOOT3_LD={boot3_ld or ""}',
      '-DCMAKE_BUILD_TYPE=Release'], env=env)
 run(['cmake', '--build', out, '-j', jobs], env=env)
 
@@ -173,9 +177,13 @@ if boot3_ld:
     if not os.path.exists(loader): sys.exit(f'no Picopad loader at {loader} (PicoLibSDK\'s !PicoPad10/LOADER.UF2; $PICOPAD_LOADER)')
     lu = open(loader, 'rb').read()
     lmem = bytearray(LOADER_SIZE)                # the loader's image, 10000000h..10008000h, zeros after it (as Pajenicko's copy_build.py)
+    nblocks = len(lu) // 512
+    if not nblocks or len(lu) % 512: sys.exit(f'{loader}: not whole UF2 blocks (a partial download?)')
     for i in range(0, len(lu), 512):
-        m0, m1, flags, a, n = struct.unpack('<5I', lu[i:i + 20])
+        m0, m1, flags, a, n, bno, total = struct.unpack('<7I', lu[i:i + 28])
         if m0 != 0x0a324655 or not 0x10000000 <= a < 0x10000000 + LOADER_SIZE: sys.exit(f'{loader}: not the RP2040 loader')
+        if bno != i // 512 or total != nblocks or struct.unpack('<I', lu[i + 508:i + 512])[0] != 0x0ab16f30:
+            sys.exit(f'{loader}: block {i // 512} of {nblocks} says {bno} of {total} (truncated?)')
         lmem[a - 0x10000000:a - 0x10000000 + n] = lu[i + 32:i + 32 + n]
     binf = os.path.join(out, 'bombernet_boot3.bin')
     run(['arm-none-eabi-objcopy', '-O', 'binary', os.path.join(out, 'bombernet_boot3.elf'), binf], env=env)

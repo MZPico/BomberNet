@@ -25,12 +25,7 @@
 #include "lwip/tcp.h"
 #include "lwip/dns.h"
 
-#ifndef WIFI_SSID
-#define WIFI_SSID ""
-#endif
-#ifndef WIFI_PASSWORD
-#define WIFI_PASSWORD ""
-#endif
+#include "wifi_credentials.h"           /* WIFI_SSID, WIFI_PASSWORD: written by tools/build_picopad.py, every byte escaped */
 #define JOIN_MS 20000                    /* the Wi-Fi join and the DNS: give up after */
 #define CONNECT_MS 10000
 

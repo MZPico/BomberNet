@@ -41,7 +41,7 @@ void hw_fill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t colour) {
 static void write_ppm(const char *name) {
   FILE *f = fopen(name, "wb");
   uint32_t i;
-  if (!f) { perror(name); return; }
+  if (!f) { perror(name); hw_exit(3); }   /* a screenshot asked for and not written: the run fails */
   fprintf(f, "P6\n%d %d\n255\n", HW_W, HW_H);
   for (i = 0; i < HW_W * HW_H; i++) {     /* RGB565 -> 8 bits a gun */
     uint16_t c = fb[i];
