@@ -3,7 +3,10 @@
 ; the CRTC shows it (ACCCON's D bit), the CPU reaches it only while ACCCON's
 ; X bit is set, which puts all of the CPU's $3000-$7FFF on it; so the cell
 ; drawing, and the glyphs it reads, are in low memory (bbc.ld: .text.bbc_low,
-; .rodata.bbc_low), and the interrupts are off meanwhile.
+; .rodata.bbc_low). The interrupt stays on meanwhile (step 2's RS423 at
+; 19200 baud brings a byte every 520 us into the ACIA's one-byte register):
+; its code and its data must stay outside $3000-$7FFF too (low memory), and
+; no interrupt may be off for more than a few hundred cycles.
 
         .set ACCCON, 0xfe34
         .set ROMSEL, 0xfe30
@@ -192,33 +195,17 @@ snd_write:
 tone_off:
         .byte 0x9f, 0xbf, 0xdf  ; voices 0-2 at attenuation 15: silent
 
-; ---- a cell: bbc_draw(glyph) ----
-; A: the glyph's number (tables.c, bbc_glyphs: 16 bytes each, page-aligned);
-; bbc_dscr: the cell's screen address; bbc_dink: the colour mask; bbc_dinv:
-; 0, or $FF for inverse video. About 330 cycles.
+; ---- a cell: bbc_draw ----
+; bbc_dg: its glyph (tables.c, bbc_glyphs: 16 bytes); bbc_dscr: the cell's
+; screen address; bbc_dink: the colour mask; bbc_dinv: 0, or $FF for inverse
+; video. About 330 cycles. (plat_bbc.c's recolouring; the flush has its own.)
         .section .text.bbc_low.draw,"ax",@progbits
         .global bbc_draw
 bbc_draw:
-        tax
-        asl a
-        asl a
-        asl a
-        asl a
-        sta dc_g
-        txa
-        lsr a
-        lsr a
-        lsr a
-        lsr a
-        clc
-        adc #>bbc_glyphs
-        sta dc_g+1
-        php
-        sei
         lda #ACC_DRAW
         sta ACCCON
         ldy #15
-1:      lda (dc_g),y
+1:      lda (bbc_dg),y
         eor bbc_dinv
         and bbc_dink
         sta (bbc_dscr),y
@@ -226,14 +213,115 @@ bbc_draw:
         bpl 1b
         lda #ACC_GAME
         sta ACCCON
-        plp
         rts
+
+; ---- the flush of one row: bbc_flush_row ----
+; The cells of the groups of four whose bits are set in bbc_fbits (bit 0:
+; cells 0-3): draw_buf's (bbc_fd) compared with shadow_vram's (bbc_fs); a
+; changed one goes into shadow_vram, its colour mask into cell_ink (bbc_fi),
+; and its glyph ANDed with the mask to the screen (bbc_fv: the row's first
+; cell). bbc_fclear bit 7: draw_buf's cells cleared to a space after. The
+; tables: bbc_flush_tables (game or title) patches them in. The shadow screen
+; is paged in all along: what this reads is in low memory or HAZEL.
+; An unchanged cell about 20 cycles, a changed one about 330.
+        .section .text.bbc_low.flush,"ax",@progbits
+        .global bbc_flush_row
+bbc_flush_row:
+        lda #ACC_DRAW
+        sta ACCCON
+        ldy #0
+1:      lsr bbc_fbits+1
+        ror bbc_fbits
+        bcs 2f
+        tya                     ; (carry clear) the next group
+        adc #4
+        tay
+        jmp 8f
+2:      lda #4
+        sta fr_k
+3:      lda (bbc_fd),y
+        bit bbc_fclear
+        bpl 4f
+        tax
+        lda #0x20
+        sta (bbc_fd),y
+        txa
+4:      cmp (bbc_fs),y
+        bne 5f
+        jmp 7f
+5:      sta (bbc_fs),y
+        tax
+fr_ink: lda bbc_game_ink,x      ; (patched: bbc_flush_tables)
+        sta (bbc_fi),y
+        sta fr_m
+fr_glo: lda bbc_game_glo,x
+        sta fr_g
+fr_ghi: lda bbc_game_ghi,x
+        clc
+        adc #>bbc_glyphs
+        sta fr_g+1
+        clc                     ; the cell: the row's start + 16 x its column
+        lda bbc_fv
+        adc col16_lo,y
+        sta fr_s
+        lda bbc_fv+1
+        adc col16_hi,y
+        sta fr_s+1
+        sty fr_y
+        ldy #0
+        .rept 16
+        lda (fr_g),y
+        and fr_m
+        sta (fr_s),y
+        iny
+        .endr
+        ldy fr_y
+7:      iny
+        dec fr_k
+        beq 8f
+        jmp 3b
+8:      lda bbc_fbits
+        ora bbc_fbits+1
+        beq 9f
+        jmp 1b
+9:      lda #ACC_GAME
+        sta ACCCON
+        rts
+
+; bbc_flush_tables(A): the flush's tables, 0 the game's, 1 the title's
+        .global bbc_flush_tables
+bbc_flush_tables:
+        cmp #0
+        bne 1f
+        .irp t, ink, glo, ghi
+        lda #<bbc_game_\t
+        sta fr_\t+1
+        lda #>bbc_game_\t
+        sta fr_\t+2
+        .endr
+        rts
+1:
+        .irp t, ink, glo, ghi
+        lda #<bbc_title_\t
+        sta fr_\t+1
+        lda #>bbc_title_\t
+        sta fr_\t+2
+        .endr
+        rts
+
+        .section .rodata.bbc_low.flush,"a",@progbits
+col16_lo:
+        .irp c, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39
+        .byte (\c * 16) & 255
+        .endr
+col16_hi:
+        .irp c, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39
+        .byte (\c * 16) >> 8
+        .endr
 
 ; bbc_clear: the screen black, all 16,000 bytes (plat_init)
         .global bbc_clear
 bbc_clear:
-        php
-        sei
         lda #ACC_DRAW
         sta ACCCON
         lda #0x30
@@ -250,7 +338,6 @@ bbc_clear:
         bne 1b
         lda #ACC_GAME
         sta ACCCON
-        plp
         rts
 
 ; ---- the test's recording (BBC_TEST): records in sideways RAM banks 5 and 6
@@ -297,8 +384,20 @@ bbc_rec_bank:   .byte 5
 bbc_rec_off:    .short 0
 
         .section .zp.bss.bbc,"aw",@nobits
-        .global bbc_dscr, bbc_dink, bbc_dinv
+        .global bbc_dscr, bbc_dg, bbc_dink, bbc_dinv, bbc_fd, bbc_fs, bbc_fi, bbc_fv, bbc_fbits, bbc_fclear
 bbc_dscr:       .zero 2
-dc_g:           .zero 2
+bbc_dg:         .zero 2
 bbc_dink:       .zero 1
 bbc_dinv:       .zero 1
+dc_g:           .zero 2
+bbc_fd:         .zero 2
+bbc_fs:         .zero 2
+bbc_fi:         .zero 2
+bbc_fv:         .zero 2
+bbc_fbits:      .zero 2
+bbc_fclear:     .zero 1
+fr_k:           .zero 1
+fr_y:           .zero 1
+fr_m:           .zero 1
+fr_g:           .zero 2
+fr_s:           .zero 2
