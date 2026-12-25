@@ -43,9 +43,10 @@ check('Z80 shared code', runs(['c/cpu/z80/loops.c']), {
     'build.lint', 'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'test.z80',
     'emulators.mz:replays and a match', 'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:mz cpc', 'emulators.mz:cpc zx'})
 check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
-    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'emulators.atari', 'emulators.c64'})
+    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'emulators.atari', 'emulators.c64', 'emulators.bbc'})
 check('netdev_none.c: the BBC Master build (no network yet)', 'build.mos:BBC Master' in runs(['c/common/netdev_none.c']), True)
-check('BBC Master', runs(['c/platform/bbc/plat_bbc.c', 'tools/build_bbc.py', 'tools/bbc_test.py', 'tools/make_bbc_tables.py']), {'build.mos:BBC Master'})
+check('BBC Master', runs(['c/platform/bbc/plat_bbc.c', 'tools/build_bbc.py', 'tools/bbc_test.py', 'tools/make_bbc_tables.py']), {'build.mos:BBC Master', 'emulators.bbc'})
+check('bbc_roms.sh: the BBC replays', runs(['tools/ci/bbc_roms.sh']), {'emulators.bbc'})
 check('browser', runs(['c/platform/web/plat_web.c']), {
     'build.web', 'test.web', 'emulators.web', 'emulators.cross:web pc', 'emulators.cross:pc web'})
 check('a Spectrum tool', touches('tools/lockstep_zx.py'), P({'zx'}))
@@ -90,9 +91,9 @@ check('the relay: its packages, its names alike', runs(['relay/requirements.txt'
 check("the relay's tests: the relay job", runs(['relay/test_relay.py', 'relay/test_rooms.py']), {'test.relay'})
 check('dm4.bnr: every replay, the emulators too, the BUILD_ID check', runs(['tests/recordings/dm4.bnr']), {
     'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
-    'emulators.mz:replays and a match'})
+    'emulators.mz:replays and a match', 'emulators.bbc'})
 check('another recording: the jobs that replay all of them, the BUILD_ID check', runs(['tests/recordings/coop1.bnr']), {
-    'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.mz:replays and a match'})
+    'build.lint', 'test.portable', 'test.web', 'test.z80', 'emulators.mz:replays and a match', 'emulators.bbc'})
 check('a new recording: the same', runs(['tests/recordings/new.bnr']), runs(['tests/recordings/coop1.bnr']))
 for wf in JOBS:
     check(f'{wf}.yml: that workflow, all of it', runs([f'.github/workflows/{wf}.yml']), {r for r in every if r.startswith(wf + '.')})
@@ -104,7 +105,8 @@ check('test_z80.sh: the Z80 tests', runs(['tools/ci/test_z80.sh']), {'test.z80'}
 check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['tools/ci/mz_cfg.sh']) == runs(['tools/ci/emucfg_net/mz800emu.ini'])
       == {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('test_relay.sh: the relay job', runs(['tools/ci/test_relay.sh', 'tools/ci/softnet.sh']), {'test.relay'})
-check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) == runs(['tools/ci/with_relay.sh']) ==
+check('par.py: the BBC replays too (no relay)', 'emulators.bbc' in runs(['tools/ci/par.py']), True)
+check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.bbc'} == runs(['tools/ci/with_relay.sh']) ==
       {'test.relay', 'test.z80'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('build_z80.sh: the tests that build Z80 code', runs(['tools/ci/build_z80.sh']),
       {'test.z80'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']})
@@ -139,7 +141,7 @@ check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev
     f'emulators.mz:{e["test"]}' for m, e in JOBS['emulators']['mz'] if 'mz/net' in m})
 check('netdev_none.c: the replay builds and the lint', runs(['c/common/netdev_none.c']), {
     'build.lint', 'test.web', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
-    'build.mos:BBC Master'})   # (its build has no network yet)
+    'build.mos:BBC Master', 'emulators.bbc'})   # (its build has no network yet)
 check('every c/common file: the lint', all('build.lint' in runs([f'c/common/{f}']) for f in os.listdir(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'c', 'common'))), True)
 # the workflows' tools/ci scripts, and the ones those call, are the uses of the jobs that run them: a job that runs a
