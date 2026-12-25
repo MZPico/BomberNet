@@ -33,6 +33,6 @@ if '--shots' in sys.argv and not arm:
             (['--replay', os.path.join(ROOT, 'tests', 'recordings', 'dm4.bnr'), '--shot', f'300:{d}/dm4.ppm'], 'dm4')]
     for a, n in runs:
         subprocess.run([EXE, '--headless', *a], capture_output=True, timeout=300, env=env)
-        Image.open(f'{d}/{n}.ppm').save(f'{d}/{n}.png'); os.remove(f'{d}/{n}.ppm')
+        Image.open(f'{d}/{n}.ppm').save(f'{d}/{n}.png')   # (title.ppm: the loader's preview, build_picopad.py --bmp)
         print(f'{d}/{n}.png')
 sys.exit(1 if fails else 0)

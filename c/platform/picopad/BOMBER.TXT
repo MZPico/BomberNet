@@ -1,0 +1,12 @@
+^YBomberNet^0
+
+Bomberman for 1 to 4,
+online against the MZ-800,
+the Spectrum, the C64, the
+PC and other machines.
+
+^WD-PAD^0 ........ move
+^WA^0 ............ bomb
+^WB^0 ............ break
+^WX^0 ............ delete
+^WY^0 ............ quit

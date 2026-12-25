@@ -11,7 +11,9 @@
  * Buttons: GPIO, active low with pull-ups: UP 4, LEFT 3, RIGHT 2, DOWN 5,
  * A 7, B 6, X 9, Y 8.
  * Sound: PWM on GPIO 15, a square wave; an alarm ends it.
- * Clock: the microsecond timer. */
+ * Clock: the microsecond timer.
+ * PICOPAD_BOOT3 (the build for the Picopad's loader, BOMBER.UF2): Y goes back
+ * to the loader's menu, as in the Picopad's other programs. */
 #include <stdint.h>
 #include <string.h>
 #include "pico/stdlib.h"
@@ -94,10 +96,22 @@ static void lcd_init(void) {
 }
 
 /* ---- buttons, time ---- */
+#ifdef PICOPAD_BOOT3
+#include "hardware/watchdog.h"
+static void to_loader(void) {             /* Y: back to the Boot3 loader's menu (Pajenicko's reset_to_boot_loader) */
+  watchdog_hw->scratch[4] = 0x64616f4cu;  /* "Load": the loader shows its menu, not this program again */
+  watchdog_enable(1, 1);
+  for (;;) tight_loop_contents();
+}
+#endif
+
 uint8_t hw_buttons(void) {
   uint8_t b = 0, i;
   uint32_t in = gpio_get_all();
   for (i = 0; i < 8; i++) if (!(in & (1u << button_pin[i]))) b |= (uint8_t)(1 << i);
+#ifdef PICOPAD_BOOT3
+  if (b & HW_Y) to_loader();
+#endif
   return b;
 }
 
