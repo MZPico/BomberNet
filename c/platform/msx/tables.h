@@ -3,8 +3,8 @@
 #define TABLES_H
 #include <stdint.h>
 extern const uint8_t msx_glyphs[632];
-extern const uint8_t msx_game_tab[512];
-extern const uint8_t msx_title_tab[512];
+extern const uint8_t msx_game_tab[1024];
+extern const uint8_t msx_title_tab[1024];
 extern const uint8_t msx_gp1a[632];
 extern const uint8_t msx_gp1b[632];
 extern const uint8_t msx_gp2a[632];
