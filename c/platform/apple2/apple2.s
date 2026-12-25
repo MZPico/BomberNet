@@ -71,7 +71,7 @@ a2_poll:
         adc fl_off+1
         sta \p+1
         .endm
-save:   pla                     ; __rc20-27 (callee-saved) to the stack, under the return address
+save:   pla                     ; __rc20-29 (callee-saved) to the stack, under the return address
         sta fl_d
         pla
         sta fl_d+1
@@ -153,7 +153,8 @@ a2_flush_game:
         ror fl_bits
         bcs 10f
         jmp 3f
-10:     cell a2_planes
+10:     jsr a2_poll             ; (a row of changes is longer than NTSC's blank)
+        cell a2_planes
         cell a2_planes + 2048
         cell a2_planes
         cell a2_planes + 2048
@@ -179,8 +180,7 @@ a2_flush_game:
         cpx #92                 ; rows 0-22: row 23, the wall, is under the status line
         beq 9f
         jmp 1b
-9:      lda #0x20               ; dirty[23].scr cleared too (the wall row is never shown)
-        lda #0
+9:      lda #0                  ; dirty[23].scr cleared too (the wall row is never shown)
         sta dirty+92+2
         sta dirty+92+3
         lda #<(draw_buf + 960)  ; the status line on the screen's row 23, cleared
@@ -229,7 +229,11 @@ status: jsr lines
         sta (hgr_l + 2 * \l),y
         .endr
 8:      iny
-        cpy #40
+        tya
+        and #7
+        bne 9f
+        jsr a2_poll             ; (every 8 cells: a whole row is longer than NTSC's blank)
+9:      cpy #40
         bne 1b
         rts
 
@@ -293,7 +297,7 @@ a2_row_hi: .irp r, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
         .byte 0x20 + ((((\r & 7) * 0x80) + ((\r >> 3) * 40)) >> 8)
         .endr
 
-; ---- the speaker: a2_beep(half, count): count clicks half * 8 cycles apart ----
+; ---- the speaker: a2_beep(half, count): count clicks about 38 + half * 7 cycles apart ----
 ; (A: half, X: count low, __rc2: count high; the clock polled at every click)
         .section .text.a2_beep,"ax",@progbits
         .global a2_beep
@@ -301,8 +305,11 @@ a2_beep:
         sta fl_s                ; half
         lda __rc2               ; (fl_d is __rc2: the high byte first)
         sta fl_d+1
-        inc fl_d+1              ; (the high byte counted from 1)
         stx fl_d
+        cpx #0                  ; the high byte counted from 1, unless the low one is 0 (its first pass is 256)
+        beq 0f
+        inc fl_d+1
+0:
 1:      lda 0xc030              ; click
         jsr a2_poll             ; (about 30 cycles, part of the period)
         ldy fl_s
@@ -351,7 +358,7 @@ a2_paddles:
         lda fl_d
         rts
 
-; ---- a2_wait(target): polls until a2_ticks is target; A/X: the loops, 31 cycles each ----
+; ---- a2_wait(target): polls until a2_ticks is target; A/X: the loops (about 35 cycles each, measured) ----
         .section .text.a2_wait,"ax",@progbits
         .global a2_wait
 a2_wait:

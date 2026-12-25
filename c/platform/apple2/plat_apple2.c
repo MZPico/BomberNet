@@ -270,6 +270,7 @@ static void set_mode(uint8_t title) {               /* everything is drawn again
   make_planes(title);
   memset(shadow_vram, 0xff, SCREEN_CELLS);
   memset(a2_col, 0, SCREEN_CELLS);
+  kb_new = 0;                                       /* no key of the game for the text entry */
   memset((void *)0x2000, 0, 0x2000);
 }
 
@@ -333,7 +334,7 @@ void plat_init(void) {
   REG(0xc05f) = 0;                                  /* AN3 on: no double hi-res */
   memset((void *)0x2000, 0, 0x2000);
   (void)REG(0xc050); (void)REG(0xc052); (void)REG(0xc054); (void)REG(0xc057);   /* hi-res page 1, full screen */
-  /* the rate: a TV field is 20,280 cycles on PAL, 17,030 on NTSC; a2_wait counts 31 a loop */
+  /* the rate: a TV field is 20,280 cycles on PAL, 17,030 on NTSC: about 577 and 484 of a2_wait's loops */
   a2_wait((uint8_t)(a2_ticks + 1));
   a2_wait((uint8_t)(a2_ticks + 1));
   a = a2_wait((uint8_t)(a2_ticks + 1));
