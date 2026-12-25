@@ -108,15 +108,15 @@ The network, one of four:
 
 Every macro the shared code (`c/core`, `c/common`, `c/cpu`) reads from a
 port's `plat_config.h`. Ports: mz, zx (48K; zx128 = the same folder with
-`ZX128`), cpc, atari, c64, amiga, st (`c/platform/atarist`), pc, web; host
+`ZX128`), cpc, atari, c64, apple2, amiga, st (`c/platform/atarist`), pc, web; host
 and sim6502 are the test programs'.
 
 | macro | default | effect | set by |
 |---|---|---|---|
-| `PLAT_ROWS` | (required) | the machine's text rows: 25, or 24 (the status line shown over the bottom wall by the flush, `draw_buf` untouched; the title moves up a row) | all; 24: zx |
+| `PLAT_ROWS` | (required) | the machine's text rows: 25, or 24 (the status line shown over the bottom wall by the flush, `draw_buf` untouched; the title moves up a row) | all; 24: zx, apple2 |
 | `PLAT_JOY_TYPES` | (required) | `joy_type`'s kinds, `JOY_NONE` included; the `JOY_*` names are the port's own | all |
 | `PLAT_CLOCK16`, `PLAT_CLOCK16_10S` | none | a 16-bit clock that does not wrap in 10 s and its ticks in 10 s: the match's CONNECTION LOST after 10 s without a frame (`core/netplay.c`) | zx, amiga, st, pc, web |
-| `PLAT_CLOCK`, `PLAT_CLOCK_QUARTER` | none | an 8-bit clock and its ticks in a quarter second, the same limit counted in quarters; the network's checks (every 16th poll of a wait) must come less than 256 - `PLAT_CLOCK_QUARTER` ticks apart, or the difference wraps | mz, cpc, atari, c64, bbc |
+| `PLAT_CLOCK`, `PLAT_CLOCK_QUARTER` | none | an 8-bit clock and its ticks in a quarter second, the same limit counted in quarters; the network's checks (every 16th poll of a wait) must come less than 256 - `PLAT_CLOCK_QUARTER` ticks apart, or the difference wraps | mz, cpc, atari, c64, bbc, apple2 |
 | `PLAT_NO_CLOCK` | none | neither clock, deliberately: no CONNECTION LOST (a port with none of the three stops the build: `#error`) | host, sim6502 |
 | `PLAT_HASH_PORTABLE` | none | the state hash field by field, not as the records lie in memory (rule 5): big-endian or padded | amiga, st, pc, web |
 | `PLAT_RUNAHEAD` | none | the run-ahead (`docs/rollback-plan.md`): the snapshot, the guessed frames; needs `plat_frame_idle` | amiga, st, pc, web, zx128 |
@@ -124,16 +124,16 @@ and sim6502 are the test programs'.
 | `PLAT_FULL_FRAME` | none | no dirty marks: `composite_frame` copies the whole field and the flush compares all of it (short of memory, not of time) | atari |
 | `PLAT_PLAYER_SPRITES` | none | `plat_player_colour` colours a sprite, wherever the figure is (no prediction cells) | atari |
 | `PLAT_NET_NO_ADAPT` | none | as the host, keeps the lobby's input delay (still reports and follows as a joiner): code saved | zx (48K and 128K) |
-| `PLAT_TONE_BUSY` | `0` | a tone now would cut one still sounding or not be heard: the prediction's step sound waits (`core/player.c`) | amiga, st, pc, host |
+| `PLAT_TONE_BUSY` | `0` | a tone now would cut one still sounding or not be heard: the prediction's step sound waits (`core/player.c`) | amiga, st, pc, apple2, host |
 | `PLAT_TONE_BUSY_VAR`, `PLAT_TONE_BUSY_AT` | none | the same as a variable and its assembly name, for `PLAT_ASM_PREDICT` (`c/cpu/z80/loops.c`) | mz, zx 48K |
 | `PLAT_TONES_DUE()` | empty | ends a tone whose time is up; called in the network's waits too, where tones end only in the frame's waits | mz, zx128, cpc, atari, host |
-| `PLAT_ASM_COMPOSITE` | none | `composite_map`, `composite_frame` in assembly | mz, zx, cpc, atari, c64, bbc |
-| `PLAT_ASM_HASH` | none | `hash_run` in assembly | mz, zx, cpc |
+| `PLAT_ASM_COMPOSITE` | none | `composite_map`, `composite_frame` in assembly | mz, zx, cpc, atari, c64, bbc, apple2 |
+| `PLAT_ASM_HASH` | none | `hash_run` in assembly (`c/cpu/6502/loops.s` too: with `CPU_POLL` it calls `cpu_poll` every 32 bytes) | mz, zx, cpc, apple2 |
 | `PLAT_ASM_TEXT` | none | `print_string`, `hud_text`, `title_text*` in `c/cpu/z80/loops.c` | mz, zx, cpc |
 | `PLAT_ASM_HOLD` | none | `input_hold` in `c/cpu/z80/loops.c` | mz, zx, cpc |
 | `PLAT_HOLD_BREAK` | none | ... which drops the SPACE of BREAK (CAPS SHIFT + SPACE) | zx |
 | `PLAT_OWN_HOLD` | none | the port's own `input_hold` (the sticks only, the keys only) | atari, pc |
-| `PLAT_ASM_MARK` | none | `mark_tile`, `mark_blast`, `mark_rows` in assembly | mz, zx, cpc, c64, bbc |
+| `PLAT_ASM_MARK` | none | `mark_tile`, `mark_blast`, `mark_rows` in assembly | mz, zx, cpc, c64, bbc, apple2 |
 | `PLAT_ASM_PREDICT` | none | `predict_players` in `c/cpu/z80/loops.c` | mz, zx, cpc |
 | `NET_PLATFORM` | none | the relay's statistics: `&pf=<id>`, at most 16 characters (the request path's room: a longer one stops the build) | all but mz (its card says it) and zx128 |
 | `NET_PLATFORM_AT` | none | the address where a driver wrote `&pf=<id>` | zx128 (bank 6) |
