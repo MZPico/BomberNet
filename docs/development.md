@@ -115,7 +115,7 @@ c/platform/   one directory per machine: mz, zx (48K and 128K), cpc, atari, c64,
 | `c/platform/cpc/` | Amstrad CPC (`port-amstrad-cpc.md`): Mode 1 in four inks, cells rendered in advance from the MZ characters (`tools/make_cpc_tables.py`), keyboard and joysticks through the PPI, AY tones |
 | `c/platform/host/` | the PC: `sim.c` (the whole game with a key bot, recording, replay and a stub network card), `tcp_posix.c` and `softnet_test.c` (the software network device on a PC), `fresh_test.c` (a match as on a fresh machine after other matches: `tools/fresh_test.sh`) |
 | `c/platform/*/tables.c/.h` | generated: logical cell codes to the machine's characters and colours (`tools/make_zx_tables.py` for the Spectrum) |
-| `c/platform/atari/`, `c64/`, `amiga/`, `atarist/`, `pc/`, `web/` | the other machines: `port-atari-xl.md`, `port-c64.md`, `port-amiga.md`, `port-atari-st.md`, `port-pc.md`, `port-web.md` |
+| `c/platform/atari/`, `c64/`, `amiga/`, `atarist/`, `pc/`, `web/`, `bbc/` | the other machines: `port-atari-xl.md`, `port-c64.md`, `port-amiga.md`, `port-atari-st.md`, `port-pc.md`, `port-web.md`, `port-bbc.md` |
 | `c/platform/*/plat_config.h` | the platform's constants: text rows, joystick kinds, its clock, which assembly versions exist (every macro: `portability.md`) |
 
 **Adding a machine** means a new `c/platform/<name>/` with `platform.h`
@@ -287,6 +287,7 @@ changed on purpose and how fast it runs: `original.md`.
 | `port-amstrad-cpc.md` | the Amstrad CPC port with the M4 board: feasibility and plan |
 | `port-atari-xl.md` | the Atari XL/XE port, the first 6502 one: plan and progress |
 | `port-c64.md` | the Commodore 64 port (WiC64 or an Ultimate's network): plan, measurements, VICE as the test bench |
+| `port-bbc.md` | the BBC Master 128 port (Mode 2 in shadow RAM; a Wi-Fi modem on the RS423 port later): plan, measurements, MAME as the test bench |
 | `port-amiga.md` | the Amiga port (any 68000 Amiga, `bsdsocket.library`): plan, measurements, FS-UAE with a free AROS ROM as the test bench |
 | `port-atari-st.md` | the Atari ST port (a WiFi modem on the serial port): plan, measurements, Hatari with EmuTOS as the test bench |
 | `port-pc.md` | the IBM PC port (DOS; CGA, EGA, VGA; Ethernet or a WiFi modem; AdLib/Sound Blaster): plan, measurements, DOSBox-X as the test bench |

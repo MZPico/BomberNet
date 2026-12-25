@@ -1,147 +1,220 @@
-# BomberNet on the BBC Micro: plan (draft, decisions open)
+# BomberNet on the BBC Master 128: plan and progress
 
 The third 6502 port (#53), after the Atari XL/XE and the C64, on the same
 work: llvm-mos, the 6502 helpers in `c/cpu/6502/`, later `netdev_soft.c` and
-`ws.c` with binary input lines. This draft holds the facts gathered for the
-owner's decisions (the model, the screen mode, the file format, the network
-board, the emulator); nothing is built yet.
+`ws.c` with binary input lines.
 
-## What the game needs (measured)
+The owner's decisions (December 2026):
 
-The C64 build with llvm-mos `-Os` (the same core, the same compiler; a BBC
-build differs only in its platform layer):
-
-| build | code | constants | variables | together |
-|---|---|---|---|---|
-| local play, no network (the step-1 game) | 20.4 KB | ~2.5 KB (+3 KB a test recording) | 7.7 KB | ~30.5 KB |
-| with the network (`netdev_soft.c`, `ws.c`, a device) | 37.8 KB | 3.1 KB | 8.6 KB | ~50 KB |
-
-Plus the BBC's own tables (a Mode 2 glyph is 16 bytes: about 1.5 KB for the
-game's and the title's), a 256-byte hardware stack and a C stack.
-
-## The machine's memory
-
-A Model B has 32 KB of RAM; the screen is in it. Once the game owns the
-machine (its own IRQ through IRQ1V, no OS calls, the filing system no longer
-needed) about $0400-$7FFF less page $0D00 is free: ~30.5 KB before the
-screen. Screen memory, cut to the game's 25 character rows (CRTC R6 = 25):
-
-| mode | pixels | colours | a cell | 25 rows |
-|---|---|---|---|---|
-| 7 (teletext) | 40 x 25 characters | 8, but set by control codes that take a cell | 1 byte | 1 KB |
-| 4 | 320 x 200 | 2 | 8 bytes | 8 KB |
-| 5 | 160 x 200 | 4 | 8 bytes (4 x 8 pixels) | 8 KB |
-| 1 | 320 x 200 | 4 | 16 bytes | 16 KB |
-| 2 | 160 x 200 | 8 (the MZ-700's eight) | 16 bytes (4 x 8 pixels) | 16 KB |
-
-What is left for the program on each machine:
-
-| machine | Mode 7 | Mode 4/5 | Mode 1/2 | local play (30.5 KB)? | network (50 KB)? |
-|---|---|---|---|---|---|
-| Model B, 32 KB | 29.5 KB | 22.5 KB | 14.5 KB | no (Mode 7: 1 KB short) | no |
-| Model B + one 16 KB sideways RAM bank | 45.5 | 38.5 | 30.5 (code split main/SWR) | Mode 1/2 just, 4/5 yes | no (Mode 7 not either) |
-| Master 128 (screen in shadow RAM, HAZEL, one SWR bank) | 54.5 KB in every mode | | | yes | yes, ~4 KB spare |
-
-The Master 128's extra RAM, checked in MAME (Lua writes through the CPU's
-address space): ACCCON ($FE34) bit X puts the CPU's $3000-$7FFF on the 20 KB
-shadow RAM (the screen then takes nothing from the program: only the flush,
-with X set, and its data must lie outside $3000-$7FFF), bit Y pages the 8 KB
-HAZEL RAM in at $C000-$DFFF (the filing system's workspace, free after
-loading; the MOS's IRQ entry stays at $E000+), and ROMSEL ($FE30) 4-7 are
-four 16 KB sideways RAM banks at $8000-$BFFF. Layout for the Master:
-main RAM 30.5 KB + HAZEL 8 KB + one SWR bank 16 KB, one bank fixed, no code
-banking. The B+128 has shadow RAM too but only for code at $C000-$DFFF
-(ROM there): its screen could not be written by our flush, so the B+ is a
-"maybe, later".
-
-An unexpanded Model B cannot hold even local play, whatever the mode.
-
-## The screen
-
-Mock-ups (the host simulator's screens of `dm4.bnr` drawn into the BBC's
-screen memory in MAME, CRTC cut to 25 rows; `build/bbc-mock/`, made by
-`gen.py`/`gen7.py`/`mock.lua`, not in the repository):
-
-- **Mode 2**: the MZ's colours exactly (black, blue, red, magenta, green,
-  cyan, yellow, white); every cell one ink on black as on the MZ, so the four
-  players in four colours. The cost: 4-pixel-wide cells, the MZ glyphs halved
-  (a pair of pixels lit if either is; hand-drawn 4 x 8 glyphs would look
-  better). Many BBC games are Mode 2.
-- **Mode 1**: the MZ glyphs at full resolution, but 4 colours for the whole
-  screen (per-row palette changes do not help: players, fire and enemies
-  share rows): black, red, yellow, white; two of the four players look alike.
-- **Mode 5**: Mode 2's halved glyphs with Mode 1's 4 colours: the worst of
-  both, its only merit 8 KB.
-- **Mode 4**: full resolution, monochrome.
-- **Mode 7**: a cell per character, 1 KB, but teletext: 2 x 3 block
-  graphics (no glyphs of our own) and a colour change takes a cell (a
-  control code, shown blank), so per-cell colour is impossible in a field
-  that uses all 40 columns; at best one colour a row, set in the wall column.
-
-Flush cost (2 MHz 6502; the BBC's video takes no CPU time). From the host
-simulator's counts per game frame (cells that changed / 4-cell groups
-marked dirty): coop4 median 6 / 11, 90th percentile 20 / 25, 99th 52;
-dm4 90th 16 / 36, 99th 48; a stage start repaints all 1000.
-
-| mode | a changed cell | an unchanged cell (compare) | 90th pct frame | stage start |
-|---|---|---|---|---|
-| 7 | ~25 cycles | ~11 | ~1 ms | ~13 ms |
-| 4, 5 | ~160 (8 bytes) | ~11 | ~2.5 ms | ~80 ms |
-| 1, 2 | ~280 (16 bytes: glyph AND a colour mask, `STA (scr),Y`) | ~11 | ~3.5 ms (99th ~8) | ~140 ms (2-3 late frames, as on the other machines) |
-
-A Mode 1/2 cell is 16 consecutive bytes (column c of row r at
-base + 640 r + 16 c), which makes the flush simple. Estimated frame: the
-C64's logic and hash are ~29 ms at 0.94 MHz, so ~14 ms at 2 MHz, plus the
-flush: ~17-22 ms of 60 for a 4-player frame in Mode 2. Room for the network.
-
-## The rest (provisional, cheap to change)
-
-- **Toolchain**: llvm-mos at the pin of `tools/ci/toolchains.env` (v23.3.0).
-  The SDK has no BBC target; `mos-common-clang` with our own linker script
-  and start-up (as the SDK's `eater` target does) is enough. cc65 has no
-  maintained BBC target either.
-- **File format**: a DFS `.ssd` single-sided disc image, `!BOOT` run by
-  SHIFT+BREAK (`*OPT 4,3`), written by a small Python tool. Loading: the
-  file into main RAM (the screen not yet in shadow), then the program copies
-  its SWR and HAZEL parts up and takes over.
-- **Keyboard**: the system VIA's port A, scanned directly with the
-  keyboard's auto-scan off (addressable latch bit 3): several keys at once,
-  two key sets; ESCAPE as BREAK (the BREAK key is a hardware reset).
-- **Joysticks**: the analogue port (uPD7002 ADC, two sticks, fire buttons
-  on system VIA PB4/PB5), read as digital by thresholds; a user-port digital
-  (Atari-style) adapter maybe later (the Master Compact has one built in).
-- **Sound**: the SN76489 through the slow data bus (system VIA port A,
-  latch bit 0): three tone voices, tones that do not stop the game.
-- **Timing**: vsync (system VIA CA1) at 50 Hz, a frame = 3 TV frames = 60 ms;
-  the IRQ counts the clock (`PLAT_CLOCK`, 12 ticks a quarter second) and
-  ends tones.
-- **Network (step 2)**: an ESP8266 Wi-Fi board on the RS423 serial port
-  (6850 ACIA, up to 19,200 baud) or the user port, Hayes-style like
-  `c/platform/pc` and `c/platform/atarist/tcp_modem.c`. The exact board is
-  the owner's question.
-
-## Test bench
-
-MAME 0.264 (installed, `/usr/games/mame`) runs `bbcb` and `bbcm` headless
-(`-video none`) with b-em's ROMs (`github.com/stardot/b-em`, `roms/`, which
-it distributes "in good faith"), set up user-locally in `~/src/bbc-roms`:
-OS 1.20, BASIC 2, DFS 0.90 for the B (MAME's 8271 board with
-`-fdc acorn8271,bios=dfs090`; a blank speech PHROM), MOS 3.20 and b-em's
-CMOS for the Master; the SAA5050 character ROM regenerated from b-em's
-`m7makechars.c`. MAME warns about wrong checksums (another MOS 3.20 dump,
-the generated SAA5050) and runs. Lua (`-autoboot_script`) reads and writes
-memory, takes snapshots and presses keys: a replay test like
-`tools/c64_test.py` reads the figures from memory. (MAME's `natkeyboard`
-typed digits shifted into BASIC on the B; ioport fields are the way.)
-
-b-em itself needs Allegro 5, not installed: `sudo apt install
-liballegro5-dev liballegro-acodec5-dev liballegro-audio5-dev
-liballegro-dialog5-dev liballegro-image5-dev`.
+- **The machine: the Master 128 only.** Its shadow RAM takes the screen, so
+  all of main RAM is the program's (below). An unexpanded Model B cannot
+  hold even local play in any screen mode; a B with sideways RAM, or a B+,
+  is not a target.
+- **The screen: Mode 2**, cut to the game's 25 character rows, in the
+  shadow RAM: the MZ-700's eight colours exactly.
+- **The file: a DFS `.ssd` disc** that boots with SHIFT+BREAK.
+- **The test bench: MAME** (`bbcm`), headless, driven by Lua.
+- **The network (step 2): a Hayes Wi-Fi modem on the RS423 port**, below.
+- No real hardware for now.
 
 ## Steps
 
-1. Local play: `c/platform/bbc/`, `tools/build_bbc.py`, the title, 1-4
-   local players, sound, the 60 ms frame; every recording replays with its
-   hashes in MAME; sizes and frame time measured.
-2. The network over an ESP8266 board.
-3. Hardware test, release.
+1. **Local play**: the platform layer, the title, 1-4 local players,
+   tones, the 60 ms frame; every recording replays with its hashes in MAME;
+   sizes and frame time measured. Done, see below.
+2. **The network** over a Wi-Fi modem on the RS423 port. See below.
+3. **Hardware test, release.**
+
+## Why the Master, and its memory
+
+What the game needs (the C64 build, llvm-mos `-Os`, the same core and
+compiler): about 30.5 KB for local play (20 KB code, 2.5 KB constants,
+7.7 KB variables), about 50 KB with the network (38 KB code). A Model B has
+32 KB with the screen in it: after Mode 7's 1 KB about 29.5 KB are left,
+after a 16 KB Mode 2 screen 14.5 KB. The Master 128 has more:
+
+- ACCCON ($FE34) bit X puts the CPU's $3000-$7FFF on the 20 KB shadow RAM,
+  where the screen is (bit D: the CRTC shows it). Only the cell drawing sets
+  X, so all of main RAM is the program's.
+- ACCCON bit Y pages the 8 KB HAZEL RAM in at $C000-$DFFF, the filing
+  system's workspace, free once the program is loaded (the MOS's IRQ entry,
+  $E59E, is above it).
+- ROMSEL ($FE30) 4-7 are four 16 KB sideways RAM banks at $8000-$BFFF.
+
+So main RAM (30.5 KB) + HAZEL (8 KB) + one sideways RAM bank (16 KB): about
+54.5 KB, the network build's 50 KB with room to spare, one bank fixed and no
+code banking. (Checked in MAME first: shadow and main RAM apart, HAZEL
+writable, bank 4 writable.)
+
+### The memory map (`c/platform/bbc/bbc.ld`)
+
+| | |
+|---|---|
+| $00-$1F | llvm-mos's imaginary registers |
+| $20-$9F | the zero page: the language's and the Econet's (the MOS is out) |
+| $0E00-$2FFF | low: the start-up, the code that runs with the shadow screen paged in (`bbc.s`: the flush, a cell's drawing, the interrupt), the glyphs and the flush's tables, the constants |
+| $3000-$7FFF | main: code |
+| $8000-$BFFF | sideways RAM bank 4: code that does not fit lower (none yet); the test's recording in banks 5 and 6 |
+| $C000-$DFFF | HAZEL: the variables, the C stack from $E000 down |
+| shadow $3000-$6E7F | the screen, 16,000 bytes |
+
+The linker spills code that does not fit in main into sideways RAM, then
+low (`--enable-non-contiguous-regions`; with LTO the code is one section, so
+the network build will need `-ffunction-sections` for the spill to work).
+What runs or is read while ACCCON's X bit is set (the flush, the interrupt)
+must lie outside $3000-$7FFF: `.text.bbc_low`, `.rodata.bbc_low`,
+`.data.bbc_low` sections, placed first in low memory; the variables are in
+HAZEL anyway.
+
+### Loading
+
+`tools/build_bbc.py` writes `build/bbc/bomber.ssd` (80 tracks, `*OPT 4,3`):
+`!BOOT` (*EXEC'd) runs `*SRLOAD S4 8000 4 Q` when there is code for bank 4,
+the test's `*SRLOAD R5 8000 5 Q` and `R6`, and `*RUN BOMBER`: one file from
+$0E00 (low and main RAM, about 25 KB) that starts at $0E00. The start-up
+(`bbc.s`, `.init.*`) masks the interrupts, pages HAZEL in, selects bank 4,
+copies the zero page's initial values, zeroes the variables; `plat_init`
+then takes the machine: the system and user VIAs' interrupts off, IRQ1V to
+`bbc_irq`, no MOS call afterwards.
+
+## Step 1: local play
+
+`c/platform/bbc/` (`plat_bbc.c`, `bbc.s`, `bbc.ld`, the generated
+`tables.c`), built by `tools/build_bbc.py` (llvm-mos `mos-common-clang -Os
+-mcpu=mos65c02`, our own linker script and start-up as the SDK's `eater`
+target has; the SDK has no BBC target).
+
+- **Screen.** Mode 2 by the CRTC (R6 = 25 rows, the vertical sync moved
+  to centre them, the screen at $3000) and the video ULA ($F4, the palette
+  logical n = colour n). A cell is 4 x 8 pixels, 16 bytes in a row at
+  $3000 + 640 row + 16 column: the left byte's 8 rows, then the right
+  one's. Its glyph (white: every bit of a lit pixel) ANDed with its ink's
+  colour mask (the ink in both pixels' bits); one ink a cell on black, as on
+  the MZ; a paper colour (the title's inverse text) is the glyph inverted.
+  The players' cells in the MZ's player colours (green, yellow, white,
+  blue), `cell_ink` remembering what each cell was drawn in, so
+  `plat_player_colour` redraws only a cell not in that colour already (as
+  the C64's colour RAM keeps a colour). The network's own-player bar
+  (`plat_hud_own`) is the cell inverted in the player's colour.
+- **The glyphs** (`tools/make_bbc_tables.py`): 4 x 8 from the MZ
+  characters: a hand-drawn 3 x 7 font for the letters, digits and the
+  punctuation the screens use; the dot graphics a pixel a dot; the
+  checkers kept; the brick its own pattern (as the Atari's); the rest
+  halved (a pair of pixels lit if either is). 115 glyphs, 1840 bytes.
+  `--halved` halves everything, for comparison: the walls look bolder, the
+  text cannot be read (`build/bbc/cmp_menu.png`, `cmp_bombs.png`: left the
+  build, right halved).
+- **The flush** (`bbc.s`, `bbc_flush_row`): a row's marked groups (title:
+  everything), draw_buf against shadow_vram, a changed cell's 16 bytes
+  unrolled; the shadow screen paged in for the row, the interrupts on. An
+  unchanged cell about 20 cycles, a changed one about 330; a whole new
+  screen (the title, a stage start) about 0.2 s, `input_hold` every 4 rows.
+- **Time.** The system VIA: CA1 (vertical sync) counts `bbc_ticks`
+  (`PLAT_CLOCK`, 12 a quarter second); a frame is 3 of them. T1 every 5 ms
+  counts the tones down; the user VIA's T2, free-running at 1 MHz, is the
+  test's microsecond clock.
+- **Input.** The keyboard read key by key through the system VIA's port A
+  (the scan off: the addressable latch's bit 3 low), several at once.
+
+  | Source | Keys |
+  |---|---|
+  | key set A, "CURSOR AND SPACE" | the cursor keys; SPACE fires (COPY when another player has key set B: "CURSOR AND COPY") |
+  | key set B, "WASD AND E" | W A S D, E fires |
+  | joysticks 1 and 2 | the analogue port's two sticks, read as digital (the ADC's four channels in turn, at its end-of-conversion interrupt), the buttons on PB4/PB5; off until the menu's JOYSTICK row says ANALOGUE (an empty port reads anything) |
+  | text entry (the room code) | the letters and digits; DELETE deletes, RETURN, ESCAPE cancels |
+
+  ESCAPE leaves a match (BREAK is a reset on the BBC).
+- **Sound.** The SN76489 through the system VIA's port A and the latch's
+  bit 0: the MZ's tone dividers as the chip's 10-bit periods (an octave up
+  where too low), voice 0 for the steps, voice 1 for the rest, ended by the
+  5 ms interrupt whatever the game is doing. The keyboard shares the port:
+  a key's read and a tone's three writes mask the interrupts for a few
+  dozen cycles.
+- **The interrupts are never off for long.** Step 2's RS423 at 19,200 baud
+  brings a byte every 520 us into the ACIA's one-byte register, so nothing
+  masks them for more than a few hundred cycles: the flush runs with them
+  on (the interrupt's code and data are in low memory, outside the shadow
+  screen's window).
+
+### Tests
+
+`tools/bbc_test.py` builds each recording with `tools/build_bbc.py --test`
+(`BBC_TEST`: the header compiled in, the records in sideways RAM banks 5
+and 6, 2730 a bank), boots it in MAME (`bbcm`, SHIFT held at power-on),
+replays it from the title with every game frame's hash checked and its work
+timed (from the frame sync to the next, the flush included, in us), and
+reads the figures (`bbc_test`, low memory) through Lua once it is done; the
+machine then stops, the background green (identical, no late frame),
+yellow (some late) or red (a hash differed). `tools/bbc_play.py` plays:
+the title, the menu by the cursor keys (2 players, deathmatch), every key of
+both key sets moving its player out of its corner and back, a bomb from each
+and its fire; screenshots in `build/bbc/` (`title`, `menu`, `game`, `bombs`,
+`fire1`-`fire4`).
+
+Every recording replays with every hash equal: dm4, coop4, dm2, coop1,
+dm2s, coop2s and all 2994 frames of coop2-score.
+
+Frame work in MAME (bbcm, 2 MHz 65SC12), hashing every 16 frames as in a
+network match:
+
+| Recording | Median | 90th percentile | 99th | Mean (flush) | Over 60 ms |
+|---|---|---|---|---|---|
+| dm4 (4 players, deathmatch) | 16.0 ms | 22.7 ms | 34.7 ms | 17.7 (5.2) ms | 1 of 497 |
+| coop4 (4 players) | 17.5 ms | 25.7 ms | 33.9 ms | 20.0 (6.3) ms | 2 of 497 |
+| dm2 (2 players) | 15.7 ms | 17.5 ms | 25.7 ms | 16.5 (5.7) ms | 2 of 497 |
+| coop2-score (2 players, 2994 frames) | 15.7 ms | 19.8 ms | 30.3 ms | 17.7 (5.6) ms | 14 of 2994 |
+| dm4 without the hash (a standalone game) | 14.0 ms | 20.1 ms | 32.9 ms | 15.4 (5.2) ms | 1 of 497 |
+
+The frames over 60 ms are the round and stage starts (the map generation
+and the whole screen drawn again: 0.3-0.37 s), as on the other machines.
+The recordings that hash every frame (coop1, dm2s, coop2s: a test setting)
+take 43-45 ms. So the Master is the fastest 6502 machine of the game (the
+C64 43 ms, the Atari 41): about 40 ms of the 60 are left for the network.
+
+Size (local play, `-Os`): 20.8 KB of code; low memory 5.4 of 8.5 KB, main
+16.5 of 20 KB, HAZEL 4.4 of 8 KB (the C stack in the rest), sideways RAM
+unused; the file BOMBER 25 KB. `tools/check_sizes.py` checks the variables'
+end against 1 KB of soft stack and 1 KB kept free in low memory for the
+RS423 driver (its interrupt code must be there).
+
+## Step 2: the network (plan)
+
+The owner's decision: a Hayes Wi-Fi modem (an ESP8266 or ESP32 with
+Zimodem, stardot's esp8266_modem, FreeFi-232 and the like) on the Master's
+built-in RS423 port at 19,200 baud 8N1, a near-copy of
+`c/platform/atarist/tcp_modem.c` behind `tcp.h` (AT, ATE0, ATNET0,
+ATDT host:port), with `netdev_soft.c` and `ws.c`.
+
+- The driver: the 6850 ACIA at $FE08 by our own IRQ1V handler (received
+  bytes into a ring buffer, in low memory), or the MOS's interrupt-driven
+  RS423 buffers (OSBYTE 2/7/8/&91/&8A/&80) if the MOS stays in for it.
+  RTS/CTS where the cable and the firmware have them, not required.
+- A Sprow Master Ethernet module (OSWORD &C0 sockets) is a possible later
+  second backend.
+- CI: MAME `bbcm -rs423 null_modem -bitb socket.127.0.0.1:PORT` (a TCP
+  client: the fake modem listens first) with a `-cfg_directory` setting the
+  null modem to 19,200; `tools/st_modem.py` gets a TCP-listener mode.
+- Memory: the network build is about 50 KB: main RAM, HAZEL and bank 4.
+
+## The test bench
+
+MAME 0.264 (`/usr/games/mame`; CI may install it with apt) with b-em's ROMs
+(`github.com/stardot/b-em`, `roms/`, which it distributes "in good faith";
+CI may fetch them at a pinned commit), set up in `~/src/bbc-roms` as a
+MAME rompath:
+
+- `bbcm/mos320.ic24`: b-em's `roms/os/mos320.rom` (another dump of MOS 3.20:
+  MAME warns about the checksum, it runs); `bbcm/mos320.cmos`: b-em's
+  `cmos.bin` (DFS, BASIC);
+- `saa5050/saa5050`: the teletext character ROM, made from b-em's
+  `src/m7makechars.c` (960 bytes: 96 characters of 10 rows of 5 bits).
+
+`tools/bbc_test.py` and `tools/bbc_play.py` run MAME headless
+(`-video none`, SDL's dummy drivers, `nice`), with their own nvram and cfg
+directories (a saved CMOS changes the boot), keys pressed through the
+keyboard's ioport fields (MAME's `natkeyboard` typed shifted digits into
+BASIC). Variables: `MAME`, `BBC_ROMS`, `LLVM_MOS`.
+
+b-em itself would need Allegro 5 (`sudo apt install liballegro5-dev
+liballegro-acodec5-dev liballegro-audio5-dev liballegro-dialog5-dev
+liballegro-image5-dev`); MAME is enough.
