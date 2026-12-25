@@ -80,13 +80,16 @@ cm_7:
  * of four cells marked in dirty[].map are copied from the map (their bits
  * move to .scr); the status row is merged (the idea: Milan Stava's ESP-01
  * port). A row without marks costs about 60 T-states. */
+/* composite_frame's variables: in the variables, not in its code (a build that runs from ROM loses writes into its code) */
+static uint16_t cf_delta;
+static uint8_t cf_hi;
 void composite_frame(void) __naked {
   __asm
     ld   hl,_draw_buf       ; the distance from a map cell to its picture cell
     ld   de,_map_layer
     or   a
     sbc  hl,de
-    ld   (cf_delta),hl
+    ld   (_cf_delta),hl
     ld   hl,_dirty
     ld   de,_map_layer      ; the first cell of the row in the map
     ld   b,24
@@ -139,7 +142,7 @@ cf_grp:                     ; HL = &dirty[row].map + 1, DE = the row in the map
     or   b
     ld   (hl),a
     ld   a,b
-    ld   (cf_hi),a
+    ld   (_cf_hi),a
     ld   a,c
     ex   de,hl              ; HL = the row in the map
     push hl
@@ -147,7 +150,7 @@ cf_grp:                     ; HL = &dirty[row].map + 1, DE = the row in the map
     pop  hl
     ld   bc,32
     add  hl,bc
-    ld   a,(cf_hi)
+    ld   a,(_cf_hi)
     call cf_byte            ; groups 8-9
     pop  hl
     pop  de
@@ -166,7 +169,7 @@ cf_bit:
 cf_copy:
     push af
     push hl
-    ld   de,(cf_delta)
+    ld   de,(_cf_delta)
     add  hl,de
     ex   de,hl
     pop  hl
@@ -178,8 +181,6 @@ cf_copy:
     pop  af
     jr   nz,cf_bit
     ret
-cf_delta: defw 0
-cf_hi:   defb 0
   __endasm;
 }
 
