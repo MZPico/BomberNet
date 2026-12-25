@@ -130,10 +130,14 @@ static uint8_t playing(uint8_t input) {            /* a player of the menu plays
  * (their timers must run out before they start again) and only for a joystick a player plays with;
  * plat_joy (the frame's read) takes what they read last. */
 static uint8_t pdl_lo, pdl_hi, pdl_tick = 0x80;
+uint8_t a2_pdl_room = 1;                            /* plat_frame_sync: a TV field or more of the wait is left */
+static uint8_t pdl_skipped;
 static void read_paddles(void) {
   uint16_t p;
   if (joy_type == JOY_NONE || (!playing(INPUT_JOY1) && !playing(INPUT_JOY2))) return;
   if ((uint8_t)(a2_ticks - pdl_tick) < 2) return;
+  if (!a2_pdl_room && !pdl_skipped) { pdl_skipped = 1; return; }   /* a frame near late: last frame's, once */
+  pdl_skipped = 0;
   p = a2_paddles();                                 /* (1.9 ms) */
   pdl_lo = (uint8_t)p; pdl_hi = (uint8_t)(p >> 8);
   pdl_tick = a2_ticks;
@@ -186,6 +190,7 @@ void plat_frame_sync(void) {                        /* 60 ms: 3 PAL fields, or 4
   a2_poll();
   if (a2_ntsc) { need = (ntsc_step & 1) ? 3 : 4; if (++ntsc_step == 5) ntsc_step = 0; }
   target = (uint8_t)(last_tick + need);
+  a2_pdl_room = (uint8_t)(target - a2_ticks) >= 2 && (uint8_t)(target - a2_ticks) < 0x80;   /* (the paddles: 1.9 ms) */
 #ifdef APPLE2_TEST
   a2_test.ticks += (uint8_t)(a2_ticks - tick_seen); tick_seen = a2_ticks;
   if (timing) {
@@ -200,6 +205,7 @@ void plat_frame_sync(void) {                        /* 60 ms: 3 PAL fields, or 4
   do { input_hold(); a2_poll(); }                   /* the keys pressed meanwhile (core/input.c), also after a late */
   while ((uint8_t)(target - a2_ticks) < 0x80 && a2_ticks != target);   /* frame, which does not wait */
   last_tick = a2_ticks;
+  a2_pdl_room = 1;                                  /* (the title, the lobby: no frame to keep) */
   a2_tone_played = 0;                               /* a new frame: one tone again */
 }
 
@@ -247,10 +253,10 @@ static uint8_t expand(uint8_t g, uint8_t colour, uint8_t odd) {
 }
 
 /* expand() as tables, by colour (A2_WHITE..A2_BLUE, from 1), column parity and glyph row (plat_init) */
-static uint8_t exp_tab[5][2][128];
+__attribute__((section(".lcbss"))) static uint8_t exp_tab[5][2][128];
 /* the colour each cell was drawn in by plat_player_colour and the status line's (1-5, | 0x40 inverse),
  * 0: as the flush draws it, which clears it (apple2.s): a cell already in its colour is not drawn again */
-uint8_t a2_col[SCREEN_CELLS];
+__attribute__((section(".lcbss"))) uint8_t a2_col[SCREEN_CELLS];
 
 static void make_exp(void) {
   uint8_t c, o, g;

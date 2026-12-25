@@ -22,6 +22,33 @@
         .set fl_c, 0x30         ; a2_col's row: a drawn cell's colour forgotten (plat_apple2.c)
         .set vbl_in, 0x32       ; 1: in a blank already counted
 
+; Before the C runtime zeroes .bss (.init.200; after the soft stack, .init.100): the language
+; card's RAM on (bank 2, read and write: $C083 read twice), the tables that load where .bss
+; comes copied up to it (apple2.ld). The init sections run one after the other: no RTS.
+        .section .init.150,"ax",@progbits
+        lda 0xc083
+        lda 0xc083
+        lda #<__lcdata_load
+        sta __rc2
+        lda #>__lcdata_load
+        sta __rc3
+        lda #0x00
+        sta __rc4
+        lda #0xd0
+        sta __rc5
+        ldx #>(__lcdata_size + 255)
+        beq 2f
+        ldy #0
+1:      lda (__rc2),y
+        sta (__rc4),y
+        iny
+        bne 1b
+        inc __rc3
+        inc __rc5
+        dex
+        bne 1b
+2:
+
         .section .bss.a2_clock,"aw",@nobits
         .global a2_ticks
 a2_ticks: .zero 1
@@ -370,6 +397,23 @@ __wrap_composite_frame:
         jsr a2_poll
         jsr __real_composite_frame
         jmp a2_poll
+
+; mark_tile, mark_blast, mark_rows (c/cpu/6502/loops.s): the clock looked at first (the game's
+; functions that call them are inlined into long stretches); in full only in a blank
+        .macro  wrap_poll name
+        .section .text.__wrap_\name,"ax",@progbits
+        .global __wrap_\name
+__wrap_\name:
+        bit 0xc019
+        bmi 1f
+        pha
+        jsr a2_poll
+        pla
+1:      jmp __real_\name
+        .endm
+        wrap_poll mark_tile
+        wrap_poll mark_blast
+        wrap_poll mark_rows
 
 ; ---- memcpy, memcmp, __memset (llvm-mos's are weak): 13-16 cycles a byte, the clock polled every page ----
 ; (llvm-mos's convention: the pointers in __rc2/3 and __rc4/5, a size_t in A/X; __memset: the value

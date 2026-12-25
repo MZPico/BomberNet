@@ -8,6 +8,7 @@
 #define A2_ORANGE 4
 #define A2_BLUE   5
 #define A2_HOLLOW 0x80       /* players 3 and 4: the blocks' centres cut out (a monochrome monitor) */
+#define A2_LC __attribute__((section(".lcdata")))   /* in the language card's RAM (apple2.ld) */
 extern const uint8_t a2_glyphs[1656];
 extern const uint8_t a2_game_glyph[256], a2_game_colour[256], a2_title_glyph[256], a2_title_colour[256];
 #endif

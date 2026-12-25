@@ -121,6 +121,12 @@ class AppleWin:
         self._ctf.value = (self._ctf.value + done) % self._cpf()
         return done
 
+    def sync(self):
+        """Main memory as the CPU sees it now, after step() (a frame brings it up to date by itself): the
+        emulator's dirty pages back to the image self.ram shows (MemGetBankPtr(0, true))."""
+        f = getattr(self.lib, '_Z13MemGetBankPtrjb'); f.restype = C.c_void_p; f.argtypes = [C.c_uint, C.c_bool]
+        f(0, True)
+
     def _s(self, s):
         b = self._strings.get(s)
         if b is None: b = self._strings[s] = C.create_string_buffer(s.encode())

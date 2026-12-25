@@ -52,7 +52,7 @@ def colours(t, title):
 
 
 def table(name, vals):
-    s = f'const uint8_t {name}[{len(vals)}] = {{\n'
+    s = f'A2_LC const uint8_t {name}[{len(vals)}] = {{\n'
     for i in range(0, len(vals), 16): s += '  ' + ', '.join(f'0x{v:02x}' for v in vals[i:i + 16]) + ',\n'
     return s + '};\n\n'
 
@@ -77,6 +77,7 @@ with open(os.path.join(cdir, 'tables.h'), 'w') as f:
 #define A2_ORANGE {ORANGE}
 #define A2_BLUE   {BLUE}
 #define A2_HOLLOW 0x{HOLLOW:02x}       /* players 3 and 4: the blocks' centres cut out (a monochrome monitor) */
+#define A2_LC __attribute__((section(".lcdata")))   /* in the language card's RAM (apple2.ld) */
 extern const uint8_t a2_glyphs[{len(rows)}];
 extern const uint8_t a2_game_glyph[256], a2_game_colour[256], a2_title_glyph[256], a2_title_colour[256];
 #endif
