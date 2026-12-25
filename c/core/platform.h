@@ -86,8 +86,8 @@ void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) ASM_AR
 void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) ASM_ARGS;
                          /* after the flush, a network match only: status-line cells x..x+n-1, the entry of a
                           * player on this machine (OWN, game.h), as a bar in the player's colour (inverse video in
-                          * it where the platform has that); cells x-1 and x+n are blank. After that player's
-                          * plat_hud_colour (its lives, the last two cells). */
+                          * it where the platform has that); cells x-1 and x+n are blank. Instead of that player's
+                          * plat_hud_colour: its lives (the last two cells) are in the bar too, written once. */
 
 /* ---- optional assembly versions of core loops (plat_config.h: PLAT_ASM_*) ---- */
 void composite_map(void);                      /* non-space map cells over draw_buf */

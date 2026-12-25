@@ -109,8 +109,9 @@ extern uint16_t host_syncs;
  * in the bomb's colour (the cells that show it: not another figure over it); every other cell in its
  * code's colour, but for a drop pose's frame (the bomb's colour, in the four cells of its player) and
  * a death frame (its player's colour); a colour left from an earlier frame fails too. The status
- * line's own entries in their bars, the others not. Counted, and printed at the end. SIM_OWN_LONG=1:
- * the blink goes on all through the recording (where figures meet). */
+ * line's own entries in their bars (each cell once: no plat_hud_colour for them), the others not.
+ * Counted, and printed at the end. SIM_OWN_LONG=1: the blink goes on all through the recording
+ * (where figures meet). */
 static unsigned long own_frames, own_blinks, own_bad, own_bars, own_stray;
 static uint8_t painted[SCREEN_CELLS];       /* plat_player_colour's cells since the last check: 80h | its argument */
 static void own_check(void) {
@@ -281,6 +282,11 @@ void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {
 
 void plat_hud_colour(uint8_t x, uint8_t n, uint8_t player, uint8_t blank) {
   (void)blank;
+  if (host_own >> player & 1) {            /* an own entry's lives plain before its bar: a flicker where the
+                                              screen is drawn directly (core/bomber.c hud_colours) */
+    if (own_bad < 5) printf("own: frame %u, player %u's lives drawn plain under its bar\n", frame_no, player);
+    own_bad++;
+  }
   for (; n; n--, x++) plat_player_colour(x, HUD_ROW, player);
 }
 
