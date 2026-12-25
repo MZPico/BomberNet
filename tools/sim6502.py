@@ -28,7 +28,8 @@ c = os.path.join(ROOT, 'c')
 src = [f'{c}/core/{n}.c' for n in ('bomber', 'netplay', 'data', 'map', 'game', 'input', 'video', 'enemy', 'bomb', 'player')]
 src += [f'{c}/platform/mz/tables.c', f'{c}/platform/sim6502/plat_sim6502.c']
 xflags = os.environ.get('CFLAGS6502', '').split()
-if '-DSIM_ASM' in xflags: src += [f'{c}/cpu/6502/loops.s', f'{c}/platform/sim6502/flush.s']
+if '-DSIM_ASM' in xflags:                  # SIM_HGR: the flush as an Apple II's hi-res screen takes it (flush_hgr.s)
+    src += [f'{c}/cpu/6502/loops.s', f'{c}/platform/sim6502/' + ('flush_hgr.s' if '-DSIM_HGR' in xflags else 'flush.s')]
 if '-DSIM_NET' in xflags or any(x.startswith('-DSIM_SLOTS') for x in xflags):
     src += [f'{c}/common/netdev_soft.c', f'{c}/common/ws.c', f'{c}/platform/sim6502/tcp_fake.c']
 else: src += [f'{c}/common/netdev_none.c']
