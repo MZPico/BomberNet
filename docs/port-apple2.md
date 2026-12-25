@@ -46,18 +46,21 @@ reads the program's blocks through the same firmware's ProDOS block driver
 takes the machine (restart to leave it). A Disk II floppy would need a
 loader for its 256-byte boot sector.
 
-**Memory** (64 KB, the language card unused so far):
+**Memory** (64 KB):
 
 | | |
 |---|---|
+| $0020-$0032 | the flush's line pointers and the clock's state (the monitor's, no ROM runs) |
 | $0060-$00FF | the compiler's zero page |
 | $0800-$09FF | the boot block, while loading |
 | $0A00-$19FF | the screen bytes of every code (4 KB, made at each switch between title and game) |
 | $1A00-$1FFF | the C stack (from $2000 down) |
 | $2000-$3FFF | hi-res page 1 |
-| $4000-$B44E | the program: 24.2 KB loaded and its variables (the test build to $BD5C) |
-| $B44F-$BEFF | free: 2.7 KB ($BF00-$BFFF: llvm-mos's start-up code writes ProDOS's global page there) |
-| $D000-$FFFF | the language card's 16 KB: free (step 2's network code goes there) |
+| $4000-$AEBA | the program: 27.7 KB loaded (with the 2.6 KB of tables for the language card) and its variables (the test build to $B750) |
+| $AEBB-$BEFF | free: 4.1 KB ($BF00-$BFFF: llvm-mos's start-up code writes ProDOS's global page there) |
+| $D000-$DA77 | language card bank 2: the glyphs and the code tables (`.lcdata`, copied up at the start, `apple2.s` `.init.150`) |
+| $DA78-$E35F | the colours drawn a cell (`a2_col`) and the expansion tables (`.lcbss`) |
+| $E360-$FFFF | free: 7.8 KB (and bank 2's second 4 KB at $D000: step 2's network code) |
 | auxiliary $0800-$BFFF | the test's recording and frame figures (the test build only) |
 
 **The screen**, look A: hi-res page 1, 40 x 24 cells of 7 x 8 pixels. A
@@ -104,17 +107,21 @@ its first tone, at a third of its length (`PLAT_TONE_BUSY`).
 (`$C019`, bit 7 low during the blank: 4.4 ms of 16.7 on NTSC, 7.8 of 20 on
 PAL) is polled, and a blank counts when a poll sees it begin (`a2_poll`,
 `PLAT_CLOCK a2_ticks`). A frame is 3 fields on PAL, 4,3,4,3,4 on NTSC; the
-rate is measured at the start (about 484 loops of `a2_wait` a field on
-NTSC, 577 on PAL). A blank that no poll sees makes its frame a field longer,
+rate is measured at the start (about 530 loops of `a2_wait` a field on
+NTSC, 632 on PAL). A blank that no poll sees makes its frame a field longer,
 so the polls must come less than a blank apart. They are: the flush every group of changed cells (a title row every 8 cells), the frame's wait, the tones' clicks, the platform's own `memcpy`,
-`memset` and `memcmp` (llvm-mos's are weak; every 128 bytes), every
+`memset` and `memcmp` (llvm-mos's are weak; assembly, every page), every
 function of the game (`-finstrument-function-entry-bare`: `a2_poll` is
-`__cyg_profile_func_enter_bare`), `composite_frame` (linked with
-`--wrap`) and `hash_run`: the state hash's byte loop, new in
+`__cyg_profile_func_enter_bare`), `composite_frame`, `mark_tile`,
+`mark_blast` and `mark_rows` (linked with `--wrap`: at `-O2` the game's
+functions that call them are inlined into long stretches) and `hash_run`: the state hash's byte loop, new in
 `c/cpu/6502/loops.s` (`PLAT_ASM_HASH`; assembled with `CPU_POLL` it calls
-`cpu_poll` every 32 bytes; the C version's loop over the records missed
+`cpu_poll` after every 32 bytes; the C version's loop over the records missed
 NTSC's short blank). Checked by the replay test, which compares the blanks
-the program counted with the fields that passed (below). The IIc and the
+the program counted with the fields that passed (below), and by
+`tools/apple2_profile.py --missed`, which tells the blanks no poll saw and
+where the CPU was during them (coop4 on NTSC: 5 of 1462, at the round
+starts). The IIc and the
 IIgs (the flag's sense inverted) are untested.
 
 ## The test bench
@@ -141,37 +148,59 @@ passed (the emulator's cycles) against the blanks the program counted.
 
 All seven recordings replay with equal hashes on PAL and on NTSC
 (December 2026; 0 mismatches; the blanks counted equal the fields that
-passed, to the test's reading of about ten fields):
+passed, to the test's reading of about ten fields).
 
-| recording | PAL work median / p90 | late (over 60 ms) | NTSC work median / p90 | late |
+## Step 1b: the frame within 60 ms
+
+Step 1 overran in busy 4-player games (13-19 % of their frames over 60
+ms). `tools/apple2_profile.py` samples the 6502's program counter every 97
+cycles (AppleWin's `CpuExecute` called from Python in small steps) and
+gives each function's cycles a frame; what it showed, and what was done:
+
+- the C byte loops of `memcpy`, `memset`, `memcmp` (about 18 cycles a
+  byte): in assembly, 13-16;
+- `hash_run` (9 %): in blocks of 32 bytes with `hh` in the zero page;
+- the flush's line pointers and state in the zero page ($20-$32), no
+  callee-saved registers to save; its polls in full only in a blank;
+- the colouring after the flush (`draw_cell`, 5 %): no redraw of a cell
+  the flush drew in the colour asked, nor of a status cell already in it;
+- the paddles (1.9 ms): read in the frame's wait only, and once skipped
+  in a frame with less than a TV field left;
+- the game's busiest C (`core/game.c`, `enemy.c`, `bomb.c`, `player.c`)
+  at `-O2` (`A2_HOT`), the rest at `-Os`: 4.7 KB more, which the language
+  card's RAM made room for (the tables and two buffers moved there).
+
+Late frames (over 60 ms) and the work a frame, before (step 1) and after:
+
+| recording | PAL step 1 | PAL step 1b: median / p90, late | NTSC step 1 | NTSC step 1b |
 |---|---|---|---|---|
-| dm4 (4 players, deathmatch) | 39.7 / 51.8 ms | 67 of 463 | 39.5 / 53.6 ms | 59 of 461 |
-| coop4 (4 players) | 43.2 / 55.7 ms | 88 of 461 | 43.3 / 56.7 ms | 92 of 461 |
-| dm2 (2 players) | 33.6 / 43.6 ms | 6 of 461 | 33.5 / 42.6 ms | 10 of 462 |
-| coop2-score (2 players, 2962 frames) | 36.9 / 47.6 ms | 168 of 2962 | 36.7 / 47.2 ms | 189 of 2962 |
-| coop1, coop2s, dm2s | hash every frame: a test setting | all late (as on the Atari) | | |
+| dm4 (4 players, deathmatch) | 67 of 463 | 32.2 / 45.9 ms, 10 of 462 (2.2 %) | 59 of 461 | 32.0 / 46.4 ms, 12 of 461 (2.6 %) |
+| coop4 (4 players) | 88 of 461 | 35.6 / 50.7 ms, 7 of 462 (1.5 %) | 92 of 461 | 36.6 / 49.0 ms, 17 of 462 (3.7 %) |
+| dm2 (2 players) | 6 of 461 | 27.9 / 33.2 ms, 3 of 461 | 10 of 462 | 27.6 / 32.9 ms, 2 of 463 |
+| coop2-score (2 players, 2962 frames) | 168 | 30.2 / 41.7 ms, 20 (0.7 %) | 189 | 29.7 / 41.3 ms, 34 (1.1 %) |
+| coop1, coop2s, dm2s | hash every frame: a test setting, all or most late (as on the Atari) | | | |
 
-**So the frame overruns** in busy 4-player games: about 15 % of their
-frames are over 60 ms, 6 % in coop2-score (the C64: 1 %), 2-player games fit. Where the time
-goes (the program counter sampled, dm4): the game's own code and the
-composite about half, the flush 12 %, the state hash 9 %, the colouring of
-the players and the status line 5 %, the joystick's paddles 3 %, the polls
-about 3 %. The ways to win time: the flush with self-modified absolute
-stores (8 cycles a cell less), the colouring in assembly, `hash_run`
-faster, `-O2` for the hottest files (the test build has no room for `-O2`
-as a whole), the hash period. Step 2 adds the network's work (about 1 ms of
-code a frame on the Atari) and SmartPort's transfers.
+The C64 has 1-1.4 % (dm4: 7 of 499, coop4: 5 of 499). On PAL the Apple II
+is there or near; on NTSC a frame of 3 fields (of 4,3,4,3,4) has 50 ms,
+which a busy 4-player frame passes more often. The late ones are the round
+and stage starts (map generation) and the busiest frames. What is left, by
+the profile (coop4): the flush 9 %, the hash 7 %, the composite 7 %, the
+game's C about 20 %, the tones 3 % (the speaker is the CPU), the paddles 3-4 %.
+
+**CI**: `.github/workflows/emulators.yml`'s `apple2` job builds AppleWin's
+libretro core (`tools/ci/applewin.sh`: the commit `APPLEWIN_COMMIT` of
+`tools/ci/toolchains.env`, the patch applied, cached by both) and replays
+every recording on PAL and on NTSC side by side (`tools/ci/par.py`, each
+with a second chance); a hash that differs or a replay that stalls fails it.
 
 ## Open
 
-- The frame overruns in busy 4-player games (above).
+- Busy 4-player frames on NTSC: 2.6-3.7 % late (above).
 - Joystick 2's splitter wiring (paddles 2 and 3, button 2) is the common
   one but untested; AppleWin's libretro core has one joystick.
 - A Disk II floppy image (a 256-byte boot loader of its own).
 - The IIc's and the IIgs's vertical blank (the IIgs's flag is inverted,
   the IIc's is its interrupt's) and a real machine.
-- CI: the build and its size in the `mos` build job; the replay test needs
-  AppleWin built in CI (about 10 minutes, cacheable), not yet.
 
 ## Before the decisions: the measurements behind them
 
