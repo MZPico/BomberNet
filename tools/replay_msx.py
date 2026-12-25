@@ -55,15 +55,16 @@ set recs [list {recs}]
 set flushes 0; set k 0; set mism 0; set started 0; set msgs ""; set times ""; set t0 0; set tf 0; set flushed 0; set g0 0
 proc finish {{}} {{
   global k mism msgs times outdir
-  set o [open $outdir/result.txt w]; puts $o "$msgs"; puts $o "too fast VRAM accesses: $::toofast"; puts $o [format "game frames with a tone sounding at the flush: %d (mixer %02x)" $::tones $::mixer]; if {{$::pg}} {{puts $o [format "flush: groups %d (composed %d) %.1f ms in composing, %.1f ms in all" $::pg $::pc [expr {{$::tc*1000}}] [expr {{$::tfl*1000}}]]}}; puts $o "done: $k frames compared, $mism mismatches"; close $o
+  set o [open $outdir/result.txt w]; puts $o "$msgs"; puts $o "too fast VRAM accesses: $::toofast"; puts $o [format "game frames with a tone sounding at the flush: %d (mixer %02x)" $::tones $::mixer]; if {{$::pg}} {{puts $o [format "flush: groups %d (composed anew %d) %.1f ms from a group to its output, %.1f ms in all" $::pg $::pnew [expr {{$::tc*1000}}] [expr {{$::tfl*1000}}]]}}; puts $o "done: $k frames compared, $mism mismatches"; close $o
   set o [open $outdir/times.txt w]; puts $o $times; close $o
+  set o [open $outdir/trace.txt w]; puts $o $::trace; close $o
   set o [open $outdir/pcs.txt w]; puts $o $::pcs; close $o
   exit
 }}
 proc rd16 {{a}} {{ expr {{[debug read memory $a] | ([debug read memory [expr {{$a + 1}}]] << 8)}} }}
 proc step {{}} {{
   global flushes k mism started recs msgs tf outdir
-  set tf [machine_info time]; set ::flushed 1
+  set tf [machine_info time]; set ::flushed 1; set ::inflush 1
   incr flushes
   if {{$flushes == 4}} {{
     {w(sym['menu_mode'], [mode])}; {w(sym['menu_players'], [nplayers])}; {w(sym['menu_inputs'], list(inputs))}
@@ -94,16 +95,16 @@ proc step {{}} {{
 proc tick {{}} {{ global t0; set t [machine_info time]; if {{$::started && $t0 > 0}} {{ append ::times "p [expr {{($t - $t0) * 1000}}]\\n" }}; set t0 $t; set ::inwork 1 }}
 proc work {{}} {{
   global t0 times started; set ::inwork 0
-  if {{$started && $t0 > 0 && $::flushed && ![debug read memory {sym['title_mode']}]}} {{ set ::flushed 0; append times "w [expr {{([machine_info time] - $t0) * 1000}}]\\n" }}
+  if {{$started && $t0 > 0 && $::flushed && ![debug read memory {sym['title_mode']}]}} {{ set ::flushed 0; append times "w [expr {{([machine_info time] - $t0) * 1000}}] $::k\\n" }}
 }}
 proc fend {{}} {{
-  global tf times started
+  global tf times started; set ::inflush 0
   if {{$started && ![debug read memory {sym['title_mode']}]}} {{ set g [debug read memory {sym['msx_groups']}]; append times "f [expr {{([machine_info time] - $tf) * 1000}}]\\ng [expr {{($g - $::g0) & 255}}]\\n" }}; set ::g0 [debug read memory {sym['msx_groups']}]
 }}
-set pcs ""; set inwork 0
-proc sample {{}} {{ if {{$::started && $::inwork}} {{ append ::pcs "[reg pc] " }}; after time 0.00031 sample }}
+set pcs ""; set inwork 0; set inflush 0; set trace ""; set tt 0
+proc sample {{}} {{ if {{$::started && $::inwork && (!{1 if os.environ.get("SAMPLE") == "flush" else 0} || $::inflush)}} {{ append ::pcs "[expr {{[reg pc] < 0x4000 && ([debug read ioports 0xa8] & 3) != ([debug read memory 0xf341] & 3) ? 65535 : [reg pc]}}]:$::k " }}; after time 0.00031 sample }}
 {'after time 1 sample' if SAMPLE else ''}
-set tones 0; set mixer 0; set toofast 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
+set tones 0; set mixer 0; set toofast 0; set pnew 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
 proc pgroup {{}} {{ incr ::pg; set ::tg [machine_info time] }}
 proc psend {{}} {{ if {{$::tg > 0}} {{ incr ::pc; set ::tc [expr {{$::tc + [machine_info time] - $::tg}}]; set ::tg 0 }} }}
 proc pend {{}} {{ set ::tfl [expr {{$::tfl + [machine_info time] - $::tf}}] }}
@@ -112,8 +113,9 @@ set VDP.too_fast_vram_access_callback toofast
 debug set_bp {sym['flush_screen']} {{}} {{step}}
 {f"debug set_watchpoint write_mem {sym['last_tick']} {{}} {{tick}}" if TIMES or SAMPLE else ''}
 {f"debug set_bp {sym['plat_frame_sync']} {{}} {{work}}" if TIMES or SAMPLE else ''}
-{f"debug set_bp {sym['msx_flush_end']} {{}} {{fend}}" if TIMES else ''}
-{('debug set_bp ' + str(z88dk_sym(mapf, 'fm_group')) + ' {} {pgroup}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_send')) + ' {} {psend}; debug set_bp ' + str(sym['msx_flush_end']) + ' {} {pend}') if PROF else ''}
+{f"debug set_bp {sym['msx_flush_end']} {{}} {{fend}}" if TIMES or SAMPLE else ''}
+{('debug set_bp ' + str(z88dk_sym(mapf, 'fm_group')) + ' {} {pgroup}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_send')) + ' {} {psend}; debug set_bp ' + str(z88dk_sym(mapf, 'fg_new')) + ' {} {incr ::pnew}; debug set_bp ' + str(sym['msx_flush_end']) + ' {} {pend}') if PROF else ''}
+{''.join('debug set_bp ' + str(z88dk_sym(mapf, n)) + ' {} {if {$::k >= ' + os.environ.get('TRACE', '0') + ' && $::k < ' + os.environ.get('TRACE', '0') + ' + 2} { set t [machine_info time]; append ::trace "' + n + ' [format %.0f [expr {($t - $::tt) * 3579545}]]\\n"; set ::tt $t }}\n' for n in ['fm_group', 'fg_new', 'fg_send', 'fm_out24', 'fm_rows0', '_msx_flush_end', '_flush_screen', 'fg_col', 'fm_prep']) if os.environ.get('TRACE') else ''}
 after time 3000 {{ global msgs; append msgs "TIMEOUT (3000 s of MSX time)\\n"; finish }}
 '''
 import tempfile
@@ -136,15 +138,25 @@ if TIMES:
     fl = [float(l.split()[1]) for l in t if l.startswith('f ')]; gl = [int(l.split()[1]) for l in t if l.startswith('g ')]
     by = {}
     for f_, g_ in zip(fl, gl): by.setdefault(min(g_, 12), []).append(f_)
+    if os.environ.get('LATE_LIST'):
+        ws = [l.split() for l in t if l.startswith('w ')]
+        print('late frames (work, flush, groups):', [(round(float(w_[1])), round(fl[i]) if i < len(fl) else None, gl[i] if i < len(gl) else None) for i, w_ in enumerate(ws) if float(w_[1]) > 60])
     print('flush by groups drawn (median ms): ' + ', '.join(f'{g_}: {sorted(v)[len(v) // 2]:.1f}' for g_, v in sorted(by.items())))
+if os.environ.get('TRACE'): print(' | '.join(open(os.path.join(outdir, 'trace.txt')).read().split('\n')))
 if SAMPLE:
     import re, collections
     syms = sorted((int(m.group(2), 16), m.group(1)) for m in (re.match(r'(\S+)\s+= \$([0-9A-F]+) ; addr, \w+, , \S+, code', l) for l in open(mapf)) if m)
     import bisect
     addrs = [a for a, _ in syms]
-    pcs = [int(x) for x in open(os.path.join(outdir, 'pcs.txt')).read().split()]
-    c = collections.Counter(syms[bisect.bisect_right(addrs, pc) - 1][1] if pc >= addrs[0] else f'{pc:04x}' for pc in pcs)
-    for n, k in c.most_common(25): print(f'{k * 100 / len(pcs):5.1f} %  {n}')
+    pk = [tuple(int(y) for y in x.split(':')) for x in open(os.path.join(outdir, 'pcs.txt')).read().split()]
+    late = set()
+    if os.environ.get('SAMPLE_LATE'):   # only the frames whose work ran over 60 ms
+        for l in open(os.path.join(outdir, 'times.txt')).read().split('\n'):
+            if l.startswith('w ') and float(l.split()[1]) > 60: late.add(int(l.split()[2]))
+        pk = [x for x in pk if x[1] in late or x[1] - 1 in late]
+    pcs = [x[0] for x in pk]
+    c = collections.Counter('(the BIOS, page 0 switched: its interrupt routine)' if pc == 65535 else syms[bisect.bisect_right(addrs, pc) - 1][1] if pc >= addrs[0] else f'{pc:04x}' for pc in pcs)
+    for n, k in c.most_common(int(os.environ.get("TOP", "25"))): print(f'{k * 100 / len(pcs):5.1f} %  {n}')
 if SHOT and os.path.exists(os.path.join(outdir, 'vram.bin')):
     openmsx.screen2_png(open(os.path.join(outdir, 'vram.bin'), 'rb').read(), SHOT)
     print('screenshot:', SHOT)
