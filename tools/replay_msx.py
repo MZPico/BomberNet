@@ -14,7 +14,7 @@ headless and unthrottled.
   TIMES=1        the frame's work (from the frame sync's tick to its next call) and the flush, in ms
   SHOT=file.png  the screen at game frame SHOT_AT (default 200, or the last)
 """
-import os, sys
+import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_sizes import z88dk_sym
 import openmsx
@@ -75,7 +75,7 @@ proc step {{}} {{
   }}
   if {{$flushes < 4}} return
   if {{[debug read memory {sym['title_mode']}]}} {{
-    if {{$started}} finish
+    if {{$started}} {{ append msgs "back on the title\\n"; finish }}
     return
   }}
   if {{!$started}} {{ set started 1; keymatrixup 8 0x01 }}
@@ -145,7 +145,14 @@ if SAMPLE:
     pcs = [int(x) for x in open(os.path.join(outdir, 'pcs.txt')).read().split()]
     c = collections.Counter(syms[bisect.bisect_right(addrs, pc) - 1][1] if pc >= addrs[0] else f'{pc:04x}' for pc in pcs)
     for n, k in c.most_common(25): print(f'{k * 100 / len(pcs):5.1f} %  {n}')
-if SHOT:
+if SHOT and os.path.exists(os.path.join(outdir, 'vram.bin')):
     openmsx.screen2_png(open(os.path.join(outdir, 'vram.bin'), 'rb').read(), SHOT)
     print('screenshot:', SHOT)
-sys.exit(0 if res.endswith(' 0 mismatches') else 1)
+elif SHOT: print('no screenshot: the replay ended before game frame', shot_at)
+m = re.search(r'done: (\d+) frames compared, (\d+) mismatches', res)
+fast = re.search(r'too fast VRAM accesses: (\d+)', res)
+ok = (m and (int(m.group(1)) == len(records) or 0 < int(m.group(1)) and 'back on the title' in res)   # (a recording may outlast its match)
+      and m.group(2) == '0' and 'TIMEOUT' not in res
+      and fast and fast.group(1) == '0')
+if not ok: print(f'FAIL: wanted the {len(records)} frames (or the match to its end) compared, no mismatch, no timeout, no too fast VRAM access')
+sys.exit(0 if ok else 1)

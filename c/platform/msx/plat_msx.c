@@ -19,7 +19,11 @@
  * network ROM needs (step 2). It reads the VDP's status and the PSG's
  * joystick registers and scans the keyboard, so every two-step port
  * access here (a VRAM address, a PSG register, a keyboard row) runs with
- * interrupts off.
+ * interrupts off. The wipe after clear_buffers streams its 12 KB with
+ * interrupts on (only its address is set with them off: the status read
+ * does not move the VRAM address), so that JIFFY keeps counting; an
+ * interrupt hook that wrote to the VDP (none does on the MSX1) would
+ * break it.
  */
 #include <stdint.h>
 #include <string.h>
