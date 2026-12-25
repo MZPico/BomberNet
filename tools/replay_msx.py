@@ -108,7 +108,7 @@ set tones 0; set mixer 0; set toofast 0; set pnew 0; set pg 0; set pc 0; set tc 
 proc pgroup {{}} {{ incr ::pg; set ::tg [machine_info time] }}
 proc psend {{}} {{ if {{$::tg > 0}} {{ incr ::pc; set ::tc [expr {{$::tc + [machine_info time] - $::tg}}]; set ::tg 0 }} }}
 proc pend {{}} {{ set ::tfl [expr {{$::tfl + [machine_info time] - $::tf}}] }}
-proc toofast {{args}} {{ incr ::toofast }}
+proc toofast {{args}} {{ incr ::toofast; append ::msgs [format "too fast VRAM access at PC %04x, frame %d\\n" [reg pc] $::k] }}
 set VDP.too_fast_vram_access_callback toofast
 debug set_bp {sym['flush_screen']} {{}} {{step}}
 {f"debug set_watchpoint write_mem {sym['last_tick']} {{}} {{tick}}" if TIMES or SAMPLE else ''}
