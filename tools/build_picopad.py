@@ -26,7 +26,7 @@ preview, from a desktop screenshot). It prints the flash and RAM each build
 takes and fails over the budgets (the flash after the loader; 64 KB of the RAM
 kept for the heap and the stacks).
 --semi: the core and plat_picopad.c by arm-none-eabi-gcc for the Cortex-M0+
-with hw_semi.c (newlib's semihosting), for qemu-arm -cpu cortex-m0: the
+with hw_semi.c (newlib's semihosting; $ARM_GNU too), for qemu-arm -cpu cortex-m0: the
 replays' hashes from the device's compiler and CPU (tools/picopad_test.py --arm).
 CFLAGS_PICOPAD: more flags (the desktop build)."""
 import os, re, shutil, subprocess, sys
@@ -47,6 +47,7 @@ def run(cmd, **kw):
     return r
 
 if semi:
+    gcc = os.path.join(os.environ['ARM_GNU'], 'bin', 'arm-none-eabi-gcc') if os.environ.get('ARM_GNU') else 'arm-none-eabi-gcc'
     flags = ['-mcpu=cortex-m0plus', '-mthumb', '-O2', '-Wall', '-Wno-main', '-Wno-unused-function', '--specs=rdimon.specs']
     inc = [f'-I{C}/core', f'-I{C}/common', f'-I{C}/platform/picopad', f'-I{C}/platform/amiga']
     src = CORE + [f'{C}/platform/picopad/plat_picopad.c', f'{C}/platform/picopad/hw_semi.c', f'{C}/platform/amiga/tables.c',
@@ -55,10 +56,10 @@ if semi:
     for s in src:
         o = os.path.join(out, os.path.splitext(os.path.basename(s))[0] + '.o')
         extra = ['-Dmain=bomber_main'] if s.endswith('core/bomber.c') else []
-        run(['arm-none-eabi-gcc', *flags, *extra, *inc, '-c', s, '-o', o])
+        run([gcc, *flags, *extra, *inc, '-c', s, '-o', o])
         objs.append(o)
     elf = os.path.join(out, 'bombernet-semi.elf')
-    run(['arm-none-eabi-gcc', *flags, *objs, '-o', elf])
+    run([gcc, *flags, *objs, '-o', elf])
     print(elf)
     sys.exit(0)
 

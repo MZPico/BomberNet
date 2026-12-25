@@ -129,14 +129,15 @@ MACHINES = {
     "zx-spectrum-next": ("ZX SPECTRUM NEXT", "NEXT"), "amstrad-cpc": ("AMSTRAD CPC", "CPC"),
     "atari-xl": ("ATARI XL", "ATARI"), "c64": ("C64", "C64"), "amiga": ("AMIGA", "AMIGA"),
     "atari-st": ("ATARI ST", "ST"), "pc-dos": ("PC", "PC"), "browser": ("BROWSER", "WEB"),
+    "picopad": ("PICOPAD", "PPAD"),
 }
 PLATFORMS = {"browser", "mz-800", "zx-spectrum-48k", "element-zx-128k", "zx-spectrum-next", "amstrad-cpc",
-             "atari-xl", "c64", "amiga", "atari-st", "pc-dos"}
+             "atari-xl", "c64", "amiga", "atari-st", "pc-dos", "picopad"}
 
 
 # the platforms whose builds run a frame ahead (docs/rollback-plan.md); a desync report says so. (The 128K
 # build on a Next or an eLeMeNt at turbo runs ahead too, which the relay cannot see: listed as lockstep)
-RUNAHEAD = {"browser", "pc-dos", "amiga", "atari-st"}
+RUNAHEAD = {"browser", "pc-dos", "amiga", "atari-st", "picopad"}
 DESYNC_WAIT_S = 1.0                             # a desync: the other machines' hashes of that frame awaited this
                                                 # long at most, so that the report can name the odd one out (a
                                                 # silent machine's wait ends at the next event or tick: up to
