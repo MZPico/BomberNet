@@ -1,0 +1,304 @@
+; BBC Master 128: the start-up, the interrupt, a cell's drawing, the sound
+; chip's writes (docs/port-bbc.md). The screen is Mode 2 in the shadow RAM:
+; the CRTC shows it (ACCCON's D bit), the CPU reaches it only while ACCCON's
+; X bit is set, which puts all of the CPU's $3000-$7FFF on it; so the cell
+; drawing, and the glyphs it reads, are in low memory (bbc.ld: .text.bbc_low,
+; .rodata.bbc_low), and the interrupts are off meanwhile.
+
+        .set ACCCON, 0xfe34
+        .set ROMSEL, 0xfe30
+        .set ROMSEL_COPY, 0xf4
+        .set ACC_GAME, 0x09     ; HAZEL at $C000 (Y), the shadow screen shown (D)
+        .set ACC_DRAW, 0x0d     ; ... and the CPU on it (X)
+        .set SYSVIA, 0xfe40
+        .set USRVIA, 0xfe60
+
+; ---- the start: *RUN BOMBER (the MOS still in charge) ----
+; Interrupts off until plat_init has its own; HAZEL paged in (the variables
+; and the C stack); sideways RAM bank 4 (code) selected; the soft stack; the
+; variables zeroed. The init sections run one after the other (no RTS).
+        .section .init.010,"ax",@progbits
+        sei
+        cld
+        ldx #0xff
+        txs
+        lda #ACC_GAME & 0xfe    ; HAZEL; the screen not shown before it is drawn
+        sta ACCCON
+        lda #4
+        sta ROMSEL_COPY
+        sta ROMSEL
+
+        .section .init.100,"ax",@progbits
+        lda #<__stack
+        sta __rc0
+        lda #>__stack
+        sta __rc1
+
+        .section .init.150,"ax",@progbits
+        ldx #0                  ; the zero page's initial values
+1:      cpx #<__zp_data_size
+        beq 2f
+        lda __zp_data_load_start,x
+        sta __zp_data_start,x
+        inx
+        jmp 1b
+2:      ldx #0                  ; the zero page's variables zeroed
+        lda #0
+3:      cpx #<__zp_bss_size
+        beq 4f
+        sta __zp_bss_start,x
+        inx
+        jmp 3b
+4:
+
+        .section .init.200,"ax",@progbits
+        lda #<__bss_start       ; zero .bss: (ptr),y page by page
+        sta __rc2
+        lda #>__bss_start
+        sta __rc3
+        lda #<__bss_size
+        sta __rc4
+        lda #>__bss_size
+        sta __rc5
+        ldy #0
+        tya
+        ldx __rc5               ; whole pages
+        beq 2f
+1:      sta (__rc2),y
+        iny
+        bne 1b
+        inc __rc3
+        dex
+        bne 1b
+2:      ldx __rc4               ; the rest
+        beq 4f
+3:      sta (__rc2),y
+        iny
+        dex
+        bne 3b
+4:
+
+        .section .after_main,"ax",@progbits
+        jmp .
+
+; ---- the interrupt (IRQ1V): the MOS's entry ($E59E) saved A in $FC ----
+; The system VIA: CA1 the vertical sync (bbc_ticks, and the microsecond
+; clock's 16-bit counter folded into 32 bits: bbc_us_acc), T1 every 5 ms
+; (the tones' lengths), CB1 the ADC's end of a conversion (the next channel).
+        .section .text.bbc_low.irq,"ax",@progbits
+        .global bbc_irq
+bbc_irq:
+        txa
+        pha
+        tya
+        pha
+        lda SYSVIA+13           ; IFR
+        and SYSVIA+14           ; enabled only
+        sta irq_flags
+        and #0x02
+        beq 10f
+        sta SYSVIA+13           ; CA1: a TV frame
+        inc bbc_ticks
+        jsr bbc_us_fold
+10:     lda irq_flags
+        and #0x40
+        beq 20f
+        lda SYSVIA+4            ; T1: reading its low byte acknowledges it
+        ldx #2                  ; the tones: 5 ms less; at 0, off
+11:     lda bbc_tone_q,x
+        beq 12f
+        dec bbc_tone_q,x
+        bne 12f
+        lda tone_off,x
+        jsr snd_write
+12:     dex
+        bpl 11b
+20:     lda irq_flags
+        and #0x10
+        beq 30f
+        sta SYSVIA+13           ; CB1: the ADC's conversion done
+        ldx adc_ch
+        lda 0xfec1              ; its high byte
+        sta bbc_adc,x
+        inx
+        txa
+        and #3
+        sta adc_ch
+        sta 0xfec0              ; the next channel, 8 bits
+30:     pla
+        tay
+        pla
+        tax
+        lda 0xfc
+        rti
+
+; the microsecond clock: the user VIA's T2 counts down at 1 MHz without end
+; (one-shot mode, never reloaded); each TV frame adds what it counted since
+; the last to bbc_us_acc (32 bits). bbc_us (plat_bbc.c) adds the rest.
+        .global bbc_us_fold
+bbc_us_fold:
+1:      ldx USRVIA+9            ; T2, high, low, high again (the low byte may wrap between)
+        lda USRVIA+8
+        cpx USRVIA+9
+        bne 1b
+        sta irq_t2              ; (last - now) into the sum
+        stx irq_t2+1
+        sec
+        lda bbc_us_last
+        sbc irq_t2
+        tay
+        lda bbc_us_last+1
+        sbc irq_t2+1
+        tax
+        clc
+        tya
+        adc bbc_us_acc
+        sta bbc_us_acc
+        txa
+        adc bbc_us_acc+1
+        sta bbc_us_acc+1
+        bcc 2f
+        inc bbc_us_acc+2
+        bne 2f
+        inc bbc_us_acc+3
+2:      lda irq_t2
+        sta bbc_us_last
+        lda irq_t2+1
+        sta bbc_us_last+1
+        rts
+
+; snd_write: A to the SN76489 (through the system VIA's port A and the
+; addressable latch's bit 0, as the MOS does); the keyboard's reads set the
+; port's direction back. Interrupts off around it (plat_bbc.c's callers, or
+; the interrupt itself). X and Y kept.
+        .global snd_write
+snd_write:
+        ldy #0xff
+        sty SYSVIA+3            ; DDRA: out
+        sta SYSVIA+15           ; ORA without handshake
+        lda #0x00               ; latch bit 0 low: the sound chip writes
+        sta SYSVIA+0
+        nop                     ; (it needs 8 us)
+        nop
+        nop
+        nop
+        nop
+        nop
+        lda #0x08
+        sta SYSVIA+0
+        rts
+
+        .section .rodata.bbc_low.tone_off,"a",@progbits
+tone_off:
+        .byte 0x9f, 0xbf, 0xdf  ; voices 0-2 at attenuation 15: silent
+
+; ---- a cell: bbc_draw(glyph) ----
+; A: the glyph's number (tables.c, bbc_glyphs: 16 bytes each, page-aligned);
+; bbc_dscr: the cell's screen address; bbc_dink: the colour mask; bbc_dinv:
+; 0, or $FF for inverse video. About 330 cycles.
+        .section .text.bbc_low.draw,"ax",@progbits
+        .global bbc_draw
+bbc_draw:
+        tax
+        asl a
+        asl a
+        asl a
+        asl a
+        sta dc_g
+        txa
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        clc
+        adc #>bbc_glyphs
+        sta dc_g+1
+        php
+        sei
+        lda #ACC_DRAW
+        sta ACCCON
+        ldy #15
+1:      lda (dc_g),y
+        eor bbc_dinv
+        and bbc_dink
+        sta (bbc_dscr),y
+        dey
+        bpl 1b
+        lda #ACC_GAME
+        sta ACCCON
+        plp
+        rts
+
+; bbc_clear: the screen black, all 16,000 bytes (plat_init)
+        .global bbc_clear
+bbc_clear:
+        php
+        sei
+        lda #ACC_DRAW
+        sta ACCCON
+        lda #0x30
+        sta dc_g+1
+        lda #0
+        sta dc_g
+        tay
+1:      sta (dc_g),y
+        iny
+        bne 1b
+        inc dc_g+1
+        ldx dc_g+1
+        cpx #0x80
+        bne 1b
+        lda #ACC_GAME
+        sta ACCCON
+        plp
+        rts
+
+; ---- the test's recording (BBC_TEST): records in sideways RAM banks 5 and 6
+; (!BOOT *SRLOADs them), 2730 records of 6 bytes in each; bbc_rec_read copies
+; the record at bbc_rec_bank / bbc_rec_off ($8000 + offset) to bbc_rec_buf.
+; Low memory: bank 4, the code, is out meanwhile.
+        .global bbc_rec_read
+bbc_rec_read:
+        php
+        sei
+        lda bbc_rec_off
+        sta dc_g
+        lda bbc_rec_off+1
+        clc
+        adc #0x80
+        sta dc_g+1
+        lda bbc_rec_bank
+        sta ROMSEL_COPY
+        sta ROMSEL
+        ldy #5
+1:      lda (dc_g),y
+        sta bbc_rec_buf,y
+        dey
+        bpl 1b
+        lda #4
+        sta ROMSEL_COPY
+        sta ROMSEL
+        plp
+        rts
+
+; ---- variables the interrupt and the drawing use: low memory ----
+        .section .data.bbc_low.vars,"aw",@progbits
+        .global bbc_ticks, bbc_tone_q, bbc_adc, bbc_us_acc, bbc_us_last, bbc_rec_buf, bbc_rec_bank, bbc_rec_off
+bbc_ticks:      .byte 0
+bbc_tone_q:     .byte 0, 0, 0   ; the tones' remaining 5 ms (voices 0-2)
+bbc_adc:        .byte 0x80, 0x80, 0x80, 0x80   ; the ADC's channels (high bytes): the sticks centred
+adc_ch:         .byte 0
+irq_flags:      .byte 0
+irq_t2:         .short 0
+bbc_us_acc:     .long 0
+bbc_us_last:    .short 0
+bbc_rec_buf:    .byte 0, 0, 0, 0, 0, 0
+bbc_rec_bank:   .byte 5
+bbc_rec_off:    .short 0
+
+        .section .zp.bss.bbc,"aw",@nobits
+        .global bbc_dscr, bbc_dink, bbc_dinv
+bbc_dscr:       .zero 2
+dc_g:           .zero 2
+bbc_dink:       .zero 1
+bbc_dinv:       .zero 1
