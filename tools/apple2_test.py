@@ -29,7 +29,7 @@ records = (len(rec) - 16) // 6
 
 t0 = time.time()
 a = AppleWin(content=po, options={'applewin_video_refresh_rate': '60Hz' if ntsc else '50Hz'},
-             workdir=os.path.join(ROOT, 'build', 'apple2', 'applewin'))
+             workdir=os.path.join(ROOT, 'build', 'apple2', 'applewin' + ('-' + os.environ['TASK'] if 'TASK' in os.environ else '')))   # (side by side: tools/ci/par.py)
 a.run(30)                                          # booted, the program waits for go
 for i, b in enumerate(rec): a.aux[0x0800 + i] = b
 a.ram[T + 3] = len(rec) & 0xff; a.ram[T + 4] = len(rec) >> 8
