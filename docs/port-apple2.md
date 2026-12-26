@@ -229,7 +229,7 @@ Without a FujiNet the title's NETWORK row is NONE.
 - variables out of main RAM by their sections' names (`apple2.ld`): text page
   1 between its screen holes, $0200-$03CF, $0800-$09FF, $1A00-$1DFF, the
   C stack cut to 512 bytes (the Atari's); `plat_init` zeroes them.
-194 bytes are free below $BF00. The cost of `-Oz` and the compact screen
+About 170 bytes are free below $BF00. The cost of `-Oz` and the compact screen
 bytes, timed in a plain test build with the network build's layout
 (`A2_COMPACT=1 A2_HOT= tools/build_apple2.py --test -Oz`): dm4 38 late of
 461 (PAL; 32 NTSC), coop4 59 (54), against 13 and 7 with `-O2`; the
