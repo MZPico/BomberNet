@@ -6,14 +6,33 @@ go between the matches. Please break it before the players do.
 
 ## Where to get it
 
-- **GitHub:** the pre-release *BomberNet 0.4.0-rc6 (test build)* on the
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc7 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
 - **The browser version** on the BomberNet page of
   [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
   the test build when the test build is published.
 
-The title screen shows `0.4.0-RC6` at the bottom right.
+The title screen shows `0.4.0-RC7` at the bottom right.
+
+**New in rc7:** four more machines, all of them **experimental**: the MSX,
+the Apple II, the BBC Master 128 and the Picopad handheld. They play on
+their own and over the network, in one room with all the others. We have
+tested them in emulators only (the Picopad on a desktop computer), so a
+report from a real one is worth a lot, even "it does not start":
+- **MSX** (64 KB, MSX-DOS): `bombernet-0.4.0-rc7-msx.com`, with a network
+  interface that has TCP/IP UNAPI ([guide](setup/msx.md));
+- **Apple IIe, IIc, IIgs** (64 KB): `bombernet-0.4.0-rc7-apple2.po`, with a
+  FujiNet ([guide](setup/apple2.md));
+- **BBC Master 128:** `bombernet-0.4.0-rc7-bbc-master.ssd`, with a Wi-Fi
+  modem on the RS423 port ([guide](setup/bbc-master.md));
+- **Picopad Wifi or Pro:** `bombernet-0.4.0-rc7-picopad.zip`, with its own
+  Wi-Fi ([guide](setup/picopad.md)). It has never run on a real Picopad.
+
+On the other machines, the lives count in your own entry of the status line
+no longer flickers in a network match.
+
+**rc7 plays with rc6 and rc5** (the same build): update when you like.
 
 **New in rc6:** a machine that loses its connection while it waits in a
 lobby notices it after about 10 s and goes back to the title (ROOM CLOSED
@@ -88,8 +107,9 @@ The test build plays through the **staging relay**, `staging.mzpico.com`,
 not the public one. So you meet only other testers there, not the players
 of 0.3.1, and the rooms may be reset now and then.
 
-- **Spectrum, CPC, Atari XL, C64, Amiga, Atari ST, PC:** nothing to do, the
-  files already point at the staging relay.
+- **Spectrum, CPC, MSX, Atari XL, C64, Apple II, Amiga, Atari ST, PC, BBC
+  Master, Picopad:** nothing to do, the files already point at the staging
+  relay.
 - **MZ-800 with an MZPico:** the MZ-800 file takes its relay from the card,
   so without the setting below it goes to the public relay, not the test
   one. **You must set it.** In `mzpico.ini`:
@@ -196,12 +216,21 @@ Please try:
     CLOSES IN 1 MIN, then the machine sent out? Host with a Spectrum and
     let another kind of machine join: does the delay go down during the
     match?
+18. **The new machines** (from rc7 on): an MSX, an Apple II, a BBC Master
+    or a Picopad, best a real one. Does the game start, and are the picture,
+    the colours and the sound right? Do the keys and the joysticks work? Does
+    the NETWORK row find your network device, and does a match with another
+    machine run at full speed to its end? Leave a match and join another:
+    does the second one connect too? Please name the exact model and the
+    network device in your report.
+19. **The status line** (from rc7 on): in a network match, does the lives
+    count in your own entry stay steady?
 
 ## Tell us how it went
 
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
-whether it worked or not. As the version write `0.4.0-RC6` and the file
+whether it worked or not. As the version write `0.4.0-RC7` and the file
 you loaded, and choose the relay you actually used: "The staging relay", or
 "My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.

@@ -3,6 +3,6 @@
  * checks a tag vX.Y.Z against it. */
 #ifndef VERSION_H
 #define VERSION_H
-#define GAME_VERSION "0.4.0-rc6"  /* shown on the title (9 characters at most); git tag v0.4.0-rc6 */
+#define GAME_VERSION "0.4.0-rc7"  /* shown on the title (9 characters at most); git tag v0.4.0-rc7 */
 typedef char game_version_fits[sizeof(GAME_VERSION) <= 10 ? 1 : -1];   /* the title's room after MZPICO */
 #endif

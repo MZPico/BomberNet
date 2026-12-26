@@ -20,11 +20,15 @@ body:
         - eLeMeNt ZX
         - ZX Spectrum Next
         - Amstrad CPC
+        - MSX
         - Atari XL/XE
         - Commodore 64
+        - Apple II
         - Amiga
         - Atari ST
         - IBM PC (DOS)
+        - BBC Master 128
+        - Picopad
         - Browser
         - Other (say below)
     validations:
@@ -53,7 +57,7 @@ body:
     id: device
     attributes:
       label: Network device and its firmware
-      description: For example "MZPico (Pico W)", "Unicard", "Spectranet", "Spectranext", "ESP-01 with AT 1.7", "M4 board", "FujiNet", "WiC64", "Ultimate 64", "Roadshow" (Amiga), "WiFi modem", "NE2000 with its packet driver" (PC). "None" if you played locally only.
+      description: For example "MZPico (Pico W)", "Unicard", "Spectranet", "Spectranext", "ESP-01 with AT 1.7", "M4 board", "FujiNet", "WiC64", "Ultimate 64", "Roadshow" (Amiga), "WiFi modem", "NE2000 with its packet driver" (PC), "SM-X Wi-Fi" (MSX). "None" if you played locally only.
     validations:
       required: true
 
@@ -61,7 +65,7 @@ body:
     id: version
     attributes:
       label: BomberNet version
-      description: As shown at the bottom right of the title screen (for example "V0.3.1", or "0.4.0-RC6" for a test build), and the file you loaded (for example "bombernet-0.3.1-zx-spectrum-48k.tap").
+      description: As shown at the bottom right of the title screen (for example "V0.3.1", or "0.4.0-RC7" for a test build), and the file you loaded (for example "bombernet-0.3.1-zx-spectrum-48k.tap").
     validations:
       required: true
 

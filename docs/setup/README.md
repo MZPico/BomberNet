@@ -13,16 +13,20 @@ runs in the browser.
 | eLeMeNt ZX in 128K mode, with an ESP-01 | [element-zx-128k-esp01.md](element-zx-128k-esp01.md) |
 | ZX Spectrum Next (untried on hardware) | [zx-spectrum-next.md](zx-spectrum-next.md) |
 | Amstrad CPC | [amstrad-cpc.md](amstrad-cpc.md) |
-| MSX | [msx.md](msx.md) |
+| MSX (experimental) | [msx.md](msx.md) |
 | Atari XL/XE | [atari-xl.md](atari-xl.md) |
-| Apple II | [apple2.md](apple2.md) |
+| Apple II (experimental) | [apple2.md](apple2.md) |
 | Commodore 64 | [c64.md](c64.md) |
 | Amiga | [amiga.md](amiga.md) |
 | Atari ST | [atari-st.md](atari-st.md) |
 | IBM PC, DOS | [pc-dos.md](pc-dos.md) |
-| BBC Master 128 (untried on hardware) | [bbc-master.md](bbc-master.md) |
-| Picopad Wifi / Pro (untried on hardware) | [picopad.md](picopad.md) |
+| BBC Master 128 (experimental) | [bbc-master.md](bbc-master.md) |
+| Picopad Wifi / Pro (experimental) | [picopad.md](picopad.md) |
 | Browser | nothing to set up: [play](https://mzpico.com/bombernet/) |
+
+The **experimental** machines are new in 0.4.0 and have been tested in
+emulators only (the Picopad on a desktop computer), not yet on the real
+machine.
 
 The rest of this page is about network play, which works the same on all of
 them.
