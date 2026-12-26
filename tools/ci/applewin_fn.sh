@@ -11,6 +11,7 @@ cd "$(dirname "$0")/../.."
 root=$(pwd)
 [ -n "${APPLEWIN_FN_COMMIT:-}" ] || APPLEWIN_FN_COMMIT=$(sed -n 's/^APPLEWIN_FN_COMMIT=//p' tools/ci/toolchains.env)
 dir=${1:-$HOME/src/applewin-fn-core}
+case $dir in /*) ;; *) dir=$root/$dir ;; esac   # (a relative one: under the repository, not the clone)
 src=$(mktemp -d)
 git clone -q -b linux https://github.com/FujiNetWIFI/AppleWin.git "$src/AppleWin"
 cd "$src/AppleWin"

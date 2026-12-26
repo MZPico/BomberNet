@@ -113,7 +113,7 @@ for wf in JOBS:
 check('release.yml: none of the three (its own dry run)', runs(['.github/workflows/release.yml']), set())
 check('check_release.py: none of the three (the release dry run)', runs(['tools/ci/check_release.py']), set())
 check('set_relay.py: the matches whose tools import it (and the release dry run)', runs(['tools/set_relay.py']), {
-    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc'} | cross_all)
+    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'} | cross_all)
 check('test_z80.sh: the Z80 tests', runs(['tools/ci/test_z80.sh']), {'test.z80'})
 check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['tools/ci/mz_cfg.sh']) == runs(['tools/ci/emucfg_net/mz800emu.ini'])
       == {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
@@ -148,7 +148,7 @@ check('netdev_soft.c: the soft-network builds and matches', softnet >= {
     'build.lint', 'build.z80:ZX Spectrum 48K', 'build.z80:Amstrad CPC', 'build.mos:Atari XL/XE', 'build.mos:Commodore 64',
     'build.amiga', 'build.st', 'build.pc', 'build.web', 'test.portable', 'test.relay', 'test.z80', 'emulators.pc',
     'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.mz:mz zx', 'emulators.mz:cpc zx',
-    'build.mos:BBC Master', 'emulators.bbc'} | cross_all, True)
+    'build.mos:BBC Master', 'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2'} | cross_all, True)
 check('ws.c: not the browser (ws_web.c)', runs(['c/common/ws.c']) & {'build.web', 'emulators.web', 'test.web'}, set())
 check('ws.h, tcp.h: as netdev_soft.c (ws_web.c includes them)', runs(['c/common/ws.h']) == runs(['c/common/tcp.h']) == softnet, True)
 check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev_card.c']), {

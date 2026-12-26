@@ -131,5 +131,5 @@ int16_t tcp_recv(uint8_t *buf, uint16_t max) {
 void tcp_close(void) {
   if (!open) return;
   control_nw('C', 0);
-  open = 0;
+  open = drained = 0;                                /* (the next connection asks at its first receive) */
 }
