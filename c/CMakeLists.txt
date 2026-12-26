@@ -83,7 +83,11 @@ elseif(PLATFORM STREQUAL "msx")
     set(TARGET_FLAGS +msx -subtype=msxdos -pragma-define:CRT_ENABLE_STDIO=0 -pragma-define:CLIB_OPEN_MAX=0
                      -pragma-define:CLIB_EXIT_STACK_SIZE=0 -pragma-define:CLIB_DEFAULT_SCREEN_MODE=-1
                      -pragma-redirect:fputc_cons=msx_no_console)
-    set(PLAT_SOURCES "${PLAT_DIR}/plat_msx.c" "${PLAT_DIR}/tables.c" "${COMMON_DIR}/netdev_none.c" "${CPU_DIR}/loops.c")
+    # the network: TCP/IP UNAPI (tcp_unapi.c), linked first: its call stub and bounce buffers must be in page 0,
+    # out of page 1, which CALSLT switches to the implementation's slot (docs/port-msx.md)
+    set(PLAT_FIRST "${PLAT_DIR}/tcp_unapi.c")
+    set(PLAT_SOURCES "${PLAT_DIR}/plat_msx.c" "${PLAT_DIR}/tables.c" "${COMMON_DIR}/netdev_soft.c" "${COMMON_DIR}/ws.c"
+                     "${CPU_DIR}/loops.c")
     set(OUT_SUFFIX com)
 else()
     message(FATAL_ERROR "unknown PLATFORM ${PLATFORM}")
