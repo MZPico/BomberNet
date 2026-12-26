@@ -30,6 +30,8 @@ TV frame is 20 ms of waiting, and it stands still while it is read.
                                         connection open, as a machine whose link died: the relay marks it gone,
                                         its players die in the same frame on the others, which play the match
                                         out to a result (one match)
+  APPLE2_FUJINET=pc FUJINET_PC=...     the Apple IIs on the real FujiNet-PC (fujinet-firmware's APPLE build, its binary)
+                                        instead of tools/apple2/fakefn.py
   FORFEIT_AT=150                        the last joiner leaves the match at its game frame 150 (BREAK: a forfeit,
                                         its BYE to the relay), running on in the lobby; its players die in one frame
                                         on the others, which play the match out (one match)
@@ -591,11 +593,24 @@ class AppleII:
         self.a = AppleWin(content=f'{out}/bomber.po', workdir=out, core=os.path.abspath(f'{out}/core.so'), options={
             'applewin_slot5': 'SmartPort over SLIP', 'applewin_slot7': 'Hard Disk Controller',
             'applewin_machine': 'Enhanced Apple //e', 'applewin_video_refresh_rate': os.environ.get('APPLE2_RATE', '50Hz')})
-        for _ in range(50):                              # the card's listener is up once the core is
-            try: self.fn = FakeFujiNet(port, verbose=os.environ.get('FAKEFN_LOG') == '1'); break
-            except OSError: time.sleep(0.1)
-        else: sys.exit(f'APPLE: no SmartPort over SLIP listener on {port}')
-        time.sleep(0.3)                                  # (its INIT exchange, before the game looks for the FujiNet)
+        self.fn = self.fnpc = None
+        if os.environ.get('APPLE2_FUJINET') == 'pc':     # the real FujiNet-PC (its Apple build) instead of the fake
+            cfg = open(os.path.join(os.path.dirname(os.environ['FUJINET_PC']), '..', 'distfiles', 'fnconfig.ini')).read()
+            cfg = cfg.replace('configenabled=1', 'configenabled=0').replace(
+                '[BOIP]\nenabled=1\nhost=localhost\nport=', f'[BOIP]\nenabled=1\nhost=127.0.0.1\nport={port}')
+            os.makedirs(f'{out}/fn/SD', exist_ok=True); open(f'{out}/fn/fnconfig.ini', 'w').write(cfg)
+            fnd = os.path.abspath(f'{out}/fn')
+            self.fnpc = subprocess.Popen([os.environ['FUJINET_PC'], '-c', f'{fnd}/fnconfig.ini', '-s', f'{fnd}/SD',
+                                          '-u', f'http://127.0.0.1:{port + 1000}'], cwd=f'{out}/fn',
+                                         stdout=open(f'{out}/fn/fujinet.log', 'w'), stderr=subprocess.STDOUT)
+            t = time.monotonic()
+            while time.monotonic() - t < 4: time.sleep(0.1)   # its connection and INIT exchange (the card's thread), the game not booted yet
+        else:
+            for _ in range(50):                          # the card's listener is up once the core is
+                try: self.fn = FakeFujiNet(port, verbose=os.environ.get('FAKEFN_LOG') == '1'); break
+                except OSError: time.sleep(0.1)
+            else: sys.exit(f'APPLE: no SmartPort over SLIP listener on {port}')
+            time.sleep(0.3)                              # (its INIT exchange, before the game looks for the FujiNet)
 
     def rd(self, n, k=1):
         a = self.S.get(n.lstrip('_'))
@@ -615,7 +630,9 @@ class AppleII:
         elif lag < -0.5: self.t = time.monotonic()      # (far behind: no catching up in a burst)
     def press(self, k): self.a.key_down(self.keys.get(k, k))
     def release(self, k): self.a.key_up(self.keys.get(k, k))
-    def close(self): self.fn.close()
+    def close(self):
+        if self.fn: self.fn.close()
+        if self.fnpc: self.fnpc.terminate(); self.fnpc.wait(5)
 
 
 MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage, 'bbc': BBCMaster, 'apple2': AppleII}
