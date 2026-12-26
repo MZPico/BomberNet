@@ -3,9 +3,13 @@
 firmware (Zimodem, WiFi232) does for an Atari ST, emulated on a pty.
 
   tools/st_modem.py LINK [--log file] [--baud 19200] [--trace]
+  tools/st_modem.py --listen [HOST:]PORT [--log file] [--baud 19200] [--trace]
 
 LINK becomes a symlink to the pty's slave side: Hatari opens it as the ST's
-RS-232 port (--rs232-in LINK --rs232-out LINK). Command mode: AT..., the
+RS-232 port (--rs232-in LINK --rs232-out LINK). --listen: a TCP listener
+instead of the pty, for an emulator whose serial port is a TCP client (MAME's
+bitbanger, -bitb socket.127.0.0.1:PORT: tools/bbc_match.py); one connection,
+the modem ends when it closes. Command mode: AT..., the
 answers OK / ERROR; ATDT host:port (or ATDhost:port, with or without
 quotes) opens a TCP connection, CONNECT 19200, and the line is a plain byte
 stream; a second's quiet, "+++", a second's quiet: back to command mode
@@ -13,11 +17,13 @@ stream; a second's quiet, "+++", a second's quiet: back to command mode
 as on a real modem. Bytes to the ST are paced at the line's speed (8N1:
 baud / 10 bytes a second), as a real modem's serial side would; the log
 has every command and call, and the bytes counted each way (--trace: the
-bytes themselves).
+bytes themselves). SIGUSR1 cuts the link silently, as a Wi-Fi gone dead: from then on
+nothing goes either way, the call left open (no NO CARRIER: the network tests' cut link).
 """
-import os, select, socket, sys, termios, time, tty
+import os, select, signal, socket, sys, termios, time, tty
 
-link = sys.argv[1]
+listen = sys.argv[sys.argv.index('--listen') + 1] if '--listen' in sys.argv else None
+link = None if listen else sys.argv[1]
 logf = open(sys.argv[sys.argv.index('--log') + 1], 'a') if '--log' in sys.argv else None
 baud = int(sys.argv[sys.argv.index('--baud') + 1]) if '--baud' in sys.argv else 19200
 GUARD = 1.0
@@ -29,15 +35,38 @@ def log(msg):
     if logf: logf.write(f'{time.time():.3f} {msg}\n'); logf.flush()
 
 
-master, slave = os.openpty()
-tty.setraw(slave)
-attrs = termios.tcgetattr(slave)
-attrs[3] &= ~termios.ECHO
-termios.tcsetattr(slave, termios.TCSANOW, attrs)
-if os.path.lexists(link): os.remove(link)
-os.symlink(os.ttyname(slave), link)       # the slave kept open here: Hatari's closing and reopening it never hangs up the pty
-log(f'pty {os.ttyname(slave)} as {link}, {baud} bps')
+if listen:                                # the emulator's serial port connects here: its socket is the line
+    lhost, _, lport = listen.rpartition(':')
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((lhost or '127.0.0.1', int(lport)))
+    srv.listen(1)
+    log(f'listening on {lhost or "127.0.0.1"}:{lport}, {baud} bps')
+    line_sock, peer = srv.accept()
+    srv.close()
+    line_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    master = line_sock.fileno()
+    log(f'the line connected from {peer[0]}:{peer[1]}')
+else:
+    master, slave = os.openpty()
+    tty.setraw(slave)
+    attrs = termios.tcgetattr(slave)
+    attrs[3] &= ~termios.ECHO
+    termios.tcsetattr(slave, termios.TCSANOW, attrs)
+    if os.path.lexists(link): os.remove(link)
+    os.symlink(os.ttyname(slave), link)   # the slave kept open here: Hatari's closing and reopening it never hangs up the pty
+    log(f'pty {os.ttyname(slave)} as {link}, {baud} bps')
 
+dead = False                              # SIGUSR1: the link cut, silently
+
+
+def cut(*_):
+    global dead
+    dead = True
+    log('the link cut (SIGUSR1): nothing goes either way from now on')
+
+
+signal.signal(signal.SIGUSR1, cut)
 sock, online, echo, cmd = None, False, True, b''
 to_st = bytearray()                       # waiting to go to the ST, paced
 budget, last_pace = 0.0, time.time()
@@ -103,9 +132,18 @@ while True:
         os.write(master, bytes(to_st[:n])); del to_st[:n]; budget -= n
     rl = [master] + ([sock] if sock and len(to_st) < 4096 else [])   # the far end read while the ST keeps up
     r, _, _ = select.select(rl, [], [], 0.002 if to_st else 0.05)
+    if dead:                              # the link cut: what comes from either side is dropped
+        if master in r and not os.read(master, 4096) and listen: sys.exit(0)
+        if sock and sock in r:
+            try: sock.recv(4096)
+            except OSError: pass
+        to_st.clear()
+        continue
     if master in r:
         try: data = os.read(master, 4096)
         except OSError: data = b''
+        if listen and not data:           # the emulator went away: so does the modem
+            hang_up('the line closed'); log('the line closed'); sys.exit(0)
         if TRACE and data: log(f'ST> {data!r}')
         for b in data:
             c = bytes([b])
