@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Different machines in one lasting room (docs/rooms-design.md): a Sharp
-MZ-800, a ZX Spectrum, an Amstrad CPC, a Commodore 64, an Amiga, an Atari ST,
+MZ-800, a ZX Spectrum, an Amstrad CPC, a Commodore 64, an Amiga, an Atari ST, a BBC Master,
 a PC, the browser, any two to four of them.
 
 The MZ runs in mz800emu with its MZPico card emulated (JSON-lines TCP to the
@@ -11,7 +11,7 @@ by side, one TV frame each in turn, and compares their state hashes. The
 C64 runs in VICE with a WiC64 (tools/vice.py), in real time on its own: its
 TV frame is 20 ms of waiting, and it stands still while it is read.
 
-  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web; default mz zx
+  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web, bbc; default mz zx
                                                (esp: build/zx128, an eLeMeNt with its ESP-01;
                                                 next: the same build on a ZX Spectrum Next)
                                                (the second argument alone: mz or zx hosts the other)
@@ -458,6 +458,28 @@ class IBMPC:
     def close(self): self.m.close()
 
 
+class BBCMaster:
+    """MAME's BBC Master (bbcm, headless) with a Wi-Fi modem on its RS423 port (tools/bbc_match.py's BBC: the
+    modem tools/st_modem.py --listen), running in real time: a BBC_NETTIME build (build/bbcnt, made if
+    missing), its memory read and written through MAME's Lua (a dump every 5th TV frame; every game frame's
+    hash logged), its keys MAME's."""
+    kind = 'BBC'
+
+    def __init__(self):
+        import bbc_match
+        self.m = bbc_match.BBC('host' if HOST == 'bbc' else 'join', relay=f'127.0.0.1:{WS_PORT}')
+        self.flushes = self.m.flushes
+
+    def rd(self, n, k=1): return self.m.rd(n, k)
+    def r8(self, n): return self.m.r8(n)
+    def r16(self, n): return self.m.r16(n)
+    def wr(self, n, bs): self.m.wr(n, bs)
+    def tv_frame(self): self.m.tv_frame()
+    def press(self, k): self.m.press(k)
+    def release(self, k): self.m.release(k)
+    def close(self): self.m.close()
+
+
 class WebPage:
     """The browser build (tools/build_web.py) in a Chromium tab (tools/webpage.py), in real time: its menu set
     and its state read through the page's hooks (web_poke, web_state), its hashes and maps every 16th frame
@@ -532,7 +554,7 @@ def until(cond, limit, *ms):
 
 
 t0 = time.monotonic()
-MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage}
+MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage, 'bbc': BBCMaster}
 host = MACHINES[HOST]()
 joins = [MACHINES[j]() for j in JOINS]
 everyone = (host, *joins)
@@ -547,7 +569,7 @@ MATCHES = int(os.environ.get('MATCHES', 1))
 LEAVE = os.environ.get('LEAVE') == '1'
 LIST = os.environ.get('LIST', '')
 CUT_AT = int(os.environ.get('CUT_AT', 0))
-READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC')                     # the lobby's lines read from memory
+READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC', 'BBC')                     # the lobby's lines read from memory
 
 
 def code_of(m): return bytes(m.rd('_net_code', 4) or b'    ')
@@ -843,6 +865,7 @@ for m in everyone:
                         '-frames:v', '1', 'build/cross_st.png'], env=dict(os.environ, DISPLAY=st_match.DISPLAY))
     elif m.kind == 'CPC': m.c.screenshot('build/cross_cpc.png')
     elif m.kind == 'WEB': m.t.screenshot('build/cross_web.png')
+    elif m.kind == 'BBC': m.m.snap(); time.sleep(0.5)          # (MAME's: build/bbc/match_<role>/snap)
     else: m.e.screenshot('build/cross_mz.png')
 for m in everyone: m.close()
 sys.exit(1 if fail or (MATCHES == 1 and any(aborts[:-1] if CUT_AT else aborts)) else 0)

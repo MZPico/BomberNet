@@ -43,7 +43,7 @@ def hold(k, frames):
 
 
 at(1, 'down', 'SHIFT'); at(100, 'up', 'SHIFT')   # SHIFT+BREAK at power-on: the disc's !BOOT
-at(250, 'snap', 'title')                        # (the loading, the title's first picture)
+at(650, 'snap', 'title')                        # (the loading: the code's 43 KB, the modem looked for; the title's first picture)
 tap('↓'); tap('→')                              # PLAYERS (NETWORK is greyed out): 2
 tap('↑'); tap('→')                              # MODE: deathmatch
 at(10, 'snap', 'menu')
