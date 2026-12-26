@@ -64,6 +64,10 @@ class Picopad:
 
     def rd(self, name, n=1):
         """n bytes of the core's variable (ctl.c's table; map_layer: the agreed frame's map)"""
+        while not self.answers.empty():              # (a late answer to a read that timed out: not this one's)
+            try:
+                if self.answers.get_nowait() is None: raise RuntimeError('picopad: the program ended')
+            except queue.Empty: break
         self._send(f'r {name} {n}')
         try: a = self.answers.get(timeout=5)
         except queue.Empty: raise RuntimeError(f'picopad: no answer to r {name}')

@@ -37,11 +37,12 @@ if '--unit' in sys.argv:
     if c.returncode: sys.exit('wifi_cfg_test: ' + c.stderr[-1500:])
     t = subprocess.run([exe], capture_output=True, text=True)
     print(t.stdout.strip()); fails += t.returncode != 0
-    cases = [('no card', None, 0), ('no file', 'none', 0), ('an empty file', b'', 0), ('a 7-character password', b'Net\nshort12'[:11], 0),
+    cases = [('no card', None, 0), ('a card without FAT (exFAT, unformatted)', 'raw', 0), ('no file', 'none', 0), ('an empty file', b'', 0), ('a 7-character password', b'Net\nshort12'[:11], 0),
              ('a failed join', b'NOJOIN here\nsecret123\n', 0), ('a good file, a BOM, CRLF', b'\xef\xbb\xbfMy Net \r\n pass word \r\n', 1),
              ('an open network', b'Cafe\n', 1)]
     for what, text, want in cases:
         img = None if text is None else picopad_ctl.card(os.path.join(d, 'card.img'), None if text == 'none' else text)
+        if text == 'raw': open(img, 'wb').write(bytes(1024 * 1024))   # (no file system on it)
         m = picopad_ctl.Picopad(card=img, relay='127.0.0.1:1')
         try:
             for _ in range(50):                      # (net_detect is before the title: wait until the title runs)

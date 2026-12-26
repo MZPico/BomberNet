@@ -48,7 +48,7 @@ static uint8_t cmd(uint8_t c, uint32_t arg) {   /* the R1 answer, 0xff: none */
 }
 
 DSTATUS disk_initialize(void) {
-  uint8_t i, ocr[4], ty = 0;
+  uint8_t i, ocr[4], ty = 0, r;
   absolute_time_t end;
   spi_init(SD_SPI, 400 * 1000);
   spi_set_format(SD_SPI, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
@@ -58,20 +58,21 @@ DSTATUS disk_initialize(void) {
   gpio_pull_up(PIN_MISO);
   gpio_init(PIN_CS); gpio_set_dir(PIN_CS, GPIO_OUT); gpio_put(PIN_CS, 1);
   for (i = 0; i < 10; i++) xfer(0xff);    /* 80 clocks, CS high */
-  if (cmd(0, 0) != 1) { cs(0); return STA_NOINIT | STA_NODISK; }   /* no card answers */
+  for (i = 0; i < 5 && (r = cmd(0, 0)) != 1; i++) {}   /* (a card the loader used, a slow one: not at the first CMD0) */
+  if (r != 1) { cs(0); return STA_NOINIT | STA_NODISK; }   /* no card answers */
   end = make_timeout_time_ms(1000);
   if (cmd(8, 0x1aa) == 1) {               /* v2 */
     for (i = 0; i < 4; i++) ocr[i] = xfer(0xff);
     if (ocr[2] != 0x01 || ocr[3] != 0xaa) { cs(0); return STA_NOINIT; }   /* not 2.7-3.6 V */
-    while (cmd(0x80 | 41, 1ul << 30) && !time_reached(end)) {}
-    if (!time_reached(end) && cmd(58, 0) == 0) {
+    while ((r = cmd(0x80 | 41, 1ul << 30)) != 0 && !time_reached(end)) {}
+    if (r == 0 && cmd(58, 0) == 0) {
       for (i = 0; i < 4; i++) ocr[i] = xfer(0xff);
       ty = 1;
       blocks = (ocr[0] & 0x40) != 0;
     }
   } else {                                /* v1 (or MMC: not supported) */
-    while (cmd(0x80 | 41, 0) && !time_reached(end)) {}
-    if (!time_reached(end)) { ty = 1; blocks = 0; }
+    while ((r = cmd(0x80 | 41, 0)) != 0 && !time_reached(end)) {}
+    if (r == 0) { ty = 1; blocks = 0; }
   }
   if (ty && !blocks && cmd(16, 512) != 0) ty = 0;
   cs(0);

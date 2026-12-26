@@ -43,25 +43,35 @@ static uint16_t ring_in, ring_out;       /* ring_in == ring_out: empty */
 void pp_tcp_close(void);
 void picopad_net_poll(void) { if (wifi_up) cyw43_arch_poll(); }
 
-static void join(void) {                 /* the join started (again: after a failure) */
-  if (!cyw43_arch_wifi_connect_async(ssid, pass[0] ? pass : NULL, pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN))
-    wifi_up = 2;
+static uint8_t join(void) {              /* the join asked for (again: after a failure, a drop); 0: the driver refused */
+  if (cyw43_arch_wifi_connect_async(ssid, pass[0] ? pass : NULL, pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN)) return 0;
+  wifi_up = 2;
+  return 1;
 }
 
 static int link(void) { return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA); }
-static uint8_t link_failed(int s) { return s == CYW43_LINK_FAIL || s == CYW43_LINK_NONET || s == CYW43_LINK_BADAUTH; }
 
-static uint8_t wait_link(void) {         /* 1 when the link is up (an address from DHCP), 0 failed or the time up */
-  absolute_time_t end = make_timeout_time_ms(JOIN_MS);
-  int s;
+/* 1 when the link is up (an address from DHCP), 0 failed or the time up. As the SDK's own
+ * cyw43_arch_wifi_connect_bssid_until: a scan that missed the access point (NONET) and a join gone
+ * (DOWN: the access point sent it away) are asked again, a second apart; a wrong password (BADAUTH) and
+ * FAIL are final; JOIN and NOIP are waited for (associating, DHCP). */
+static uint8_t wait_link(void) {
+  absolute_time_t end = make_timeout_time_ms(JOIN_MS), again = make_timeout_time_ms(1000);
+  int s, seen = CYW43_LINK_DOWN;
   while ((s = link()) != CYW43_LINK_UP) {
-    if (link_failed(s) || time_reached(end)) {
-      picopad_status(s == CYW43_LINK_BADAUTH ? "WI-FI - WRONG PASSWORD" : s == CYW43_LINK_NONET ? "WI-FI - NETWORK NOT FOUND"
+    if (s == CYW43_LINK_NONET) seen = s;
+    if (s == CYW43_LINK_BADAUTH || s == CYW43_LINK_FAIL || time_reached(end)) {
+      picopad_status(s == CYW43_LINK_BADAUTH ? "WI-FI - WRONG PASSWORD" : seen == CYW43_LINK_NONET ? "WI-FI - NETWORK NOT FOUND"
                      : "WI-FI - NOT JOINED");
       return 0;
     }
+    if ((s == CYW43_LINK_NONET || s == CYW43_LINK_DOWN) && time_reached(again)) {
+      if (!join()) { picopad_status("WI-FI - NOT JOINED"); return 0; }
+      again = make_timeout_time_ms(1000);
+    }
     cyw43_arch_poll(); sleep_ms(1);
   }
+  cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);   /* no power saving: its sleeps add tens of ms to a lockstep's inputs */
   picopad_status("WI-FI - JOINED");
   return 1;
 }
@@ -75,8 +85,8 @@ uint8_t pp_tcp_present(void) {
   cyw43_arch_enable_sta_mode();
   wifi_up = 1;
   picopad_status("WI-FI - JOINING");
-  join();
-  if (wait_link()) return 1;
+  if (join() && wait_link()) return 1;
+  if (wifi_up == 1) picopad_status("WI-FI - NOT JOINED");   /* (the driver refused the join) */
   cyw43_arch_deinit();                    /* no network this time: NETWORK NONE (a reset tries again) */
   wifi_up = 0;
   memset(pass, 0, sizeof pass);
@@ -121,8 +131,11 @@ uint8_t pp_tcp_open(const char *host, uint16_t port) {
   pp_tcp_close();
   if (!wifi_up) return 0xfa;
   if (link() != CYW43_LINK_UP) {          /* the link went down since (the access point gone, out of range): join again */
-    if (wifi_up != 2 || link_failed(link())) join();
+    int s = link();
     picopad_status("WI-FI - JOINING AGAIN");
+    if (wifi_up != 2 || s == CYW43_LINK_DOWN || s == CYW43_LINK_NONET || s == CYW43_LINK_FAIL || s == CYW43_LINK_BADAUTH) {
+      if (!join()) { picopad_status("WI-FI - NOT JOINED"); return 0xfa; }
+    }
     if (!wait_link()) return 0xfa;
   }
   resolved = 0;

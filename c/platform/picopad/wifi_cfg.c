@@ -53,6 +53,7 @@ uint8_t wifi_load(char ssid[WIFI_SSID_MAX + 1], char pass[WIFI_PASS_MAX + 1]) {
   uint8_t r;
   ssid[0] = pass[0] = 0;
   if (n == HW_NO_CARD) return WIFI_NO_CARD;
+  if (n == HW_NO_FAT) return WIFI_NO_FAT;
   if (n < 0) return WIFI_NO_FILE;
   r = wifi_parse(buf, n, ssid, pass);
   memset(buf, 0, sizeof buf);             /* the password not left lying in RAM */
@@ -62,6 +63,7 @@ uint8_t wifi_load(char ssid[WIFI_SSID_MAX + 1], char pass[WIFI_PASS_MAX + 1]) {
 const char *wifi_error_text(uint8_t e) {  /* the title's charset: A-Z, 0-9, space, dash (core/video.c, title_text) */
   switch (e) {
   case WIFI_NO_CARD: return "WI-FI - NO SD CARD";
+  case WIFI_NO_FAT: return "WI-FI - SD CARD NOT FAT16 OR FAT32";
   case WIFI_NO_FILE: return "WI-FI - NO BOMBER WIFI TXT ON THE CARD";
   case WIFI_NO_NAME: return "WI-FI - NO NETWORK NAME IN WIFI TXT";
   case WIFI_NAME_LONG: return "WI-FI - NAME OVER 32 BYTES IN WIFI TXT";
