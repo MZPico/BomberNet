@@ -21,7 +21,8 @@
         .set fl_bits, __rc6
         .set fl_row, __rc8
         .set fl_off, __rc10
-        .set hgr_l, 0x20        ; the 8 line pointers of the row being flushed ($20-$2F: the monitor's, no ROM runs)
+        .set hgr_l, 0x20        ; the 8 line pointers of the row being flushed ($20-$2F: the monitor's; the
+                                ; ROM runs only in a SmartPort call, which may use $40-$4F: kept)
         .set fl_c, 0x30         ; a2_col's row: a drawn cell's colour forgotten (plat_apple2.c)
         .set vbl_in, 0x32       ; 1: in a blank already counted
 

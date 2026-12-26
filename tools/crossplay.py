@@ -624,7 +624,7 @@ class AppleII:
     def tv_frame(self):                                  # in real time at most (the relay's rules count seconds)
         self.a.run(1)
         self.t = getattr(self, 't', None) or time.monotonic()
-        self.t += 1 / 60
+        self.t += 1 / 60                                 # (a run is 1/60 s of the machine, at 50 Hz too: the core's)
         lag = self.t - time.monotonic()
         if lag > 0: time.sleep(lag)
         elif lag < -0.5: self.t = time.monotonic()      # (far behind: no catching up in a burst)

@@ -438,18 +438,6 @@ jobs:
         run: |
           tools/ci/apt.sh --no-install-recommends cmake ninja-build xxd
           tools/ci/applewin.sh ~/applewin-core
-      - name: the test build
-        run: LLVM_MOS=~/llvm-mos python3 tools/build_apple2.py --test
-      # every recording on PAL and on NTSC, side by side (tools/ci/par.py), each with a second chance
-      # (tools/ci/retry.sh): every hash checked, the frames timed (tools/apple2_test.py: 2-30 s each on a desktop)
-      - name: replays
-        run: |
-          for r in tests/recordings/*.bnr; do
-            n=$(basename "$r" .bnr); t=120; [ "$n" = coop2-score ] && t=300
-            echo "apple2_${n}_pal [$t]: tools/ci/retry.sh python3 tools/apple2_test.py $r --png build/par/apple2_${n}_pal.png"
-            echo "apple2_${n}_ntsc [$t]: tools/ci/retry.sh python3 tools/apple2_test.py $r --ntsc --png build/par/apple2_${n}_ntsc.png"
-          done | LLVM_MOS=~/llvm-mos python3 tools/ci/par.py -j 4 -
-          echo "- Apple II replays (PAL, NTSC): passed" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache@v4
         id: applewin_fn
         with:
@@ -475,6 +463,18 @@ jobs:
           CUT_AT=150 tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 apple2 apple2
           FORFEIT_AT=150 tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 apple2 apple2
           echo "- Apple II matches (a match, two to their end, a cut link, a forfeit): passed" >> "$GITHUB_STEP_SUMMARY"
+      - name: the test build
+        run: LLVM_MOS=~/llvm-mos python3 tools/build_apple2.py --test
+      # every recording on PAL and on NTSC, side by side (tools/ci/par.py), each with a second chance
+      # (tools/ci/retry.sh): every hash checked, the frames timed (tools/apple2_test.py: 2-30 s each on a desktop)
+      - name: replays
+        run: |
+          for r in tests/recordings/*.bnr; do
+            n=$(basename "$r" .bnr); t=120; [ "$n" = coop2-score ] && t=300
+            echo "apple2_${n}_pal [$t]: tools/ci/retry.sh python3 tools/apple2_test.py $r --png build/par/apple2_${n}_pal.png"
+            echo "apple2_${n}_ntsc [$t]: tools/ci/retry.sh python3 tools/apple2_test.py $r --ntsc --png build/par/apple2_${n}_ntsc.png"
+          done | LLVM_MOS=~/llvm-mos python3 tools/ci/par.py -j 4 -
+          echo "- Apple II replays (PAL, NTSC): passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: tail -50 build/relay.log || true
       - if: failure()
