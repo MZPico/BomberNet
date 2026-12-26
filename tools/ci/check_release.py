@@ -20,6 +20,11 @@ VICE's c1541; mtools and fsck.fat from PATH) or by a reader written here, separa
   web.zip     its CRCs (zipfile), the three files in it
   .po         (the Apple II) 1600 blocks of 512; block 0 the boot block, its segment table (blocks, page; a 0 ends
               it) within the image, the first segment the program at $4000 (the relay field in it)
+  picopad.zip unzip -t (Info-ZIP) passes; it holds GAME/BOMBER.UF2, .TXT, .BMP (unzip -p takes them out); the UF2's
+              blocks (a reader here): their magics, numbered 0..n-1 of n, the RP2040's family, 256 bytes each, no
+              address twice; the flash image they make starts at 10000000h with the Boot3 loader, the application at
+              10008000h with "PPAD" at word 48, its length the rest of the image, its CRC-32/MPEG-2 right; the BMP
+              160 x 120, 16 bits; the relay field in the application
 and in each program (the plain files, the TAP blocks) the marker BNRELAY is there once, followed by the host
 (0-padded) and the port (high byte first for the 68000's: the Amiga, the ST).
 """
@@ -197,11 +202,59 @@ def po(d):
     return segs, d[512:512 + segs[0][0] * 512]
 
 
+def crc_mpeg2(data):
+    """CRC-32/MPEG-2 (poly 04C11DB7h, no reflection, init FFFFFFFFh, no final XOR): a table, unlike set_relay.py's"""
+    t = []
+    for i in range(256):
+        c = i << 24
+        for _ in range(8): c = ((c << 1) ^ 0x04c11db7) & 0xffffffff if c & 0x80000000 else (c << 1) & 0xffffffff
+        t.append(c)
+    c = 0xffffffff
+    for b in data: c = ((c << 8) & 0xffffffff) ^ t[((c >> 24) ^ b) & 0xff]
+    return c
+
+
+def uf2(d):
+    """the Picopad's UF2: (the flash image from its lowest address, that address)"""
+    if not d or len(d) % 512: raise Bad('not whole 512-byte blocks')
+    n, mem = len(d) // 512, {}
+    for i in range(n):
+        b = d[i * 512:(i + 1) * 512]
+        m0, m1, flags, addr, size, no, total, fam = (int.from_bytes(b[k:k + 4], 'little') for k in range(0, 32, 4))
+        if (m0, m1, int.from_bytes(b[508:], 'little')) != (0x0a324655, 0x9e5d5157, 0x0ab16f30): raise Bad(f'block {i}: its magics')
+        if (no, total) != (i, n): raise Bad(f'block {i}: numbered {no} of {total}, not {i} of {n}')
+        if not flags & 0x2000 or fam != 0xe48bff56: raise Bad(f'block {i}: not the RP2040 family')
+        if size != 256 or addr % 256: raise Bad(f'block {i}: {size} bytes at {addr:x}')
+        if addr in mem: raise Bad(f'block {i}: {addr:x} twice')
+        mem[addr] = b[32:32 + 256]
+    lo, hi = min(mem), max(mem) + 256
+    if len(mem) * 256 != hi - lo: raise Bad(f'gaps between {lo:x} and {hi:x}')
+    return b''.join(mem[a] for a in range(lo, hi, 256)), lo
+
+
+def picopad(p, want):
+    run('unzip', '-tq', p)
+    names = sorted(subprocess.run(['unzip', '-Z1', p], capture_output=True, text=True, check=True).stdout.split())
+    if names != ['GAME/BOMBER.BMP', 'GAME/BOMBER.TXT', 'GAME/BOMBER.UF2']: raise Bad(f'the zip holds {names}')
+    get = lambda n: subprocess.run(['unzip', '-p', p, n], capture_output=True, check=True).stdout
+    img, lo = uf2(get('GAME/BOMBER.UF2'))
+    if lo != 0x10000000 or len(img) <= 0x8000 + 51 * 4: raise Bad(f'the image from {lo:x}, {len(img)} bytes: no loader and application')
+    app = img[0x8000:]
+    if app[48 * 4:49 * 4] != b'PPAD': raise Bad('no PPAD at the application\'s word 48')
+    n, crc = int.from_bytes(app[49 * 4:50 * 4], 'little'), int.from_bytes(app[50 * 4:51 * 4], 'little')
+    if not 0 < len(app) - 51 * 4 - n < 256: raise Bad(f'its header says {n} bytes, the image has {len(app) - 51 * 4} (blocks of 256)')
+    if crc_mpeg2(app[51 * 4:51 * 4 + n]) != crc: raise Bad('the application\'s CRC is wrong')
+    bmp = get('GAME/BOMBER.BMP')
+    if bmp[:2] != b'BM' or int.from_bytes(bmp[18:22], 'little') != 160 or int.from_bytes(bmp[22:26], 'little', signed=True) != -120 \
+            or int.from_bytes(bmp[28:30], 'little') != 16: raise Bad('BOMBER.BMP is not 160 x 120, 16 bits, top-down')
+    return f'unzip -t, its 3 files; {len(img) // 256} UF2 blocks, the Boot3 header (length, CRC); ' + field('-picopad.zip', app, want)
+
+
 def main(dirname, want):
     files = sorted(f for f in os.listdir(dirname) if f.startswith('bombernet-'))
     expect = ['-mz800.mzf', '-zx-spectrum-48k.tap', '-zx-spectrum-128k-esp01.tap', '-amstrad-cpc.dsk',
               '-amstrad-cpc.cpc', '-atari-xl.xex', '-c64.prg', '-c64.d64', '-amiga', '-amiga.adf', '-atari-st.prg',
-              '-atari-st.st', '-pc-dos.exe', '-pc-dos.img', '-bbc-master.ssd', '-web.zip', '-apple2.po']
+              '-atari-st.st', '-pc-dos.exe', '-pc-dos.img', '-bbc-master.ssd', '-web.zip', '-apple2.po', '-picopad.zip']
     by, extra = {}, []                                         # '-c64.prg': its file
     for f in files:
         s = [s for s in expect if f.endswith(s)]
@@ -249,7 +302,8 @@ def main(dirname, want):
         if data[12:67] + data[128:] != cpc[12:67] + cpc[128:]:
             raise Bad(f"the disk's {name} is not {by['-amstrad-cpc.cpc']} (but the name in the header)")
         return f'its CP/M directory, {name}, its AMSDOS header, = the .cpc; ' + field('-amstrad-cpc.dsk', data, want)
-    checks = {'-mz800.mzf': mzf, '-web.zip': lambda: web(os.path.join(dirname, by['-web.zip']))}
+    checks = {'-mz800.mzf': mzf, '-web.zip': lambda: web(os.path.join(dirname, by['-web.zip'])),
+              '-picopad.zip': lambda: picopad(os.path.join(dirname, by['-picopad.zip']), want)}
     for s in ('-zx-spectrum-48k.tap', '-zx-spectrum-128k-esp01.tap'):
         checks[s] = (lambda s: lambda: f'{len(tap(rd(s)))} blocks, their checksums; ' + field(s, b'\1'.join(tap(rd(s))), want))(s)
     checks['-apple2.po'] = lambda: f'{len(po(rd("-apple2.po"))[0])} segments; ' + field('-apple2.po', po(rd('-apple2.po'))[1], want)

@@ -17,13 +17,17 @@ is built and tested on the desktop first (#153's comment).
    size checked; `BOMBER.UF2` for the Picopad's loader; CI (build and test
    workflows). Done, see below.
 2. **The network** over the Pico W's Wi-Fi: `tcp.h` over the CYW43 driver
-   and lwIP (`tcp_lwip.c`), with `netdev_soft.c` and `ws.c`. Compiles and
-   links; not run anywhere yet. Still to do: the Wi-Fi's name and password
-   from the SD card (FatFs and an SPI SD driver, decision (d) below), a
-   network match of the desktop build against the relay in CI (a test hook
-   to drive its lobby). `picopad` is in `relay/relay.py`'s platforms
-   (PICOPAD, PPAD in the list room, a run-ahead machine); mzpico.com's own
-   relay (mz-catalog's `net.js`) still needs it.
+   and lwIP (`tcp_lwip.c`), with `netdev_soft.c` and `ws.c`; the Wi-Fi's
+   name and password from `BOMBER/WIFI.TXT` on the SD card (Petit FatFs over
+   SPI1, decision (d)); the desktop build plays network matches against the
+   relay in CI (test hooks: `ctl.c`; Picopad against Picopad, against the
+   browser, a cut link, a forfeit, matches in a row); `BOMBER.UF2` in the
+   release (`bombernet-<v>-picopad.zip`, `tools/set_relay.py` and
+   `tools/ci/check_release.py` read it). Done on the desktop; the device
+   build compiles and links, **never run on a Picopad**. `picopad` is in
+   `relay/relay.py`'s platforms (PICOPAD, PPAD in the list room, a
+   run-ahead machine); mzpico.com's own relay (mz-catalog) still needs it
+   (below, "mz-catalog").
 3. **On real hardware before a release** (#153's comment): the LCD's
    start-up and its frame time, the buttons, the PWM sound, the Wi-Fi
    (joining, drops, latency over a long match), the run-ahead's lead, and
@@ -136,7 +140,30 @@ join a Wi-Fi itself (CYW43, WPA2).
 **Decided: the SD card file** (`BOMBER/WIFI.TXT`, two lines; FatFs and an
 SPI SD driver on SPI1, pins 10-13), read once at the start: step 2. A
 missing file or a failed join: NETWORK OFF, as on a machine without a
-network device.
+network device. Built so (step 2): the compiled-in credentials are gone.
+
+- **The file** (`wifi_cfg.c`, unit-tested on the desktop by
+  `wifi_cfg_test.c`): the name on the first line (1 to 32 bytes), the
+  password on the second (8 to 63; empty or no second line: an open
+  network). A UTF-8 BOM is skipped, a CR before the LF is the line end's;
+  the bytes between are taken as they are, spaces at either end included
+  (they can belong to a name or a password); a tab or another control byte
+  is refused, not guessed at; blank lines after, and any third line, are
+  ignored. Nothing prints the password; the buffer it was read into is
+  cleared.
+- **The card**: Petit FatFs R0.03a (ChaN, `c/platform/picopad/pff/`, a
+  one-clause BSD-style licence; from elm-chan.org's `pff3a.zip`, its
+  sha256 in `pff/README.md`), FAT12/16/32 (no exFAT: a card over 32 GB
+  needs formatting FAT32, as for the Picopad's loader), 8.3 names, read
+  only; under it `sd_spi.c`, the card in SPI mode on SPI1 (400 kHz to start,
+  then 4 MHz; v1 and v2/SDHC cards). About 5 KB of flash.
+- **The join** (`tcp_lwip.c`): at the start (the core's `net_detect`,
+  before the title), up to 20 s, its steps on the line above the picture
+  (`picopad_status`: the letterbox is the platform's own, so no core change):
+  `WI-FI - JOINING`, `JOINED`, or why not (no card, no file, the file's
+  fault, `WRONG PASSWORD`, `NETWORK NOT FOUND`, `NOT JOINED`, no CYW43); not
+  joined: the NETWORK row NONE. A link lost later is joined again by the
+  next host or join (`tcp_open`), up to 20 s.
 
 ### (e) The screen
 
@@ -221,13 +248,33 @@ len * 0.93 ms, one channel: a new tone cuts the old (`PLAT_TONE_BUSY`).
 **The network** (step 2, `tcp_lwip.c`): lwIP's raw API in poll mode, one
 connection; `cyw43_arch_poll()` runs in `tcp_recv`, in its own waits and in
 every `hw_sleep_ms`, so the link is served during the frame's wait too.
-Received bytes wait in a 4 KB ring until `tcp_recv`. The Wi-Fi join starts
-in `tcp_present` (the core's `net_detect`, at the start) and runs on while
-the title is shown; `tcp_open` waits for it (20 s), resolves the relay's
-name (DNS), connects (10 s). lwIP has a `tcp_recv` and a `tcp_close` of its
+Received bytes wait in a 4 KB ring until `tcp_recv`, with lwIP's flow
+control (a pbuf that does not fit is refused and offered again; the window
+opens by what `tcp_recv` hands out; `TCP_WND` 2 x MSS). The Wi-Fi join is
+`tcp_present`'s (above); `tcp_open` joins again if the link went down,
+resolves the relay's name (DNS), connects (10 s; a refused connection ends
+at once). The match's CONNECTION LOST is the core's (10 s without a frame,
+`PLAT_CLOCK16` the millisecond clock); BREAK and the lobby's leave close
+the connection (`ws.c`, a FIN). lwIP has a `tcp_recv` and a `tcp_close` of its
 own, so the file defines `tcp.h`'s functions as `pp_tcp_*` and the device
 build compiles `ws.c` and `netdev_soft.c` with `-Dtcp_open=pp_tcp_open` and
 so on (`CMakeLists.txt`): no change to the shared code.
+
+**The desktop build's network** (`tcp_desk.c`): the device's steps without
+a radio: `BOMBER/WIFI.TXT` read from an SD card image (`--sd card.img`,
+`sd_image.c` under the same Petit FatFs), its faults on the same line, a
+pretend join (a name starting `NOJOIN` fails, for the tests), then the host
+programs' POSIX sockets (`c/platform/host/tcp_posix.c`).
+
+**The desktop build's test hooks** (`ctl.c`, `--ctl`): commands on stdin
+(the buttons held, a core variable read or written, a screenshot, quit),
+served in every wait (`hw_sleep_ms`, `hw_present`, the network's waits
+through `PLAT_TONES_DUE`); the hashed frames' state hash and map on stdout,
+as the browser's `?trace=1`. `tools/picopad_ctl.py` drives it,
+`tools/crossplay.py`'s `picopad` machine is one (read as in memory, as the
+MZ-800 is: the lobby's lines, the players); a cut link is the program
+stopped (SIGSTOP), its connection open. The program ends with its stdin, so
+a test that fails leaves none running.
 
 ## Boot3: BOMBER.UF2
 
@@ -266,22 +313,51 @@ Not yet: the RP2350 loader (64 KB, PicoLibSDK's `picopad20`): the
 start-up is happy entered from the loader (its clocks and peripherals
 already set up; arduino-pico, the SDK underneath, works so).
 
+## The release
+
+`bombernet-<version>-picopad.zip`: `GAME/BOMBER.UF2`, `GAME/BOMBER.TXT`,
+`GAME/BOMBER.BMP` (`tools/build_picopad.py --zip`, written so that its bytes
+depend on its files alone: `tools/set_relay.py` writes it again the same
+way). A pre-release's relay: `tools/set_relay.py` patches the field in the
+UF2's flash image (it may cross blocks) and redoes the Boot3 header's CRC;
+`tools/ci/check_release.py` reads the zip with Info-ZIP's `unzip` and the
+UF2 with a reader of its own (the blocks, the image, the header's length
+and CRC-32/MPEG-2, the relay). Marked in the notes, `docs/setup/picopad.md`
+and the README as never tested on a Picopad.
+
+## mz-catalog (the production relay and the site), for "picopad"
+
+Not done here (mz-catalog is the owner's; the relay in this repository has
+it already):
+
+- `workers/site/net.js`, `PLATFORMS`: `'picopad'` (else `&pf=picopad` is
+  counted as the shared C client, `retro`).
+- `workers/site/net-modules.js`, `MACHINES`: `'picopad': 'PICOPAD'`;
+  `MACHINE_SHORT`: `'picopad': 'PPAD'` (as `relay/relay.py`).
+- `workers/site/net-rooms.js`, `RUNAHEAD`: `'picopad'` (a desync report
+  then says it runs ahead).
+- `site/src/pages/stats.astro` (the machines' names, line 160) and
+  `site/src/components/pages/Title.astro` (line 282): `'picopad': 'Picopad'`.
+- `titles/bombernet/meta.yaml`: a `machine: picopad` entry with
+  `bombernet-<v>-picopad.zip` ("for the SD card"), its guide
+  `docs/setup/picopad.md`, needs, network (`BOMBER/WIFI.TXT`), keys, and
+  "untried on hardware"; the description's machine count.
+
 ## The test bench
 
 ```sh
 tools/build_picopad.py                 # the desktop build: build/picopad/bombernet-picopad (SDL2)
 tools/picopad_test.py [--shots]        # every recording replayed headless; the title and dm4 as PNGs
 tools/picopad_test.py --arm            # the same replays by arm-none-eabi-gcc's Cortex-M0+ code in qemu-arm
-tools/build_picopad.py --device [--board pico2_w] [--wifi] [--test rec.bnr] [--bmp title.ppm]
+tools/picopad_test.py --unit           # the Wi-Fi file: its parser, and the desktop build with card images
+tools/ci/test_picopad.sh [-j 4]        # all of it, the matches too, each with a relay of its own (CI's list)
+tools/crossplay.py 300 picopad picopad # a match (also: picopad web, CUT_AT=150, FORFEIT_AT=150, MATCHES=2 LEAVE=1)
+tools/build_picopad.py --device [--board pico2_w] [--no-net | --test rec.bnr] [--bmp title.ppm] [--zip f.zip]
                                        # build/picopad-dev/bombernet.uf2 and GAME/BOMBER.UF2, .TXT, .BMP; the budgets
 tools/ci/picopad_toolchain.sh [dir]    # the pinned device toolchain (Arm GNU, Pico SDK, picotool, the loader)
-build/picopad/bombernet-picopad        # play on the desktop (a window); --headless, --shot n:file.ppm, --exit n
+build/picopad/bombernet-picopad        # play on the desktop (a window); --headless, --shot n:file.ppm, --exit n,
+                                       # --sd card.img (tools/picopad_ctl.py card()), --relay host:port, --ctl
 ```
-
-The desktop build plays the network too (the software network device over
-POSIX sockets, `c/platform/host/tcp_posix.c`); it has no test hook yet to
-drive the lobby (as the browser's `web_poke` or the PC's `PC_NETTEST`), so a
-network match in CI is still to do.
 
 **Toolchain** (no root needed), pinned in `tools/ci/toolchains.env` and
 fetched by `tools/ci/picopad_toolchain.sh` (CI caches it): the Arm GNU
@@ -292,7 +368,8 @@ its picotool 2.2.0 built without USB (`picotool_DIR`, default
 `~/src/picotool-2.2.0/install/picotool`), the loader (`PICOPAD_LOADER`,
 default `~/src/picopad-loader/LOADER.UF2`). For the replays on the device's
 CPU: `qemu-arm-static` (`qemu-user-static`). The desktop build:
-`libsdl2-dev` (`pkg-config sdl2`), Pillow for the PNGs.
+`libsdl2-dev` (`pkg-config sdl2`), Pillow for the PNGs, mtools for the SD
+card images.
 
 The helper's default directory is `~/picopad-tc`, not the `~/src` defaults
 above; after `tools/ci/picopad_toolchain.sh`, point the build at it (as the
@@ -304,15 +381,38 @@ export ARM_GNU=~/picopad-tc/arm-gnu PICO_SDK_PATH=~/picopad-tc/pico-sdk \
 ```
 
 **CI.** The build workflow's Picopad job: the desktop build, its title as
-the preview, the device builds (`pico_w` with `BOMBER.UF2`, `pico2_w`, the
-Wi-Fi build) within their budgets (the flash after the loader; 64 KB of the
-RAM kept for the heap and the stacks), the files as an artifact. The test
-workflow's: every recording on the desktop build and in qemu-arm.
+the preview, the device builds (`pico_w` with the network and
+`BOMBER.UF2`, the release zip; `pico2_w`; one without the network) within
+their budgets (the flash after the loader; 64 KB of the RAM kept for the
+heap and the stacks), the files as an artifact. The test workflow's
+(`tools/ci/test_picopad.sh`, side by side under `par.py`, `PAR_END` from
+`JOB_MINUTES`): every recording on the desktop build and in qemu-arm, the
+Wi-Fi file, and the desktop build's matches, each with a relay of its own
+(two, four, the list, co-op, matches in a row with a leave and a join, a
+cut link, a forfeit). The emulators workflow's cross-play job: `picopad
+web`, `web picopad`.
 `tools/ci/affected.py`: the platform `picopad` (its code, its tools, the
 Amiga's tables, `netdev_soft.c`, `ws.c`, `netdev_none.c`,
 `c/platform/host/tcp_posix.c`).
 
-**Results (2026-12-25).**
+**Results, step 2 (2026-12-26).**
+
+- `tools/ci/test_picopad.sh -j 4`: 10 of 10 in 133 s (matches in a row with
+  a leave, a cut, a forfeit, four Picopads, the list, co-op, a match; the
+  replays; the Wi-Fi file). Every match: the hashes and the maps equal on
+  every machine (0 mismatches); the cut and the forfeit: the gone players
+  seen on the others in the same frame, the match played out to a result.
+- `tools/crossplay.py 300 picopad web`: 18 hashed frames, 0 mismatches.
+- `wifi_cfg_test`: 24 of 24; the desktop with card images: no card, no
+  file, an empty file, a 7-character password, a failed join: NETWORK
+  NONE; a BOM and CRLF, an open network: the network there.
+- `tools/set_relay.py` on the zip and the UF2: staging and back to
+  production, byte for byte the build's; `check_release.py` takes both
+  relays and catches a changed application byte (the CRC).
+- The shipped build (`pico_w`, the network, `BOMBER.UF2`): 375 KB of flash
+  after the loader, 65.0 KB of static RAM (of 2012 KB and 200 KB budgets).
+
+**Results, step 1 (2026-12-25).**
 
 - Every recording (`tests/recordings`, 7) replays with 0 mismatches on the
   desktop build, also with AddressSanitizer and UBSan, and in qemu-arm as

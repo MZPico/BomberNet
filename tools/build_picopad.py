@@ -2,7 +2,7 @@
 """The Picopad builds (docs/port-picopad.md).
 
   tools/build_picopad.py [--out dir]                       the desktop build: build/picopad/bombernet-picopad
-  tools/build_picopad.py --device [--test rec.bnr | --no-net] [--board pico_w] [--bmp title.ppm] [--out dir]
+  tools/build_picopad.py --device [--test rec.bnr | --no-net] [--board pico_w] [--bmp title.ppm] [--zip file.zip] [--out dir]
                                                            the device build: build/picopad-dev/bombernet.uf2 (plain),
                                                            build/picopad-dev/GAME/BOMBER.UF2, .TXT (.BMP) for the Picopad
   tools/build_picopad.py --semi [--out dir]                the replay on the device's CPU: build/picopad-semi/bombernet-semi.elf
@@ -25,7 +25,8 @@ GAME/BOMBER.UF2 for the Picopad's Boot3 loader (linked at 10008000h, the
 PPAD header filled in, the loader in front: $PICOPAD_LOADER, else
 ~/src/picopad-loader/LOADER.UF2, PicoLibSDK's !PicoPad10/LOADER.UF2), with
 BOMBER.TXT for the loader's menu and, with --bmp, BOMBER.BMP (its 160 x 120
-preview, from a desktop screenshot). It prints the flash and RAM each build
+preview, from a desktop screenshot); --zip: GAME/ with them as one zip (the
+release's: tools/set_relay.py writes it again the same way). It prints the flash and RAM each build
 takes and fails over the budgets (the flash after the loader; 64 KB of the RAM
 kept for the heap and the stacks).
 --semi: the core and plat_picopad.c by arm-none-eabi-gcc for the Cortex-M0+
@@ -218,4 +219,11 @@ if boot3_ld:
             + struct.pack('<4I', 0xf800, 0x07e0, 0x001f, 0)   # as PicoLibSDK's LOADER.BMP: V3 header, top-down, the 565 masks
         open(os.path.join(pkg, 'BOMBER.BMP'), 'wb').write(head + bmp)
         print(f'{pkg}/BOMBER.BMP')
+    zp = arg('--zip')
+    if zp:
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        import set_relay
+        names = ['BOMBER.UF2', 'BOMBER.TXT'] + (['BOMBER.BMP'] if shot else [])
+        set_relay.write_zip(zp, [(f'GAME/{n}', open(os.path.join(pkg, n), 'rb').read()) for n in names])
+        print(f'{zp}: {os.path.getsize(zp)} bytes ({", ".join(names)} in GAME/)')
 sys.exit(1 if over else 0)

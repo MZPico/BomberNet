@@ -16,10 +16,13 @@ executable and .adf (an OFS disk with the file bomber; the port's bytes in
 the 68000's order), the Atari ST's .PRG and .st (a FAT12 floppy image with
 BOMBER.PRG in its root or a folder, AUTO; big-endian too), the PC's BOMBER.EXE and
 .img (its FAT12 floppy, the program in the root; the PC also takes /RELAY=), the BBC Master's .ssd (an Acorn DFS
-disc: the file BOMBER, found in its catalogue). The MZ-800 takes its relay from its card: mzpico.ini
+disc: the file BOMBER, found in its catalogue), the Picopad's .uf2 (the field in the flash image the blocks
+hold, which it may cross; with the Boot3 loader's application header at 10008000h its CRC is redone) and its
+release .zip (GAME/BOMBER.UF2 in it so patched, the zip written again as tools/build_picopad.py --zip writes
+it). The MZ-800 takes its relay from its card: mzpico.ini
 ([cloud] net_relay, net_port) on an MZPico, /unicard/network.cfg on a Unicard.
 """
-import os, struct, sys
+import io, os, struct, sys, zipfile
 
 MARK = b'BNRELAY\0'
 FIELD = 56                               # the marker (8), the host (46), the port (2)
@@ -203,9 +206,76 @@ def big_endian(d, path=''):
     return d[:4] == b'\x00\x00\x03\xf3' or d[:3] == b'DOS' or d[:2] == b'\x60\x1a' or st_disk(d)
 
 
+UF2_MAGIC = (0x0a324655, 0x9e5d5157, 0x0ab16f30)
+BOOT3 = 0x10008000                       # the Picopad's Boot3 loader: the application from here, its header at word 48
+
+
+def crc32_mpeg2(data):                   # the Boot3 loader's CRC (tools/build_picopad.py's)
+    c = 0xffffffff
+    for b in data:
+        c ^= b << 24
+        for _ in range(8): c = ((c << 1) ^ 0x04c11db7 if c & 0x80000000 else c << 1) & 0xffffffff
+    return c
+
+
+def uf2_map(d):
+    """the flash image the UF2's blocks hold, in address order; the fix-up: the Boot3 header's length and CRC"""
+    if len(d) % 512 or not d: raise ValueError('not a UF2 file (512-byte blocks)')
+    at = {}                                          # flash address -> file offset
+    for i in range(0, len(d), 512):
+        m0, m1, flags, addr, n = struct.unpack('<5I', d[i:i + 20])
+        if (m0, m1) != UF2_MAGIC[:2] or struct.unpack('<I', d[i + 508:i + 512])[0] != UF2_MAGIC[2] or n > 476:
+            raise ValueError(f'block {i // 512}: not a UF2 block')
+        for k in range(n): at[addr + k] = i + 32 + k
+    addrs = sorted(at)
+    offs = [at[a] for a in addrs]
+
+    def fix(b):
+        if BOOT3 + 51 * 4 > addrs[-1] or BOOT3 not in at: return
+        app = [at[a] for a in addrs if a >= BOOT3]
+        if bytes(b[o] for o in app[48 * 4:49 * 4]) != b'PPAD': return
+        n = int.from_bytes(bytes(b[o] for o in app[49 * 4:50 * 4]), 'little')
+        if 51 * 4 + n > len(app): raise ValueError('the Boot3 header is longer than the application')
+        crc = crc32_mpeg2(bytes(b[o] for o in app[51 * 4:51 * 4 + n])).to_bytes(4, 'little')
+        for o, v in zip(app[50 * 4:51 * 4], crc): b[o] = v
+    return offs, fix
+
+
+ZIP_TIME = (1980, 1, 1, 0, 0, 0)         # the Picopad's release zip: written the same way each time (no clock in it)
+
+
+def write_zip(path, members):
+    """members: [(name, bytes)] into a zip whose bytes depend on them alone (tools/build_picopad.py --zip, here)"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        for name, data in members:
+            zi = zipfile.ZipInfo(name, ZIP_TIME)
+            zi.compress_type, zi.create_system, zi.external_attr = zipfile.ZIP_DEFLATED, 3, 0o644 << 16
+            z.writestr(zi, data, compresslevel=9)
+    open(path, 'wb').write(buf.getvalue())
+
+
+def load_zip(path):
+    """the Picopad's zip: its one .UF2 member as load() gives a file, and how to write the zip again"""
+    with zipfile.ZipFile(path) as z:
+        members = [(i.filename, z.read(i)) for i in z.infolist()]
+    uf2 = [k for k, (n, _) in enumerate(members) if n.upper().endswith('.UF2')]
+    if len(uf2) != 1: raise ValueError('no .UF2 in the zip, or more than one')
+    d = bytearray(members[uf2[0]][1])
+    offs, fix = uf2_map(d)
+
+    def save(b):
+        members[uf2[0]] = (members[uf2[0]][0], bytes(b))
+        write_zip(path, members)
+    return d, offs, fix, save
+
+
 def load(path):
-    d = bytearray(open(path, 'rb').read())
     low = path.lower()
+    if low.endswith('.zip'):
+        d, offs, fix, save = load_zip(path)
+        return find(d, offs, None, fix) + (save,)
+    d = bytearray(open(path, 'rb').read())
     fix, addrs = None, None
     if low.endswith('.tap'): offs, fix = tap_map(d)
     elif low.endswith('.dsk'): offs, fix = dsk_map(d)
@@ -215,7 +285,12 @@ def load(path):
     elif low.endswith('.img'): offs, fix = st_map(d, (b'BOMBER  EXE',))
     elif low.endswith('.xex'): offs, addrs = xex_map(d)
     elif low.endswith('.ssd'): offs, fix = ssd_map(d)
+    elif low.endswith('.uf2'): offs, fix = uf2_map(d)
     else: offs = list(range(len(d)))                 # .cpc and anything plain
+    return find(d, offs, addrs, fix) + (None,)
+
+
+def find(d, offs, addrs, fix):
     stream = bytes(d[o] for o in offs)
     k = stream.find(MARK)
     if k < 0: return d, None, fix
@@ -244,8 +319,8 @@ def main(argv):
     rc = 0
     for path in argv:
         try:
-            d, at, fix = load(path)
-        except (OSError, ValueError) as e:
+            d, at, fix, save = load(path)
+        except (OSError, ValueError, zipfile.BadZipFile) as e:
             print(f'{path}: {e}'); rc = 1; continue
         if at is None:
             print(f'{path}: no relay field' + (' (the MZ-800 takes the relay from its card: mzpico.ini or '
@@ -255,7 +330,8 @@ def main(argv):
             new = MARK + host.encode().ljust(HOST, b'\0') + int(port).to_bytes(2, 'big' if big_endian(d, path) else 'little')
             for o, v in zip(at, new): d[o] = v
             if fix: fix(d)
-            open(path, 'wb').write(d)
+            if save: save(d)
+            else: open(path, 'wb').write(d)
         show(path, d, at)
     return rc
 
