@@ -1,0 +1,135 @@
+diff --git a/source/Keyboard.h b/source/Keyboard.h
+index a1526f0..93d6577 100644
+--- a/source/Keyboard.h
++++ b/source/Keyboard.h
+@@ -20,5 +20,6 @@ void    KeybAnyKeyDown(UINT message, WPARAM wparam, bool bIsExtended);
+ BYTE    KeybClearStrobe(void);
+ BYTE    KeybReadData (void);
+ BYTE    KeybReadFlag (void);
++void    KeybSetAKD(unsigned key, bool down);
+ void    KeybSaveSnapshot(class YamlSaveHelper& yamlSaveHelper);
+ void    KeybLoadSnapshot(class YamlLoadHelper& yamlLoadHelper, UINT version);
+diff --git a/source/Utilities.cpp b/source/Utilities.cpp
+index 420fa8e..d7e8548 100644
+--- a/source/Utilities.cpp
++++ b/source/Utilities.cpp
+@@ -137,6 +137,8 @@ void LoadConfiguration(bool loadImages)
+ 	if (dwPort > 65535 || dwPort == 0) {
+ 		dwPort = listener.default_port;
+ 	}
++	if (const char *e = getenv("APPLEWIN_SP_PORT"))	// a test's own port (side by side: tools/ci/par.py)
++		dwPort = static_cast<uint32_t>(atoi(e));
+ 	uint16_t port = static_cast<uint16_t>(dwPort);
+ 
+ 	// check the response timeout is sane, should be 1 or greater.
+diff --git a/source/frontends/libretro/game.cpp b/source/frontends/libretro/game.cpp
+index 6c68728..88327cb 100644
+--- a/source/frontends/libretro/game.cpp
++++ b/source/frontends/libretro/game.cpp
+@@ -1,5 +1,6 @@
+ #include "StdAfx.h"
+ #include "frontends/libretro/game.h"
++#include "Keyboard.h"
+ #include "frontends/libretro/retroregistry.h"
+ #include "frontends/libretro/retroframe.h"
+ #include "frontends/libretro/rdirectsound.h"
+@@ -120,8 +121,28 @@ namespace ra2
+         }
+     }
+ 
++    // the //e's "any key down" ($C010 bit 7): the Windows frontend tells the keyboard every key's state, this one did not
++    static unsigned akdKey(unsigned keycode)
++    {
++        if (keycode >= RETROK_a && keycode <= RETROK_z)
++            return 'A' + (keycode - RETROK_a);
++        switch (keycode)
++        {
++        case RETROK_UP: return 0x26;
++        case RETROK_DOWN: return 0x28;
++        case RETROK_LEFT: return 0x25;
++        case RETROK_RIGHT: return 0x27;
++        case RETROK_DELETE: return 0x2e;
++        default: return keycode < 0x80 ? keycode : 0;  // space, digits, return, escape, backspace, tab: their ASCII codes
++        }
++    }
++
+     void Game::keyboardCallback(bool down, unsigned keycode, uint32_t character, uint16_t key_modifiers)
+     {
++        if (const unsigned vk = akdKey(keycode))
++        {
++            KeybSetAKD(vk, down);
++        }
+         if (down)
+         {
+             processKeyDown(keycode, character, key_modifiers);
+diff --git a/source/frontends/libretro/retroregistry.cpp b/source/frontends/libretro/retroregistry.cpp
+index afaa913..8943443 100644
+--- a/source/frontends/libretro/retroregistry.cpp
++++ b/source/frontends/libretro/retroregistry.cpp
+@@ -222,11 +222,26 @@ namespace
+                     {"Mockingboard", CT_MockingboardC},
+                     {"Phasor", CT_Phasor},
+                     {"SAM/DAC", CT_SAM},
++                    {"SmartPort over SLIP", CT_SmartPortOverSlip},
+                 },
+             },
+             "Configuration\\Slot 5",
+             REGVALUE_CARD_TYPE, // reset required
+         },
++        {
++            {
++                "slot7",
++                "Card in Slot 7",
++                CATEGORY_SYSTEM,
++                {
++                    {"Empty", CT_Empty},
++                    {"Hard Disk Controller", CT_GenericHDD},
++                    {"SmartPort over SLIP", CT_SmartPortOverSlip},
++                },
++            },
++            "Configuration\\Slot 7",
++            REGVALUE_CARD_TYPE, // reset required
++        },
+         {
+             {
+                 "video_mode",
+diff --git a/source/linux/duplicates/Keyboard.cpp b/source/linux/duplicates/Keyboard.cpp
+index 737a0e2..0a4c199 100644
+--- a/source/linux/duplicates/Keyboard.cpp
++++ b/source/linux/duplicates/Keyboard.cpp
+@@ -11,6 +11,7 @@ namespace
+     std::queue<BYTE> keys;
+     bool g_bCapsLock = true; // Caps lock key for Apple2 and Lat/Cyr lock for Pravets8
+     BYTE keycode = 0;
++    uint64_t keysDown[4] = {0, 0, 0, 0}; // the keys held now (KeybSetAKD): the //e's "any key down"
+ 
+     void setKeyCode()
+     {
+@@ -21,6 +22,17 @@ namespace
+     }
+ } // namespace
+ 
++// a frontend tells a key's state (its code, 0-255) for AKD, $C010's bit 7: some key is held
++void KeybSetAKD(unsigned key, bool down)
++{
++    if (key > 255)
++        return;
++    if (down)
++        keysDown[key >> 6] |= (1ULL << (key & 0x3f));
++    else
++        keysDown[key >> 6] &= ~(1ULL << (key & 0x3f));
++}
++
+ void addKeyToBuffer(BYTE key)
+ {
+     keys.push(key);
+@@ -83,7 +95,8 @@ BYTE KeybReadFlag()
+         return res;
+ 
+     // AKD
+-    return keycode | (keys.empty() ? 0 : 0x80);
++    const bool held = keysDown[0] | keysDown[1] | keysDown[2] | keysDown[3];
++    return keycode | ((keys.empty() && !held) ? 0 : 0x80);
+ }
+ 
+ #define SS_YAML_KEY_LASTKEY "Last Key"
