@@ -121,7 +121,20 @@ MSX = 0xC000   # an MSX-DOS program: from 0100h to the BDOS (D606h on an MSX1 wi
 Z80 = 'the stack (down from FFFFh) wants it under'
 MZ = lambda d: check_z80('MZ-800', d, 0xC000, 'the stack (from D000h) wants it under')
 CPC = check_cpc
-MSXC = lambda d: check_z80('MSX', d, MSX, 'MSX-DOS 1 (the BDOS from D606h down, the stack under it) wants it under')
+def check_msx(d):
+    """the end under C000h; and tcp_unapi.c's call stub and bounce buffers in page 0 (below 4000h): CALSLT
+    switches page 1 to the network ROM's slot for the call (docs/port-msx.md, section 9)"""
+    r = check_z80('MSX', d, MSX, 'MSX-DOS 1 (the BDOS from D606h down, the stack under it) wants it under')
+    if r is None or not r[1]: return r
+    mapf = os.path.join(d, 'bomber.map')
+    low = [(n, z88dk_sym(mapf, n)) for n in ('_tu_call', '_tu_discover', '_tu_blk')]
+    if any(a is None for _, a in low): return r
+    end = max(a for _, a in low) + 16
+    if end > 0x4000: return ('MSX', False, f'the UNAPI call stub and buffers end at {end:04X}h, not in page 0 (under 4000h)')
+    return ('MSX', True, r[2] + f'; the UNAPI stub and buffers in page 0 (to {end:04X}h)')
+
+
+MSXC = check_msx
 ZX128 = lambda d: check_z80('ZX 128K', d, 0xFEA0, Z80)
 ZX48 = lambda d: check_z80('ZX 48K', d, 0xFEA0, Z80)
 DEFAULT = [(os.path.join(ROOT, 'build', d), fn) for d, fn in
