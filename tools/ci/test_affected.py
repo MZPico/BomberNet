@@ -117,7 +117,7 @@ for wf in JOBS:
 check('release.yml: none of the three (its own dry run)', runs(['.github/workflows/release.yml']), set())
 check('check_release.py: none of the three (the release dry run)', runs(['tools/ci/check_release.py']), set())
 check('set_relay.py: the matches whose tools import it (and the release dry run)', runs(['tools/set_relay.py']), {
-    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc', 'emulators.apple2', 'build.picopad'} | cross_all)   # (build_picopad.py --zip)
+    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc', 'emulators.apple2', 'emulators.msx', 'build.picopad'} | cross_all)   # (build_picopad.py --zip)
 check('test_z80.sh: the Z80 tests', runs(['tools/ci/test_z80.sh']), {'test.z80'})
 check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['tools/ci/mz_cfg.sh']) == runs(['tools/ci/emucfg_net/mz800emu.ini'])
       == {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
@@ -153,6 +153,9 @@ check('netdev_soft.c: the soft-network builds and matches', softnet >= {
     'build.amiga', 'build.st', 'build.pc', 'build.web', 'test.portable', 'test.relay', 'test.z80', 'emulators.pc',
     'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.mz:mz zx', 'emulators.mz:cpc zx',
     'build.mos:BBC Master', 'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.z80:MSX', 'emulators.msx'} | cross_all, True)
+check('the MSX: its build and matches from each of netdev_soft.c, ws.c, ws.h, tcp.h, set_relay.py', all(
+    {'build.z80:MSX', 'emulators.msx'} <= runs([f]) or (f == 'tools/set_relay.py' and 'emulators.msx' in runs([f]))
+    for f in ('c/common/netdev_soft.c', 'c/common/ws.c', 'c/common/ws.h', 'c/common/tcp.h', 'tools/set_relay.py')), True)
 check('ws.c: not the browser (ws_web.c)', runs(['c/common/ws.c']) & {'build.web', 'emulators.web', 'test.web'}, set())
 check('ws.h, tcp.h: as netdev_soft.c (ws_web.c includes them)', runs(['c/common/ws.h']) == runs(['c/common/tcp.h']) == softnet, True)
 check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev_card.c']), {
