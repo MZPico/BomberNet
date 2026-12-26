@@ -3,7 +3,9 @@
 **Runs on:** an Apple IIe with 64 KB (the enhanced IIe too), an Apple IIc, an
 Apple IIgs; PAL (50 Hz) or NTSC (60 Hz). A colour monitor or TV shows the
 players in green, orange, blue and violet; on a monochrome monitor players 3
-and 4 are hollow. Not tried on real hardware yet.
+and 4 are hollow. **Experimental:** the IIe has been tested in an emulator
+only; the IIc and the IIgs have not been tried at all, not even in an
+emulator, and the game may not start there or may run at the wrong speed.
 
 **File:** `bombernet-<version>-apple2.po`.
 

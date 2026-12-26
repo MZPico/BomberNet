@@ -178,7 +178,7 @@ jobs:
           | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
           | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
           | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
-          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs, **experimental** (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
+          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs, **experimental**, the IIc and IIgs never tried (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
           | Amiga (any TCP/IP stack) | bombernet-$v-amiga, bombernet-$v-amiga.adf |
           | Atari ST (WiFi modem) | bombernet-$v-atari-st.prg, .st |
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
@@ -203,7 +203,7 @@ jobs:
           | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
           | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
           | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
-          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs, **experimental** (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
+          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs, **experimental**, the IIc and IIgs never tried (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
           | Amiga (any TCP/IP stack) | bombernet-$v-amiga, bombernet-$v-amiga.adf |
           | Atari ST (WiFi modem) | bombernet-$v-atari-st.prg, .st |
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
