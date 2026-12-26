@@ -20,7 +20,7 @@ SDK = os.environ.get('LLVM_MOS', os.path.expanduser('~/src/llvm-mos-dl/llvm-mos'
 out = sys.argv[sys.argv.index('--out') + 1] if '--out' in sys.argv else os.path.join(ROOT, 'build', 'bbc')
 os.makedirs(out, exist_ok=True)
 opts = [a for a in sys.argv[1:] if a.startswith('-O')] or ['-Os']
-flags = list(opts) + [os.environ.get('BBC_CPU', '-mcpu=mos65c02'), '-mlto-zp=100', '-Wno-main-return-type'] + os.environ.get('CFLAGS_BBC', '').split()   # 26 bytes of zero page for bbc.s
+flags = list(opts) + [os.environ.get('BBC_CPU', '-mcpu=mos65c02'), '-mlto-zp=98', '-Wno-main-return-type'] + os.environ.get('CFLAGS_BBC', '').split()   # 28 bytes of zero page for bbc.s
 c = os.path.join(ROOT, 'c')
 REC_PER_BANK = 2730
 rec_files = []
@@ -43,7 +43,9 @@ if '--halved' in sys.argv:
                    check=True, capture_output=True)
 src = [f'{c}/core/{n}.c' for n in ('bomber', 'netplay', 'data', 'map', 'game', 'input', 'video', 'enemy', 'bomb', 'player')]
 src += [f'{c}/platform/bbc/{n}' for n in ('plat_bbc.c', 'bbc.s')] + [f'{tables}/tables.c']
-src += [f'{c}/cpu/6502/loops.s', f'{c}/common/netdev_none.c']   # step 1: no network yet
+src += [f'{c}/cpu/6502/loops.s']
+if '--test' in sys.argv: src += [f'{c}/common/netdev_none.c']   # a replay needs no network (and the recording takes its room)
+else: src += [f'{c}/platform/bbc/tcp_modem.c', f'{c}/common/netdev_soft.c', f'{c}/common/ws.c']   # a Wi-Fi modem on the RS423 port
 inc = [f'-I{tables}', f'-I{c}/core', f'-I{c}/common', f'-I{c}/platform/bbc', f'-I{out}']
 elf = os.path.join(out, 'bomber.elf')
 ld = ['-T', f'{c}/platform/bbc/bbc.ld', '-Wl,--enable-non-contiguous-regions', '-Wl,--gc-sections',
