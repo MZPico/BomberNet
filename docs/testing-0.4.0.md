@@ -175,7 +175,9 @@ Please try:
     as soon as it is pressed; with NETWORK OFF it starts a game. In a code
     or a name, ENTER confirms, BREAK (ESC on the Atari XL) puts back what
     was there before, and a key that cannot be used gives a low tone.
-    Names take digits (on the Spectrum and the MSX with UP and DOWN).
+    Names take digits: on the MSX choose them with UP and DOWN; on the
+    Spectrum too, but first set PLAYER 1 to a joystick or to SINCLAIR 6 TO 0
+    (9 is UP, 8 is DOWN), as Q and A type letters.
 11. **Mixed machines.** Any machines in one room, as many different ones as
     you have.
 12. **Your own player moves at once in a match** (from 0.4.0-rc3 on). Your figure now moves

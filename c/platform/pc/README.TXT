@@ -31,7 +31,7 @@ Options
   /NOSOUND             no sound
   /NOROLLBACK          no run-ahead in a network match: the game waits
                        when the others' keys are late, as on the slower
-                       machines (your figure still moves at once)
+                       machines (else your figure still moves at once)
   /SPEAKER             the PC speaker (else an AdLib or Sound
                        Blaster's FM, when one is found)
   /NET=PKT /NET=MODEM  Ethernet or the modem only
@@ -64,7 +64,8 @@ When nothing answers (no DHCP, no relay), NO CONNECTION shows after a
 few seconds.
 
 Set NETWORK in the menu to HOST to open a room: press SPACE, and SPACE
-again for a random code (or type four letters of your own first). JOIN
+again for a random code (or type four letters of your own first; I and
+O are not used). JOIN
 enters one: press SPACE and type its code, or press SPACE again for the
 list of open rooms. The room PLAY is always open.
 The host's SPACE starts the match; nobody else has to do anything.

@@ -15,7 +15,7 @@
 
 **Also new**
 - Starting is simpler: only the host presses SPACE, and nobody sets the number of players. HOST asks for a room code first; press SPACE again for a random one.
-- BREAK in a match takes you back to the room's lobby, not out of the room.
+- BREAK (ESC or RUN/STOP on many machines) in a match takes you back to the room's lobby, not out of the room.
 - The host can remove a machine from the lobby.
 - The ZX Spectrum Next and the eLeMeNt ZX run at their turbo speeds, and the Next keeps the game's speed at 60 Hz too.
 - A game on your own no longer starts from the same map every time.
