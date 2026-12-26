@@ -11,7 +11,8 @@ tag `v*` of a commit on main drafts a release with every machine's files
 nightly's tests) and each file has been checked (`tools/ci/check_release.py`: the tapes' block
 checksums, the ADF through amitools' `xdftool`, the D64 through VICE's
 `c1541`, the ST and PC floppies through `fsck.fat` and mtools, the CPC disk's
-CP/M directory, and the relay each names; a pre-release's files patched back
+CP/M directory, the BBC's DFS catalogue, the Apple II's boot block, the
+Picopad's zip and UF2, and the relay each names; a pre-release's files patched back
 to the public relay must be the builds, byte for byte).
 A tag with a suffix, `v0.4.0-rc1` or `v0.4.0-rc2`, drafts a **pre-release**
 for testers instead: every file's relay set to `staging.mzpico.com:80` by
@@ -155,7 +156,8 @@ those players' entries in the status line is a bar in the player's colour
 inverse video in the player's colour on the C64, the CPC, the Amiga, the
 ST, the PC and the browser (the C64's and the Amiga tables' glyph 80h above
 each, `tools/make_c64_tables.py`, `tools/make_amiga_tables.py`; the CPC's
-cell renderer inverts the glyph); ANTIC's inverse video on the Atari, whose
+cell renderer inverts the glyph); the bar in the player's colour on the BBC
+Master, the Apple II, the MSX and the Picopad too; ANTIC's inverse video on the Atari, whose
 status line has one colour, the player's lives on the bar in its colour.
 
 ## Network

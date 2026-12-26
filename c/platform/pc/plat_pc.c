@@ -178,7 +178,7 @@ static void options(void) {
              "  /COM1 /COM2          the WiFi modem's port (else both are tried)\n"
              "  /BAUD=n              the modem's speed (else 19200, then 115200)\n"
              "  /NOSOUND             no sound\n"
-             "  /NOROLLBACK          no run-ahead in a network match (the keys act after the delay)\n"
+             "  /NOROLLBACK          no run-ahead in a network match (waits for late keys)\n"
              "  /SPEAKER             the PC speaker (else an AdLib or Sound Blaster's FM)\n"
              "  /NET=PKT /NET=MODEM  Ethernet or the modem only (else Ethernet\n"
              "                       where a packet driver is loaded)\n"

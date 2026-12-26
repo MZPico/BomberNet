@@ -63,9 +63,10 @@ freezes when it first sends. (backend=pcap needs Npcap installed.)
 When nothing answers (no DHCP, no relay), NO CONNECTION shows after a
 few seconds.
 
-Set NETWORK in the menu to HOST to open a room (SPACE; its four letters
-appear in the lobby) or to JOIN to enter one: type its code, or press
-SPACE alone for the list of open rooms. The room PLAY is always open.
+Set NETWORK in the menu to HOST to open a room: press SPACE, and SPACE
+again for a random code (or type four letters of your own first). JOIN
+enters one: press SPACE and type its code, or press SPACE again for the
+list of open rooms. The room PLAY is always open.
 The host's SPACE starts the match; nobody else has to do anything.
 Afterwards everybody is back in the lobby for the next one. ESC in a
 match gives it up, in the lobby it leaves the room.

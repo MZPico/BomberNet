@@ -86,7 +86,7 @@ lobby keeps the score.
    the next one.
 
 BREAK in the lobby leaves the room for the title (in the countdown it does
-so too once nothing has come from the relay for five seconds). BREAK in a match gives
+so too once nothing has come from the relay for ten seconds). BREAK in a match gives
 that match up: your machine goes back to the lobby at once and stays in the
 room for the next match.
 
@@ -99,9 +99,9 @@ CONNECTION LOST and cannot join that room again for a minute. Only in the
 lobby, not during a match.
 
 **A machine that drops out of a match** (it gave up with BREAK, or lost
-its link) does not end the match for the others. Their screens may stand
-still for about five seconds; then the missing players die on every
-screen at the same moment, and the rest play on. In a deathmatch the
+its link) does not end the match for the others: the missing players die on every
+screen at the same moment, and the rest play on. When a link just goes
+silent, the screens may first stand still for six or seven seconds. In a deathmatch the
 player left alone wins the round and, at the next round, the match. A
 machine that lost its link shows CONNECTION LOST and can join the room
 again for the next match. A machine so slow that it holds all the others at
@@ -126,8 +126,8 @@ wins the match.
 menu is **NAME**. Move to it and press SPACE. The cursor waits after the
 name you have, so typing adds to it and DELETE takes characters off the
 end. Type letters and digits, up to eight characters in all, and press
-SPACE or ENTER. On the ZX Spectrum and the MSX the digit keys do nothing
-here (0 is DELETE on the Spectrum): choose digits with UP and DOWN, which step through the
+SPACE or ENTER. On the ZX Spectrum and the MSX the digit keys type no
+digits (0 is DELETE on the Spectrum): choose digits with UP and DOWN, which step through the
 letters and the digits 0 to 9 on every machine. LEFT and RIGHT move along
 the name. BREAK leaves the entry and puts back the name you had. The
 lobby shows your name next to your machine, `1 ANNA     MZ800`, and the
@@ -208,7 +208,7 @@ Then point each machine at that PC (say 192.168.1.10):
 | ROOM NOT FOUND OR FULL | no room has that code (rooms close when everybody leaves), or four machines are in it already, or its host removed your machine in the last minute. After many wrong codes from one network (30 in 10 minutes), every join from it is refused like this for up to 10 minutes, even with the right code; hosting a room and the list of open rooms still work, but a chosen code then reads TAKEN |
 | BUILD MISMATCH, UPDATE TO THE LATEST VERSION | the room was opened by a BomberNet whose game logic or protocol differs: every machine in a room must run the same build; get the latest version on each |
 | RELAY TOO OLD | the relay does not know lasting rooms: a relay of your own from before BomberNet 0.4.0; update it |
-| ROOM CLOSED OR CONNECTION LOST | the room closed (nobody started a match or pressed a key for ten minutes; the lobby warns a minute before), the host removed your machine (the lobby said THE HOST REMOVED THIS MACHINE just before), or the link to the relay was lost |
+| ROOM CLOSED OR CONNECTION LOST | the room closed (nobody started a match or pressed a key for ten minutes; the lobby warns a minute before), the host removed your machine (the lobby said THE HOST REMOVED THIS MACHINE just before), or the link to the relay was lost. In PLAY and CZSK also: nobody pressed a key on this machine for ten minutes |
 | NETWORK ERROR nn | the device refused a command; nn is its code |
 | WAITING FOR PLAYERS | the room needs two players to start |
 | NOT ENOUGH PLAYERS | the countdown ended with fewer than two players left to play (the others sat out or are AWAY) |
