@@ -129,10 +129,10 @@ MACHINES = {
     "zx-spectrum-next": ("ZX SPECTRUM NEXT", "NEXT"), "amstrad-cpc": ("AMSTRAD CPC", "CPC"),
     "atari-xl": ("ATARI XL", "ATARI"), "c64": ("C64", "C64"), "amiga": ("AMIGA", "AMIGA"),
     "atari-st": ("ATARI ST", "ST"), "pc-dos": ("PC", "PC"), "browser": ("BROWSER", "WEB"),
-    "picopad": ("PICOPAD", "PPAD"),
+    "picopad": ("PICOPAD", "PPAD"), "bbc-master": ("BBC MASTER", "BBC"),
 }
 PLATFORMS = {"browser", "mz-800", "zx-spectrum-48k", "element-zx-128k", "zx-spectrum-next", "amstrad-cpc",
-             "atari-xl", "c64", "amiga", "atari-st", "pc-dos", "picopad"}
+             "atari-xl", "c64", "amiga", "atari-st", "pc-dos", "picopad", "bbc-master"}
 
 
 # the platforms whose builds run a frame ahead (docs/rollback-plan.md); a desync report says so. (The 128K
