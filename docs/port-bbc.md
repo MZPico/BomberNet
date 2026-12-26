@@ -211,9 +211,19 @@ lists in mz-catalog are to get the same, below).
   while CTS is high (a cable without handshake links CTS to RTS,
   `docs/setup/bbc-master.md`), and the ring is long enough for the game's
   longest stretches without a read (a whole screen drawn, a stage's map:
-  0.2-0.37 s, 400-700 bytes of a full line). A ring that stays full for
-  2 s (CTS held off) is a lost link; the "+++" guard waits for the ring
-  to empty first. Bytes lost (ring full, ACIA
+  0.2-0.37 s, 400-700 bytes of a full line).
+- **A lost link and the call** are kept apart: `online` (the call carries
+  the game's bytes) and `in_call` (the modem may still be in data mode).
+  A transmit ring that stays full for 2 s (CTS held off) clears `online`
+  only: the link is lost for `ws.c`, but the modem must still be hung up
+  before a dial, or the next ATDT would go to the far end as data. A NO
+  CARRIER in the stream clears both. The hang-up (`hang_up`): the ring
+  emptied first (or, CTS still off after a second, dropped), a second's
+  quiet, "+++" (all of it sent, or no escape), a second's quiet, ATH; done
+  on OK, or on an OK or NO CARRIER to a further AT (the call had ended). It
+  is bounded (about 8 s when nothing goes out at all); one that fails
+  leaves `in_call`, and `tcp_open` then tries it again and fails cleanly
+  (NO CONNECTION) rather than dial. Bytes lost (ring full, ACIA
   overrun) are counted (`bbc_rs_lost`): none in any test.
 - **The interrupts:** the ACIA's part of the handler costs about 70 cycles
   a byte; the program masks the interrupts for 150 cycles at most (a
@@ -269,11 +279,18 @@ lists in mz-catalog are to get the same, below).
     hosting the Spectrum, two matches played out (`MATCHES=2`): every
     hash and the fields equal, the lobby listing `1 BBC MASTER` and
     `2 ZX SPECTRUM 48K` with their scores.
+  - **a stalled line** (`STALL=1`; `bbc_cts_hold`, a BBC_NETTIME
+    variable, makes the driver see CTS held off: MAME's null modem has no
+    CTS of its own to drop): the host's send gives up after 2 s, its link
+    lost (CONNECTION LOST), its hang-up cannot go out, the call stays up;
+    the line back, a new room: the old call ended before the new dial
+    (here the relay had closed it meanwhile, a NO CARRIER the hang-up's AT
+    then sees), a second match with every hash equal;
   - Killing the modem instead stalls MAME (its bitbanger socket closed),
     hence the silent cut.
 - **CI**: the emulators job "BBC Master in MAME" builds `build/bbcnt`,
-  checks its size, and runs the four matches (2 and 4 players, the forfeit,
-  the cut link) two at a time through `tools/ci/par.py`, each with a relay
+  checks its size, and runs five matches (2 and 4 players, the forfeit,
+  the cut link, the stalled line) two at a time through `tools/ci/par.py`, each with a relay
   of its own (`tools/ci/with_relay.sh`) and a second chance
   (`tools/ci/retry.sh`); `tools/ci/affected.py`: the BBC is a soft-network
   machine now (`netdev_soft.c`, `ws.c`), `tools/st_modem.py` and

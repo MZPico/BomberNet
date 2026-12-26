@@ -220,6 +220,7 @@ def load(path):
     k = stream.find(MARK)
     if k < 0: return d, None, fix
     if stream.find(MARK, k + 1) >= 0: raise ValueError('the marker is there twice')
+    if k + FIELD > len(stream): raise ValueError('the relay field is cut short (the file ends inside it)')
     if addrs and addrs[k + FIELD - 1] - addrs[k] != FIELD - 1: raise ValueError('the field crosses segments')
     return d, offs[k:k + FIELD], fix
 

@@ -464,10 +464,14 @@ class BBCMaster:
     missing), its memory read and written through MAME's Lua (a dump every 5th TV frame; every game frame's
     hash logged), its keys MAME's."""
     kind = 'BBC'
+    made = 0                                     # (each one its own folder and modem port: bbc bbc too)
 
     def __init__(self):
         import bbc_match
-        self.m = bbc_match.BBC('host' if HOST == 'bbc' else 'join', relay=f'127.0.0.1:{WS_PORT}')
+        n = BBCMaster.made; BBCMaster.made += 1
+        role = 'host' if HOST == 'bbc' and n == 0 else f'join{n}'
+        base = os.environ.get('BBC_LINE_PORT') or (int(os.environ['PORT']) + 50 if os.environ.get('PORT') else 18900)
+        self.m = bbc_match.BBC(role, line_port=int(base) + n, relay=f'127.0.0.1:{WS_PORT}')
         self.flushes = self.m.flushes
 
     def rd(self, n, k=1): return self.m.rd(n, k)
