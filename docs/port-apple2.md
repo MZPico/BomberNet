@@ -13,8 +13,8 @@ alternative). See `docs/portability.md` for the rules it follows.
 2. **The network**: FujiNet's `N:` device over SmartPort behind `tcp.h`
    (the commands of `c/platform/atari/tcp_fujinet.c`), tested with
    FujiNet-PC's Apple build; an Uthernet II (W5100, emulated by AppleWin
-   with libslirp) as the alternative. The program then needs the language
-   card's 16 KB (below).
+   with libslirp) as the alternative, later. Done, see below: tested in
+   emulation only.
 3. A real machine, a release; a ProDOS program (`BOMBER.SYSTEM`) next to
    the self-booting disk.
 
@@ -193,9 +193,80 @@ libretro core (`tools/ci/applewin.sh`: the commit `APPLEWIN_COMMIT` of
 every recording on PAL and on NTSC side by side (`tools/ci/par.py`, each
 with a second chance); a hash that differs or a replay that stalls fails it.
 
+## Step 2: network play over FujiNet
+
+`tools/build_apple2.py --net` builds `build/apple2/bomber_net.po`, the
+release's file: the software network device and WebSocket client
+(`netdev_soft.c`, `ws.c`) over `c/platform/apple2/tcp_fujinet.c`.
+
+**FujiNet over SmartPort.** At the start `tcp_present` looks through slots
+7 to 1 for a SmartPort card (the signature at $Cn01/03/05/07; the call's
+entry $Cn00 + the byte at $CnFF + 3), asks each its units (STATUS 0) and
+their device information blocks (STATUS 3) for one named NETWORK. Its N1 is
+the TCP connection, with the Atari's commands as the firmware's NDevice
+takes them over SmartPort (fujinet-lib `bus/apple2`): CONTROL 'O' with
+[length][mode 12][translation 0]["N:TCP://host:port/"], STATUS 'S' (bytes
+waiting, connected, error), SmartPort READ and WRITE (at most 512 bytes, the
+network unit in the parameter list's address byte), CONTROL 'C'. FujiNet
+resolves the host (DNS). The call (`apple2.s`, `a2_sp_call`) runs from main
+RAM with the ROM switched in (a firmware may call the monitor), $40-$4F kept,
+the buffer at $0800; the vertical blank is polled after it, not during.
+Without a FujiNet the title's NETWORK row is NONE.
+
+**Memory.** The network adds about 15 KB, which main RAM had not:
+- the network build is `-Oz` throughout (no `-O2` files) and keeps the
+  screen bytes in 2.5 KB (`A2_COMPACT`: each code's line bytes once and its
+  two column masks, 4 cycles more a line in the flush);
+- the language card's RAM: bank 1 $D000-$DFFF the glyph and code tables and
+  the expansion tables (switched in only while a cell is made or drawn:
+  `BANK1()`/`BANK2()` in `plat_apple2.c`), bank 2 $D000-$DFFF the code of
+  `ws.c` and `tcp_fujinet.c`, $E000-$FFF9 the code of `netdev_soft.c` and
+  some of its buffers, `a2_col`;
+- the boot block loads in segments (its table at $0804: blocks and page):
+  the program to $4000, the tables, the $E000 code and the bank 2 code
+  staged at $0A00, $1500 and $2E00, copied up before the C runtime zeroes
+  `.bss` (`apple2.s` `.init.150`);
+- variables out of main RAM by their sections' names (`apple2.ld`): text page
+  1 between its screen holes, $0200-$03CF, $0800-$09FF, $1A00-$1DFF, the
+  C stack cut to 512 bytes (the Atari's); `plat_init` zeroes them.
+194 bytes are free below $BF00. The cost of `-Oz` and the compact screen
+bytes, timed in a plain test build with the network build's layout
+(`A2_COMPACT=1 A2_HOT= tools/build_apple2.py --test -Oz`): dm4 38 late of
+461 (PAL; 32 NTSC), coop4 59 (54), against 13 and 7 with `-O2`; the
+network's own work comes on top (about 1 ms a frame on the Atari) and the
+SmartPort calls (below).
+
+**The keyboard in a match.** SPACE pressed while an arrow is held hides the
+arrow and its release does not show; SPACE now counts as down from its
+press for at most 6 TV fields, the last arrow going on while a key is down;
+Open Apple stays the fire key to hold.
+
+**Tested in emulation** (December 2026), against the local relay
+(`tools/crossplay.py`'s `apple2`: the FujiNet project's AppleWin, its
+"SmartPort over SLIP" card, built by `tools/ci/applewin_fn.sh` with
+`tools/apple2/applewin-fn.patch`):
+- with `tools/apple2/fakefn.py`, a fake FujiNet (one NETWORK unit, TCP to
+  the relay), Apple II against Apple II: a match (hashes and maps equal),
+  two matches to their end (`MATCHES=2`), a cut link (`CUT_AT`: its players
+  gone in one frame on the other, which plays on to its result), a forfeit
+  (`FORFEIT_AT`, new: BREAK in the match, the relay logs its BYE, the other
+  plays on); these run in the CI `apple2` job;
+- Apple II against a Commodore 64 (VICE, WiC64): a match, 0 mismatches;
+- with the real FujiNet-PC (fujinet-firmware's APPLE build, `APPLE2_FUJINET=pc
+  FUJINET_PC=...`): Apple II against Apple II, 0 mismatches, no error in its
+  log: no protocol difference from the fake.
+
+**Unverified until hardware:** an emulated SmartPort call costs the 6502 no
+time (the card answers inside one instruction), so neither the bus time of a
+frame's calls (estimated 1-3 ms a call: status, read, write) nor the vertical
+blank's polling across them is measured; a call longer than a blank (4.4 ms
+NTSC) makes that frame a field longer.
+
 ## Open
 
-- Busy 4-player frames on NTSC: 2.6-3.7 % late (above).
+- Busy 4-player frames on NTSC: 2.6-3.7 % late (above); in the network
+  build about 8-12 % (step 2).
+- Real FujiNet hardware: the SmartPort calls' time.
 - Joystick 2's splitter wiring (paddles 2 and 3, button 2) is the common
   one but untested; AppleWin's libretro core has one joystick.
 - A Disk II floppy image (a 256-byte boot loader of its own).
