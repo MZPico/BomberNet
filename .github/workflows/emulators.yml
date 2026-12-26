@@ -491,7 +491,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).msx
     name: MSX in openMSX
     runs-on: ubuntu-24.04
-    timeout-minutes: 60                 # (openMSX built when its cache misses: about 8 min; the replays about 1)
+    timeout-minutes: 60                 # (openMSX built when its cache misses: about 8 min; the replays about 1, the matches about 4)
     env:
       JOB_MINUTES: 60                   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
     steps:
@@ -536,6 +536,33 @@ jobs:
           done >> /tmp/msx.tasks
           OPENMSX=~/openmsx/bin/openmsx MSXDOS_FILES=~/msxdos python3 tools/ci/par.py -j 4 /tmp/msx.tasks
           echo "- MSX replays: passed" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache@v4
+        id: msxroms
+        with:
+          path: ~/msx-roms
+          key: msx-roms-${{ env.ESPUNAPI_SHA256 }}
+      - name: the ESPUNAPI ROM (tools/ci/msx_roms.sh, DucaSP's, checked)
+        if: steps.msxroms.outputs.cache-hit != 'true'
+        run: tools/ci/msx_roms.sh ~/msx-roms
+      # two MSXs in real time, each with openMSX's SM-X Wi-Fi (an emulated ESP32 on the runner's sockets) and the
+      # ESPUNAPI ROM, through a relay each (tools/ci/with_relay.sh): every game frame's hash compared (tools/msx_match.py);
+      # 2 and 4 players, a forfeit, a cut link on an MSX1, the extension in slot 1 and in slot 2; 2 players on an MSX2
+      - name: matches
+        run: |
+          python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
+          m='tools/ci/with_relay.sh RELAY_COUNTDOWN_S=2 -- tools/ci/retry.sh python3 tools/msx_match.py'
+          printf '%s\n' "match_2 [300]: SLOT=1 $m 30" "match_4 [300]: SLOT=2 LOCAL_HOST=2 LOCAL_JOIN=2 $m 30" \
+            "forfeit [300]: FORFEIT=1 $m 15" "cut [300]: CUT=1 $m 15" "msx2 [300]: MACHINE=C-BIOS_MSX2_EU_DISK $m 20" |
+            OPENMSX=~/openmsx/bin/openmsx MSXDOS_FILES=~/msxdos ESPUNAPI_ROM=~/msx-roms/ESPUNAPI_IO.rom python3 tools/ci/par.py -j 2 -
+          echo "- MSX matches (2 and 4 players, a forfeit, a cut link, an MSX2): passed" >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msx-failure
+          path: |
+            build/par/
+            build/msxnet/match_*/
+          retention-days: 7
 
   cross:
     needs: changes
