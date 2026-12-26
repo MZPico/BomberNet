@@ -22,6 +22,13 @@ glu() {
   [ -f /usr/include/GL/glu.h ] || [ ! -d "$inc" ] || [ -f "$inc/glu.h" ] ||
     printf '/* stand-in: no libglu1-mesa-dev; openMSX uses no GLU */\n#ifndef __glu_h__\n#define __glu_h__\n#include <GL/gl.h>\n#endif\n' > "$inc/glu.h"
 }
+# zlib.net/fossils answered a CI runner with a 12 KB page instead of the tarball: zlib from its GitHub release
+# (the same file; openMSX checks its length and checksums)
+zv=$(sed -n "/^class ZLib/,/version/ s/.*version = '\(.*\)'.*/\1/p" build/packages.py)
+mkdir -p derived/3rdparty/download
+[ -z "$zv" ] || [ -f "derived/3rdparty/download/zlib-$zv.tar.gz" ] ||
+  curl -fsSL --retry 5 --retry-delay 5 -o "derived/3rdparty/download/zlib-$zv.tar.gz" \
+    "https://github.com/madler/zlib/releases/download/v$zv/zlib-$zv.tar.gz"
 nice -n 19 make -j"$j" staticbindist || { glu; nice -n 19 make -j"$j" staticbindist; }
 rm -rf "$dest" && mkdir -p "$dest"
 cp -a derived/x86_64-linux-opt-3rd/bindist/install/. "$dest/"
