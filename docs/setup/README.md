@@ -13,6 +13,7 @@ runs in the browser.
 | eLeMeNt ZX in 128K mode, with an ESP-01 | [element-zx-128k-esp01.md](element-zx-128k-esp01.md) |
 | ZX Spectrum Next (untried on hardware) | [zx-spectrum-next.md](zx-spectrum-next.md) |
 | Amstrad CPC | [amstrad-cpc.md](amstrad-cpc.md) |
+| MSX | [msx.md](msx.md) |
 | Atari XL/XE | [atari-xl.md](atari-xl.md) |
 | Apple II | [apple2.md](apple2.md) |
 | Commodore 64 | [c64.md](c64.md) |
@@ -175,7 +176,7 @@ Then point each machine at that PC (say 192.168.1.10):
 | Platform | Where |
 |---|---|
 | IBM PC | `BOMBER /RELAY=192.168.1.10` |
-| Spectrum, CPC, Atari XL, C64, Amiga, Atari ST, BBC Master | `tools/set_relay.py <file> 192.168.1.10` rewrites the release file's relay address (`.tap`, `.dsk`, `.cpc`, `.xex`, `.prg`, `.d64`, the Amiga program or `.adf`, the ST's `.prg` or `.st`, the BBC's `.ssd`); without an address it shows the file's relay; `api.mzpico.com:80` sets the public relay again |
+| Spectrum, CPC, MSX, Atari XL, C64, Amiga, Atari ST, BBC Master | `tools/set_relay.py <file> 192.168.1.10` rewrites the release file's relay address (`.tap`, `.dsk`, `.cpc`, the MSX's `.com`, `.xex`, `.prg`, `.d64`, the Amiga program or `.adf`, the ST's `.prg` or `.st`, the BBC's `.ssd`); without an address it shows the file's relay; `api.mzpico.com:80` sets the public relay again |
 | MZ-800 with an MZPico | `mzpico.ini`: `[cloud]` `net_relay = 192.168.1.10`, `net_port = 8765` |
 | MZ-800 with a Unicard | `/unicard/network.cfg`: `NETRELAYADDR`, `NETRELAYPORT` (8766, the relay's TCP port). A Unicard plays only through such a relay, never through the public one |
 | Browser | the page on mzpico.com always uses the public relay |
