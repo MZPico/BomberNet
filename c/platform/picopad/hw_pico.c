@@ -155,11 +155,9 @@ void hw_tone(uint16_t hz, uint16_t ms) {
 }
 uint8_t hw_tone_busy(void) { return tone_on; }
 
-/* ---- files, the replay, the exit ---- */
-int hw_file_read(const char *name, char *buf, int max) {   /* step 2: the SD card (FatFs over SPI1) */
-  (void)name; (void)buf; (void)max;
-  return -1;
-}
+/* ---- the replay, the exit (the files: sdfile.c over sd_spi.c) ---- */
+void hw_flushed(void) {}
+void hw_poll(void) {}
 
 #ifdef PICOPAD_REPLAY
 #include "rec_data.h"                     /* a recording compiled in (tools/build_picopad.py --device --test) */

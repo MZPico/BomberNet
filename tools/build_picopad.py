@@ -2,21 +2,24 @@
 """The Picopad builds (docs/port-picopad.md).
 
   tools/build_picopad.py [--out dir]                       the desktop build: build/picopad/bombernet-picopad
-  tools/build_picopad.py --device [--test rec.bnr] [--board pico_w] [--wifi] [--bmp title.ppm] [--out dir]
+  tools/build_picopad.py --device [--test rec.bnr | --no-net] [--board pico_w] [--bmp title.ppm] [--out dir]
                                                            the device build: build/picopad-dev/bombernet.uf2 (plain),
                                                            build/picopad-dev/GAME/BOMBER.UF2, .TXT (.BMP) for the Picopad
   tools/build_picopad.py --semi [--out dir]                the replay on the device's CPU: build/picopad-semi/bombernet-semi.elf
 
 The desktop build is c/platform/picopad with hw_sdl.c (SDL2, from pkg-config),
-the software network device over POSIX sockets (c/platform/host/tcp_posix.c);
-it replays a recording at run time (--replay, tools/picopad_test.py).
+the software network device over POSIX sockets (tcp_desk.c, the Wi-Fi's file
+from an SD card image, then c/platform/host/tcp_posix.c), the test hooks
+(ctl.c); it replays a recording at run time (--replay, tools/picopad_test.py)
+and plays network matches (tools/picopad_match.py, tools/crossplay.py).
 The device build is the same code with hw_pico.c and the official Pico SDK
 ($PICO_SDK_PATH, else ~/src/pico-sdk; its picotool from $picotool_DIR, else
 ~/src/picotool-2.2.0/install/picotool) and arm-none-eabi-gcc, through
-c/platform/picopad/CMakeLists.txt; --test compiles a recording in (the
-result on the UART); --wifi the network (tcp_lwip.c over the CYW43 and lwIP;
-provisional: the Wi-Fi's name and password from $WIFI_SSID, $WIFI_PASSWORD,
-compiled in). The Arm GNU toolchain from $ARM_GNU, else the PATH. An RP2040
+c/platform/picopad/CMakeLists.txt, with the network on a board with Wi-Fi
+(a *_w board: tcp_lwip.c over the CYW43 and lwIP, the Wi-Fi's name and
+password from BOMBER/WIFI.TXT on the SD card); --no-net or --test without it
+(--test: a recording compiled in, the result on the UART). The Arm GNU
+toolchain from $ARM_GNU, else the PATH. An RP2040
 board builds twice: bombernet.uf2, plain (at 10000000h, its own boot2), and
 GAME/BOMBER.UF2 for the Picopad's Boot3 loader (linked at 10008000h, the
 PPAD header filled in, the loader in front: $PICOPAD_LOADER, else
@@ -72,11 +75,14 @@ if not device:
              '-Wno-sign-compare', '-std=gnu99'] + os.environ.get('CFLAGS_PICOPAD', '').split()
     inc = [f'-I{C}/core', f'-I{C}/common', f'-I{C}/platform/picopad', f'-I{C}/platform/amiga']
     src = CORE + [f'{C}/platform/picopad/plat_picopad.c', f'{C}/platform/picopad/hw_sdl.c', f'{C}/platform/amiga/tables.c',
-                  f'{C}/common/netdev_soft.c', f'{C}/common/ws.c', f'{C}/platform/host/tcp_posix.c']
+                  f'{C}/common/netdev_soft.c', f'{C}/common/ws.c', f'{C}/platform/host/tcp_posix.c'] + \
+          [f'{C}/platform/picopad/{n}' for n in ('ctl.c', 'tcp_desk.c', 'wifi_cfg.c', 'sdfile.c', 'sd_image.c', 'pff/pff.c')]
+    inc.append(f'-I{C}/platform/picopad/pff')
     objs = []
     for s in src:
         o = os.path.join(out, os.path.splitext(os.path.basename(s))[0] + '.o')
-        extra = ['-Dmain=bomber_main'] if s.endswith('core/bomber.c') else []
+        extra = ['-Dmain=bomber_main'] if s.endswith('core/bomber.c') else \
+                ['-Dtcp_present=posix_tcp_present'] if s.endswith('tcp_posix.c') else []   # (tcp_desk.c's: the Wi-Fi file first)
         r = run(['cc', *flags, *extra, *inc, *sdl_cflags, '-c', s, '-o', o])
         if r.stderr.strip(): print(r.stderr.strip()[-1500:])
         objs.append(o)
@@ -99,11 +105,8 @@ board = arg('--board', 'pico_w')
 rp2040 = not board.startswith('pico2')
 gen = os.path.join(out, 'gen')
 os.makedirs(gen, exist_ok=True)
-def c_string(s):                                 # every byte as an octal escape: no quote, backslash or ; can break the C or CMake
-    return '"' + ''.join(f'\\{b:03o}' for b in s.encode()) + '"'
-with open(os.path.join(gen, 'wifi_credentials.h'), 'w') as f:   # (provisional: step 2 reads them from the SD card)
-    f.write(f'#define WIFI_SSID {c_string(os.environ.get("WIFI_SSID", ""))}\n#define WIFI_PASSWORD {c_string(os.environ.get("WIFI_PASSWORD", ""))}\n')
 test = arg('--test')
+net = board.endswith('_w') and not test and '--no-net' not in sys.argv   # the network: a board with Wi-Fi, not a replay
 if test:
     data = open(test, 'rb').read()
     if not 16 <= len(data) <= 0xffff or data[:4] != b'BNR1': sys.exit(f'{test}: not a recording, or over 65535 bytes (REC_LEN is 16-bit)')
@@ -136,7 +139,7 @@ if rp2040:
 
 run(['cmake', '-S', f'{C}/platform/picopad', '-B', out, f'-DPICO_BOARD={board}', f'-DBOMBERNET_C={C}',
      f'-DBOMBERNET_GEN={gen}', f'-DBOMBERNET_REPLAY={"ON" if test else "OFF"}',
-     f'-DBOMBERNET_WIFI={"ON" if "--wifi" in sys.argv else "OFF"}', f'-DBOMBERNET_BOOT3_LD={boot3_ld or ""}',
+     f'-DBOMBERNET_WIFI={"ON" if net else "OFF"}', f'-DBOMBERNET_BOOT3_LD={boot3_ld or ""}',
      '-DCMAKE_BUILD_TYPE=Release'], env=env)
 run(['cmake', '--build', out, '-j', jobs], env=env)
 
@@ -202,7 +205,8 @@ if boot3_ld:
         d = open(shot, 'rb').read()
         hdr = d.split(b'\n', 3)
         if hdr[0] != b'P6' or hdr[1] != b'320 240' or hdr[2] != b'255': sys.exit(f'{shot}: not a 320 x 240 PPM')
-        px = hdr[3]
+        px = bytearray(hdr[3])
+        px[:20 * 320 * 3] = bytes(20 * 320 * 3)   # the top band black: the Wi-Fi's line there is the screenshot's, not the game's
         bmp = bytearray()
         for y in range(0, 240, 2):
             for x in range(0, 320, 2):

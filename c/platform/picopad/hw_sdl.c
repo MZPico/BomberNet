@@ -2,17 +2,27 @@
  * window (2x), its buttons on the keyboard, its tone through SDL audio.
  *
  *   bombernet-picopad [--replay rec.bnr] [--headless] [--shot n:file.ppm ...] [--exit n]
+ *                     [--sd card.img] [--relay host:port] [--ctl]
  *
  * Keys: the arrows (the D-pad), Z or SPACE (A), X or ESC (B),
  * BACKSPACE or C (X), V (Y). --headless (or PICOPAD_HEADLESS=1): no window,
  * no audio, the frame buffer only; --shot writes it as a PPM after the n-th
- * hw_present (the tests' screenshots); --exit ends after the n-th. */
+ * hw_present (the tests' screenshots); --exit ends after the n-th.
+ * --sd: the SD card, an image of a FAT card (sd_image.c; none: no card, so
+ * no Wi-Fi file: NETWORK NONE); --relay: another relay than the build's;
+ * --ctl: the test hooks on stdin and stdout (ctl.c). */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
 #include "hw.h"
+
+void ctl_start(void), ctl_poll(void);     /* ctl.c */
+extern uint8_t ctl_buttons;
+extern const char *sd_image_path;         /* sd_image.c */
+extern const char *net_relay_host;        /* c/common/netdev_soft.c */
+extern uint16_t net_relay_port;
 
 static uint16_t fb[HW_W * HW_H];
 static int headless, presents, quit_code = -1, exit_after;
@@ -58,11 +68,14 @@ static void events(void) {
     if (e.type == SDL_QUIT) quit_code = 0;
 }
 
+void hw_screenshot(const char *file) { write_ppm(file); }   /* ctl.c */
+
 void hw_present(void) {
   int i;
   presents++;
   for (i = 0; i < shots; i++) if (shot_at[i] == presents) write_ppm(shot_file[i]);
   if (exit_after && presents >= exit_after) hw_exit(0);
+  ctl_poll();
   if (headless) return;
   SDL_UpdateTexture(tex, NULL, fb, HW_W * 2);
   SDL_RenderClear(ren);
@@ -73,8 +86,9 @@ void hw_present(void) {
 
 uint8_t hw_buttons(void) {
   const Uint8 *k;
-  uint8_t b = 0;
-  if (headless) return 0;
+  uint8_t b = ctl_buttons;
+  ctl_poll();
+  if (headless) return b;
   events();
   if (quit_code >= 0) hw_exit(quit_code);
   k = SDL_GetKeyboardState(NULL);
@@ -93,6 +107,7 @@ uint32_t hw_ms(void) { return SDL_GetTicks(); }
 
 void hw_sleep_ms(uint16_t ms) {
   events();
+  ctl_poll();
   if (ms) SDL_Delay(ms);
 }
 
@@ -120,15 +135,7 @@ void hw_tone(uint16_t hz, uint16_t ms) {
 }
 uint8_t hw_tone_busy(void) { return (int32_t)(tone_end - hw_ms()) > 0; }
 
-/* ---- files, the replay, the exit ---- */
-int hw_file_read(const char *name, char *buf, int max) {
-  FILE *f = fopen(name, "rb");
-  int n;
-  if (!f) return -1;
-  n = (int)fread(buf, 1, (size_t)max, f);
-  fclose(f);
-  return n;
-}
+/* ---- the replay, the exit (the files: sdfile.c over sd_image.c) ---- */
 
 const uint8_t *hw_recording(uint16_t *len) { *len = rec_size; return rec_data; }
 
@@ -145,6 +152,16 @@ int main(int argc, char **argv) {          /* the core's main is compiled as bom
   headless = h && *h == '1';
   for (i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--headless")) headless = 1;
+    else if (!strcmp(argv[i], "--ctl")) ctl_start();
+    else if (!strcmp(argv[i], "--sd") && i + 1 < argc) sd_image_path = argv[++i];
+    else if (!strcmp(argv[i], "--relay") && i + 1 < argc) {
+      static char host[64];
+      char *c;
+      snprintf(host, sizeof host, "%s", argv[++i]);
+      c = strrchr(host, ':');
+      if (c) { *c = 0; net_relay_port = (uint16_t)atoi(c + 1); }
+      net_relay_host = host;
+    }
     else if (!strcmp(argv[i], "--exit") && i + 1 < argc) exit_after = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--replay") && i + 1 < argc) {
       FILE *f = fopen(argv[++i], "rb");
@@ -160,7 +177,7 @@ int main(int argc, char **argv) {          /* the core's main is compiled as bom
       char *c = strchr(argv[++i], ':');
       if (!c) { fprintf(stderr, "--shot n:file.ppm\n"); return 2; }
       shot_at[shots] = atoi(argv[i]); shot_file[shots++] = c + 1;
-    } else { fprintf(stderr, "usage: %s [--replay rec.bnr] [--headless] [--shot n:file.ppm] [--exit n]\n", argv[0]); return 2; }
+    } else { fprintf(stderr, "usage: %s [--replay rec.bnr] [--headless] [--shot n:file.ppm] [--exit n] [--sd card.img] [--relay host:port] [--ctl]\n", argv[0]); return 2; }
   }
   if (SDL_Init(SDL_INIT_TIMER | (headless ? 0 : SDL_INIT_VIDEO | SDL_INIT_AUDIO))) {
     fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
