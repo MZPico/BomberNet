@@ -63,10 +63,10 @@ BREAK resets the machine: SHIFT+BREAK loads the game again.
 
 - **BeebEm** (Windows) and **b-em** play it locally: choose the Master 128,
   load the `.ssd` in drive 0 and press SHIFT+F12 (BREAK) in BeebEm, or
-  start b-em with the disc and SHIFT held. BeebEm can wire its RS423 port to
-  a TCP address (its IP232 serial option); a modem emulated on the host, as
-  `tools/st_modem.py --listen 127.0.0.1:25232` from the sources, should
-  then play through the relay (not yet tried).
+  start b-em with the disc and SHIFT held. **No network play in BeebEm**
+  (4.19): its RS423 port, IP232 included, never raises the serial chip's
+  transmit interrupt, which the game sends by, so the NETWORK row stays
+  NONE.
 - **MAME** plays it locally and over the network: its `bbcm` with an
   emulated null modem on the RS423 port whose other end is a TCP
   connection to `tools/st_modem.py --listen`, which answers the AT

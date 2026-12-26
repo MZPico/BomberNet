@@ -2,8 +2,8 @@
 #ifndef TABLES_H
 #define TABLES_H
 #include <stdint.h>
-#define BBC_GLYPHS 115
-extern const uint8_t bbc_glyphs[1840];
+#define BBC_GLYPHS 116
+extern const uint8_t bbc_glyphs[1856];
 extern const uint8_t bbc_game_glo[256], bbc_game_ghi[256], bbc_game_ink[256];
 extern const uint8_t bbc_title_glo[256], bbc_title_ghi[256], bbc_title_ink[256], bbc_ink[8];
 #endif

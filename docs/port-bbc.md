@@ -104,9 +104,10 @@ target has; the SDK has no BBC target).
   (`plat_hud_own`) is the cell inverted in the player's colour.
 - **The glyphs** (`tools/make_bbc_tables.py`): 4 x 8 from the MZ
   characters: a hand-drawn 3 x 7 font for the letters, digits and the
-  punctuation the screens use; the dot graphics a pixel a dot; the
-  checkers kept; the brick its own pattern (as the Atari's); the rest
-  halved (a pair of pixels lit if either is). 115 glyphs, 1840 bytes.
+  punctuation the screens use, and the title's arrows; the dot graphics a
+  pixel a dot; the checkers kept; the brick its own pattern (as the
+  Atari's); the rest halved (a pair of pixels lit if either is). 116
+  glyphs, 1856 bytes.
   `--halved` halves everything, for comparison: the walls look bolder, the
   text cannot be read (`build/bbc/cmp_menu.png`, `cmp_bombs.png`: left the
   build, right halved).
