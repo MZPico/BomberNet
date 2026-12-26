@@ -1019,7 +1019,9 @@ for m in everyone:
     elif m.kind == 'BBC': m.m.snap(); time.sleep(0.5)          # (MAME's: build/bbc/match_<role>/snap)
     elif m.kind == 'APPLE': m.a.screenshot(f'build/cross_apple2_{nm(m).split()[-1].lower()}.png')
     elif m.kind == 'PICOPAD':
-        if not m.frozen: m.m.screenshot(f'build/cross_picopad{"_" + str(everyone.index(m)) if sum(x.kind == "PICOPAD" for x in everyone) > 1 else ""}.png')
+        if not m.frozen:   # (named by the task too: tools/ci/test_picopad.sh runs matches side by side in one tree)
+            tag = (f'_{os.environ["TASK"]}' if os.environ.get('TASK') else '') + (f'_{everyone.index(m)}' if sum(x.kind == 'PICOPAD' for x in everyone) > 1 else '')
+            m.m.screenshot(f'build/cross_picopad{tag}.png')
     else: m.e.screenshot('build/cross_mz.png')
 for m in everyone: m.close()
 if any(m.kind == 'APPLE' for m in everyone): sys.stdout.flush(); os._exit(1 if fail or (MATCHES == 1 and any(aborts[:-1] if CUT_AT or FORFEIT_AT else aborts)) else 0)   # (a libretro core's exit handlers crash)
