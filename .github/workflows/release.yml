@@ -93,6 +93,7 @@ jobs:
           put artifacts/atari/bomber.xex       atari-xl.xex
           put artifacts/c64/bomber.prg         c64.prg
           put artifacts/c64/bomber.d64         c64.d64
+          put artifacts/apple2/bomber_net.po   apple2.po
           put artifacts/amiga/bomber           amiga
           put artifacts/amiga/bombernet.adf    amiga.adf
           put artifacts/st/BOMBER.PRG          atari-st.prg
@@ -173,6 +174,7 @@ jobs:
           | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
           | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
           | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
+          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
           | Amiga (any TCP/IP stack) | bombernet-$v-amiga, bombernet-$v-amiga.adf |
           | Atari ST (WiFi modem) | bombernet-$v-atari-st.prg, .st |
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
@@ -193,6 +195,7 @@ jobs:
           | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
           | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
           | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
+          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
           | Amiga (any TCP/IP stack) | bombernet-$v-amiga, bombernet-$v-amiga.adf |
           | Atari ST (WiFi modem) | bombernet-$v-atari-st.prg, .st |
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |

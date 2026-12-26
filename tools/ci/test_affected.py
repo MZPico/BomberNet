@@ -51,6 +51,7 @@ check('BBC Master', runs(['c/platform/bbc/plat_bbc.c', 'tools/build_bbc.py', 'to
 check('bbc_roms.sh: the BBC replays', runs(['tools/ci/bbc_roms.sh']), {'emulators.bbc'})
 check('Apple II', runs(['c/platform/apple2/plat_apple2.c', 'tools/build_apple2.py', 'tools/applewin.py', 'tools/apple2_test.py']), {'build.mos:Apple II', 'emulators.apple2'})
 check('applewin.sh, the patch: the Apple II replays', runs(['tools/ci/applewin.sh', 'tools/apple2/applewin-akd.patch']), {'emulators.apple2'})
+check('applewin_fn.sh, its patch, the fake FujiNet: the Apple II tests', runs(['tools/ci/applewin_fn.sh', 'tools/apple2/applewin-fn.patch', 'tools/apple2/fakefn.py']), {'emulators.apple2'})
 check('par.py: the Apple II replays too (no relay)', 'emulators.apple2' in runs(['tools/ci/par.py']), True)
 check('Picopad', runs(['c/platform/picopad/plat_picopad.c', 'tools/build_picopad.py', 'tools/picopad_test.py']), {'build.picopad', 'test.picopad'})
 check('picopad_toolchain.sh: the Picopad jobs', runs(['tools/ci/picopad_toolchain.sh']), {'build.picopad', 'test.picopad'})
@@ -60,7 +61,7 @@ check('browser', runs(['c/platform/web/plat_web.c']), {
 check('a Spectrum tool', touches('tools/lockstep_zx.py'), P({'zx'}))
 check('the Spectrum timing tools', touches('tools/zx_frametime.py') | touches('tools/zx_keylag.py') | touches('tools/fusex-bombernet.patch'), P({'zx'}))
 check('the Next bench patch', touches('tools/ci/zesarux-uartbridge.patch'), P({'zx'}))
-check('cross-play', runs(['tools/crossplay.py']), cross_all)
+check('cross-play', runs(['tools/crossplay.py']), cross_all | {'emulators.apple2'})   # (the Apple II's matches run its apple2)
 check('host', runs(['c/platform/host/sim.c']), {'build.host', 'test.portable', 'test.relay'})
 check('docs beside code', runs(['docs/port-amiga.md', 'c/platform/amiga/plat_amiga.c']), {'build.amiga', 'emulators.amiga'})
 # what other platforms' builds use (found by the review of #58)
@@ -95,7 +96,7 @@ check('main after a Spectrum pull request: the rest stays', {k for k, v in rest.
 check('main after a full pull request: nothing', {k for k, v in without(full, full).items() if v}, set())
 check('main after a docs pull request: everything', without(full, plan('emulators', set())), full)
 # finer rules for shared files (#134)
-emu_matches = {'emulators.pc', 'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc'} | cross_all | {
+emu_matches = {'emulators.pc', 'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'} | cross_all | {
     'emulators.mz:replays and a match'}
 check('the relay: the jobs that start one, no build, no replay alone', runs(['relay/relay.py']),
       {'test.relay', 'test.z80'} | emu_matches)
@@ -125,7 +126,7 @@ check('build_z80.sh: the tests that build Z80 code', runs(['tools/ci/build_z80.s
 check('the z88dk wrapper: the Z80 builds too', runs(['tools/ci/z88dk/z88dk.zcc']) >= runs(['tools/ci/build_z80.sh']) | {
     'build.z80:MZ-800', 'build.z80:Amstrad CPC'}, True)
 check('relay.sh: the emulators that start one', runs(['tools/ci/relay.sh']), {
-    'emulators.pc', 'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64'} | {c for c in cross_all if 'cross' in c})
+    'emulators.pc', 'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.apple2'} | {c for c in cross_all if 'cross' in c})
 check('apt.sh: no Z80 build, no Amiga, no relay job', runs(['tools/ci/apt.sh']) & {
     'build.z80:MZ-800', 'build.amiga', 'build.web', 'build.pc', 'build.lint', 'test.relay', 'test.z80', 'test.web'}, set())
 check('apt.sh: the C64 build, not the Atari', ('build.mos:Commodore 64' in runs(['tools/ci/apt.sh']),
