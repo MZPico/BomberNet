@@ -7,7 +7,7 @@
  * to be set to the same speed, and telnet translation off (ATNET0 is sent: a
  * telnet modem doubles every 0xff byte, which the binary messages are full
  * of). RTS/CTS: the 6850 sends only while CTS is low (a cable without it
- * ties it low, docs/setup/bbc-master.md); RTS is held low (ready) all along.
+ * links CTS to RTS at the Master's end, docs/setup/bbc-master.md); RTS is held low (ready) all along.
  *
  * The MOS is out (plat_bbc.c): the 6850 ACIA ($FE08) is driven by our own
  * interrupt both ways (bbc.s): what comes in goes to a ring of 1 KB (the
@@ -70,10 +70,17 @@ static int16_t rx_byte(void) {            /* a byte waiting, or -1 */
 
 static int16_t rx_peek(void) { return bbc_rs_rx_tail == rx_head() ? -1 : *bbc_rs_rx_tail; }
 
-static void tx(const uint8_t *s, uint16_t n) {   /* into the ring, the transmitter's interrupt on */
+/* into the ring, the transmitter's interrupt on; 0, or 1 when the ring stayed full for 2 s (CTS held off:
+ * a modem's flow control with its link gone, a cable without CTS) */
+static uint8_t tx(const uint8_t *s, uint16_t n) {
+  uint16_t t = ticks();
   while (n) {
     uint8_t h = bbc_rs_tx_head;
-    if ((uint8_t)(h + 1) == bbc_rs_tx_tail) continue;   /* the ring full: the interrupt is emptying it */
+    if ((uint8_t)(h + 1) == bbc_rs_tx_tail) {   /* the ring full: the interrupt is emptying it */
+      if ((uint16_t)(ticks() - t) >= 100) return 1;
+      continue;
+    }
+    t = ticks();
     bbc_rs_tx[h] = *s++;
     bbc_rs_tx_head = (uint8_t)(h + 1);
     n--;
@@ -84,6 +91,7 @@ static void tx(const uint8_t *s, uint16_t n) {   /* into the ring, the transmitt
       CLI();
     }
   }
+  return 0;
 }
 static void tx_str(const char *s) { tx((const uint8_t *)s, (uint16_t)strlen(s)); }
 
@@ -124,6 +132,8 @@ static uint8_t command(const char *cmd, uint16_t t50) {
 }
 
 static void escape(void) {                /* online -> command mode: a second's quiet, "+++", a second's quiet */
+  uint16_t t = ticks();                   /* (the quiet from the last byte sent, not queued: the ring emptied first) */
+  while ((bbc_rs_cr & CR_TX) && (uint16_t)(ticks() - t) < 50) rx_byte();
   quiet(55);
   tx_str("+++");
   quiet(55);
@@ -188,7 +198,7 @@ uint8_t tcp_open(const char *host, uint16_t port) {
 uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
   if (!online) return 1;
   bbc_modem_tx += n;
-  tx(buf, n);
+  if (tx(buf, n)) { online = 0; return 1; }   /* the line will not take it: lost (ws.c: the link lost) */
   return 0;
 }
 

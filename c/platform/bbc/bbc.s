@@ -127,7 +127,8 @@ bbc_irq:
 1:      sty bbc_rs_rxp
         stx bbc_rs_rxp+1
         jmp 3f
-2:      and #0x02               ; (status >> 1) bit 1: DCD lost (the cassette side's): data read to clear it
+2:      and #0x02               ; (status >> 1) bit 1: DCD lost: data read to clear it (never on the RS423 side,
+                                ; whose DCD the serial ULA holds low)
         beq 3f
         lda ACIA+1
 3:      lda bbc_rs_cr           ; the transmitter's interrupt on: TDRE, the next byte from the ring

@@ -133,10 +133,15 @@ while True:
     rl = [master] + ([sock] if sock and len(to_st) < 4096 else [])   # the far end read while the ST keeps up
     r, _, _ = select.select(rl, [], [], 0.002 if to_st else 0.05)
     if dead:                              # the link cut: what comes from either side is dropped
-        if master in r and not os.read(master, 4096) and listen: sys.exit(0)
-        if sock and sock in r:
-            try: sock.recv(4096)
-            except OSError: pass
+        if master in r:
+            try: gone = not os.read(master, 4096)
+            except OSError: gone = True
+            if gone and listen: sys.exit(0)
+        if sock and sock in r:            # (the far end closing meanwhile: closed here too, unsaid)
+            try: closed = sock.recv(4096) == b''
+            except BlockingIOError: closed = False
+            except OSError: closed = True
+            if closed: sock.close(); sock = None
         to_st.clear()
         continue
     if master in r:
