@@ -76,6 +76,7 @@ RULES = [
     (r'^relay/(relay\.py|names\.json|requirements\.txt)$', P(PLATFORMS, 'net'), 'the relay: every job that starts one'),
     (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay') | {'build_id'}, 'the recording every replay plays (the emulators too)'),
     (r'^tests/recordings/[^/]*\.bnr$', {'recordings', 'build_id'}, 'a recording: the jobs that replay all of them'),
+    (r'^tests/modem_hangup\.c$', P(['st', 'pc'], 'net'), "the modem drivers' hang-up test (tools/modem_test.py)"),
     (r'^tools/crossplay\.py$', P('cross') | P('apple2', 'net'), 'cross-play: every match of it, the Apple II\'s too (its apple2)'),
     (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'bbc', 'apple2', 'msx', 'cross'], 'net') | P('picopad', 'build') | {'wf:release'},
      "the relay a file names: the matches whose tools import it, the Picopad's zip (build_picopad.py --zip), the release (its dry run: release.yml's paths)"),
@@ -94,7 +95,8 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^(c64|make_c64|build_c64)', {'c64'}),
     (r'^(atari|make_atari|build_atari)', {'atari'}),
     (r'^(bbc_|make_bbc|build_bbc)', {'bbc'}),
-    (r'^st_modem\.py$', {'st', 'bbc'}),           # the BBC Master's modem too (bbc_match.py: --listen)
+    (r'^st_modem\.py$', {'st', 'bbc', 'pc'}),     # the BBC Master's modem too (bbc_match.py: --listen), the PC's in modem_test.py
+    (r'^modem_test\.py$', {'st', 'pc'}),          # the modem drivers' hang-up
     (r'^(apple2|make_apple2|build_apple2|applewin)', {'apple2'}),
     (r'^(picopad_|build_picopad)', {'picopad'}),
     (r'^(amiga|make_amiga|build_amiga)', {'amiga'}),

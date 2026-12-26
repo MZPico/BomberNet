@@ -226,6 +226,20 @@ The modem is looked for on COM1 and COM2 at 19200 and 115200 bps, the
 first that answers AT with OK; a port where nothing at all answers costs
 0.4 s. The UART's interrupt is given back at the end, after hanging up.
 
+**The hang-up** (`hang_up`, the ST's too): the ring empties first, so the
+quiet second counts from the last byte sent (a full ring takes 0.55 s at
+19,200 bps); then "+++", a second's quiet, ATH. Only OK or NO CARRIER ends
+the call; otherwise `in_call` stays set and the next dial hangs up again
+first, or fails. A dial with no answer in 20 s counts as a call too: it may
+still come up. `tools/modem_test.py pc` (or `st`) tests this with the driver
+alone, linked into a small program (`tests/modem_hangup.c`), in DOSBox-X (or
+Hatari) with `tools/st_modem.py` on the serial port: a call left with the
+send buffer full, a modem that misses the first "+++", a dial that connects
+after the driver gave it up. Until #164 the full ring made the PC's "+++",
+ATH and the next ATDT go into the old call. Hatari empties the ST's
+buffer faster than 19,200 bps (400 bytes in 0.08 s, not 0.21), so the full
+buffer case could not fail there before the fix either.
+
 **The test bench.** DOSBox-X emulates the modem itself (`serial1=modem`:
 its ATDT host:port opens a TCP connection), so no emulator of ours is
 needed. `tools/pc_match.py`: two PCs, each on an X display of its own

@@ -19,6 +19,8 @@ baud / 10 bytes a second), as a real modem's serial side would; the log
 has every command and call, and the bytes counted each way (--trace: the
 bytes themselves). SIGUSR1 cuts the link silently, as a Wi-Fi gone dead: from then on
 nothing goes either way, the call left open (no NO CARRIER: the network tests' cut link).
+ST_MODEM_DEAF=n (the environment): the first n "+++" missed, passed on as data (tools/modem_test.py);
+ST_MODEM_DIAL_DELAY=s: the first dial takes s seconds to connect.
 """
 import os, select, signal, socket, sys, termios, time, tty
 
@@ -28,6 +30,8 @@ logf = open(sys.argv[sys.argv.index('--log') + 1], 'a') if '--log' in sys.argv e
 baud = int(sys.argv[sys.argv.index('--baud') + 1]) if '--baud' in sys.argv else 19200
 GUARD = 1.0
 TRACE = '--trace' in sys.argv
+DIAL_DELAY = float(os.environ.get('ST_MODEM_DIAL_DELAY', 0))
+DEAF = int(os.environ.get('ST_MODEM_DEAF', 0))
 BURST = float(os.environ.get('ST_MODEM_BURST', 64))   # bytes written to the pty at once, at most
 
 
@@ -87,10 +91,11 @@ def hang_up(why):
 
 
 def dial(arg):
-    global sock, online, rx_count, tx_count
+    global sock, online, rx_count, tx_count, DIAL_DELAY
     arg = arg.strip().strip('"')
     host, _, port = arg.rpartition(':')
     if not host: host, port = arg, '23'
+    if DIAL_DELAY: time.sleep(DIAL_DELAY); DIAL_DELAY = 0
     try:
         s = socket.create_connection((host, int(port)), timeout=10)
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -124,8 +129,12 @@ def command(line):
 while True:
     now = time.time()
     if online and plus == 3 and now - last_from_st >= GUARD:   # the guard after "+++": command mode, the call kept
-        log('escape: command mode'); plus, online, cmd = 0, False, b''
-        say('OK')
+        if DEAF:
+            DEAF -= 1; plus = 0; log('escape missed (ST_MODEM_DEAF): passed on')
+            sock.sendall(b'+++'); tx_count += 3
+        else:
+            log('escape: command mode'); plus, online, cmd = 0, False, b''
+            say('OK')
     budget = min(budget + (now - last_pace) * baud / 10, BURST); last_pace = now
     n = int(min(budget, len(to_st)))
     if n:

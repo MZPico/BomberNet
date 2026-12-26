@@ -47,7 +47,9 @@ check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.mos:Apple II', 'emulators.atari', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'})
 check('netdev_none.c: not the BBC Master build (its modem since step 2), its replays', ('build.mos:BBC Master' in runs(['c/common/netdev_none.c']),
       'emulators.bbc' in runs(['c/common/netdev_none.c'])), (False, True))
-check('st_modem.py: the ST and the BBC Master (its --listen)', runs(['tools/st_modem.py']), {'build.st', 'emulators.st', 'build.mos:BBC Master', 'emulators.bbc'})
+check('st_modem.py: the ST, the BBC Master (its --listen), the PC (modem_test.py)', runs(['tools/st_modem.py']), {'build.st', 'emulators.st', 'build.mos:BBC Master', 'emulators.bbc', 'build.pc', 'emulators.pc', 'emulators.cross:web pc', 'emulators.cross:pc web'})
+check('the modem hang-up test: the ST and the PC', runs(['tests/modem_hangup.c']), {'emulators.st', 'emulators.pc', 'emulators.cross:web pc', 'emulators.cross:pc web'})
+check('modem_test.py: the ST and the PC', runs(['tools/modem_test.py']), {'build.st', 'emulators.st', 'build.pc', 'emulators.pc', 'emulators.cross:web pc', 'emulators.cross:pc web'})
 check('BBC Master', runs(['c/platform/bbc/plat_bbc.c', 'tools/build_bbc.py', 'tools/bbc_test.py', 'tools/make_bbc_tables.py']), {'build.mos:BBC Master', 'emulators.bbc'})
 check('bbc_roms.sh: the BBC replays', runs(['tools/ci/bbc_roms.sh']), {'emulators.bbc'})
 check('Apple II', runs(['c/platform/apple2/plat_apple2.c', 'tools/build_apple2.py', 'tools/applewin.py', 'tools/apple2_test.py']), {'build.mos:Apple II', 'emulators.apple2'})
