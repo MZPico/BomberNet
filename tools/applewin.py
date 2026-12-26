@@ -58,7 +58,7 @@ STATE_CB = C.CFUNCTYPE(C.c_int16, C.c_uint, C.c_uint, C.c_uint, C.c_uint)
 
 class AppleWin:
     def __init__(self, content=None, machine='Apple //e (enhanced)', video='Color (Composite Idealized)', options=None,
-                 workdir=None, reset=False):
+                 workdir=None, reset=False, core=None):
         self.workdir = os.path.abspath(workdir or os.path.join('build', 'applewin'))
         os.makedirs(self.workdir, exist_ok=True)
         self.opts = {'applewin_machine': machine, 'applewin_video_mode': video,
@@ -66,7 +66,7 @@ class AppleWin:
                      'applewin_slot7': 'Hard Disk Controller'}
         self.opts.update(options or {})
         self._strings = {}                     # the char * handed to the core stay alive
-        self.lib = C.CDLL(CORE)
+        self.lib = C.CDLL(core or os.environ.get('APPLEWIN_CORE', CORE))
         self.frame = None; self.fw = self.fh = self.fpitch = 0
         self.joy = [set(), set()]
         self.keyboard = None
@@ -120,6 +120,13 @@ class AppleWin:
         done = self._cpu(n, True)
         self._ctf.value = (self._ctf.value + done) % self._cpf()
         return done
+
+    def cpu_view(self):
+        """The 64 KB the 6502 sees now (AppleWin's mem: main RAM as switched, the language card's bank in), to read
+        and write between frames without a sync (writes to self.ram reach the emulator only where its frontend copies
+        them back, which the FujiNet fork's does not)."""
+        p = C.c_void_p.in_dll(self.lib, 'mem').value
+        return (C.c_uint8 * 0x10000).from_address(p)
 
     def sync(self):
         """Main memory as the CPU sees it now, after step() (a frame brings it up to date by itself): the

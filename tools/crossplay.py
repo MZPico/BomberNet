@@ -11,7 +11,7 @@ by side, one TV frame each in turn, and compares their state hashes. The
 C64 runs in VICE with a WiC64 (tools/vice.py), in real time on its own: its
 TV frame is 20 ms of waiting, and it stands still while it is read.
 
-  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web, bbc; default mz zx
+  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web, bbc, apple2; default mz zx
                                                (esp: build/zx128, an eLeMeNt with its ESP-01;
                                                 next: the same build on a ZX Spectrum Next)
                                                (the second argument alone: mz or zx hosts the other)
@@ -30,6 +30,9 @@ TV frame is 20 ms of waiting, and it stands still while it is read.
                                         connection open, as a machine whose link died: the relay marks it gone,
                                         its players die in the same frame on the others, which play the match
                                         out to a result (one match)
+  FORFEIT_AT=150                        the last joiner leaves the match at its game frame 150 (BREAK: a forfeit,
+                                        its BYE to the relay), running on in the lobby; its players die in one frame
+                                        on the others, which play the match out (one match)
   GONE_TRACE=1                          print each change of the players a machine holds gone (machines read
                                         from memory). The MZ-800 in mz800emu runs far below real time in a room of
                                         three playing a match out: the relay's 6 s stall rule marks it gone (also
@@ -558,7 +561,64 @@ def until(cond, limit, *ms):
 
 
 t0 = time.monotonic()
-MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage, 'bbc': BBCMaster}
+class AppleII:
+    """FujiNetWIFI/AppleWin's libretro core (its SmartPort over SLIP card, tools/ci/applewin_fn.sh) with a fake
+    FujiNet (tools/apple2/fakefn.py, TCP to the relay), driven one TV frame at a time; a copy of
+    build/apple2/bomber_net.po pointed at the local relay. Each one loads its own copy of the core (a libretro
+    core is one machine a process) and listens on its own port (APPLEWIN_SP_PORT)."""
+    kind = 'APPLE'
+    keys = {'fire': 'SPACE', 'walk': 'RIGHT', 'up': 'UP', 'down': 'DOWN', 'left': 'LEFT', 'right': 'RIGHT', 'break': 'ESCAPE'}
+    count = 0
+
+    def __init__(self):
+        import shutil, re as _re
+        sys.path.insert(0, os.path.join(HERE, 'apple2'))
+        from applewin import AppleWin
+        from fakefn import FakeFujiNet
+        AppleII.count += 1
+        n = AppleII.count
+        build = os.environ.get('APPLE2_BUILD', 'build/apple2')
+        out = f'{build}/net{n}'; os.makedirs(out, exist_ok=True)
+        shutil.copy(f'{build}/bomber_net.po', f'{out}/bomber.po')
+        set_relay.main([f'{out}/bomber.po', f'127.0.0.1:{WS_PORT}'])
+        core = os.environ.get('APPLEWIN_FN_CORE', os.path.expanduser('~/src/applewin-fn/build/source/frontends/libretro/applewin_libretro.so'))
+        shutil.copy(core, f'{out}/core.so')
+        port = int(os.environ.get('APPLE2_SP_PORT', WS_PORT + 40)) + n
+        os.environ['APPLEWIN_SP_PORT'] = str(port)
+        nm = subprocess.run([os.path.expanduser(os.environ.get('LLVM_MOS', '~/src/llvm-mos-dl/llvm-mos')) + '/bin/llvm-nm',
+                             f'{build}/bomber_net.elf'], capture_output=True, text=True).stdout
+        self.S = {m.group(2): int(m.group(1), 16) for m in _re.finditer(r'^([0-9a-f]+) \w (\S+)$', nm, _re.M)}
+        self.a = AppleWin(content=f'{out}/bomber.po', workdir=out, core=os.path.abspath(f'{out}/core.so'), options={
+            'applewin_slot5': 'SmartPort over SLIP', 'applewin_slot7': 'Hard Disk Controller',
+            'applewin_machine': 'Enhanced Apple //e', 'applewin_video_refresh_rate': os.environ.get('APPLE2_RATE', '50Hz')})
+        for _ in range(50):                              # the card's listener is up once the core is
+            try: self.fn = FakeFujiNet(port, verbose=os.environ.get('FAKEFN_LOG') == '1'); break
+            except OSError: time.sleep(0.1)
+        else: sys.exit(f'APPLE: no SmartPort over SLIP listener on {port}')
+        time.sleep(0.3)                                  # (its INIT exchange, before the game looks for the FujiNet)
+
+    def rd(self, n, k=1):
+        a = self.S.get(n.lstrip('_'))
+        if a is None: return None
+        return bytes(self.a.cpu_view()[a:a + k])
+    def r8(self, n): d = self.rd(n); return d[0] if d else 0
+    def r16(self, n): d = self.rd(n, 2); return int.from_bytes(d, 'little') if d else 0
+    def wr(self, n, bs):
+        a, m = self.S[n.lstrip('_')], self.a.cpu_view()
+        for i, b in enumerate(bytes(bs)): m[a + i] = b
+    def tv_frame(self):                                  # in real time at most (the relay's rules count seconds)
+        self.a.run(1)
+        self.t = getattr(self, 't', None) or time.monotonic()
+        self.t += 1 / 60
+        lag = self.t - time.monotonic()
+        if lag > 0: time.sleep(lag)
+        elif lag < -0.5: self.t = time.monotonic()      # (far behind: no catching up in a burst)
+    def press(self, k): self.a.key_down(self.keys.get(k, k))
+    def release(self, k): self.a.key_up(self.keys.get(k, k))
+    def close(self): self.fn.close()
+
+
+MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage, 'bbc': BBCMaster, 'apple2': AppleII}
 host = MACHINES[HOST]()
 joins = [MACHINES[j]() for j in JOINS]
 everyone = (host, *joins)
@@ -573,7 +633,8 @@ MATCHES = int(os.environ.get('MATCHES', 1))
 LEAVE = os.environ.get('LEAVE') == '1'
 LIST = os.environ.get('LIST', '')
 CUT_AT = int(os.environ.get('CUT_AT', 0))
-READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC', 'BBC')                     # the lobby's lines read from memory
+FORFEIT_AT = int(os.environ.get('FORFEIT_AT', 0))   # the last joiner leaves the match there (BREAK: a forfeit, its BYE)
+READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC', 'BBC', 'APPLE')                     # the lobby's lines read from memory
 
 
 def code_of(m): return bytes(m.rd('_net_code', 4) or b'    ')
@@ -702,7 +763,7 @@ def play(end):
     stops there (no more TV frames for it), and the others play on"""
     global GAP, TONE_FAIL
     ms = list(everyone)
-    cut, gone_at = None, {}
+    cut, gone_at, forfeiter, fn_left = None, {}, None, 0
     if not end and not os.environ.get('NOWALK'):
         for m in ms: m.press('walk')
     winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
@@ -727,12 +788,24 @@ def play(end):
                 else: m.release(k)
         ran = [m for m in ms if m is not staller] if stall and n % stall[1] < stall[0] else ms
         run(1, *ran)
+        if forfeiter is not None:                     # (FORFEIT_AT) it runs on apart, its BREAK held a while
+            forfeiter.tv_frame(); fn_left += 1
+            if fn_left == TAP: forfeiter.release('break')
         if tl and n % 40 == 0:
             for m in ms: m.release(turn[n // 40 % 4 - 1]); m.press(turn[n // 40 % 4])
         for m in tl:                                  # (TONELEN) the TV frames each step tone was seen in
             if m not in ran: continue                 # (stalled: no TV frame of its own, no sample)
             if m.step_tone_on(): cur[id(m)] += 1
             elif cur[id(m)]: runs[id(m)].append(cur[id(m)]); cur[id(m)] = 0
+        if FORFEIT_AT and forfeiter is None and ms[-1].r16('_frame_no') >= FORFEIT_AT:
+            forfeiter = cut = ms.pop()                # out of the match (BREAK), but running on
+            t = cut.rd('_net_table', 4); sl = cut.r8('_net_slot')
+            cut_bits = sum(1 << i for i, b in enumerate(t[:cut.r8('_net_total')]) if b != 0xFF and b >> 2 == sl)
+            cut_t = time.monotonic()
+            for k in ('walk', 'fire') + WALL: cut.release(k)
+            cut.press('break')
+            winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
+            print(f'{nm(cut)} forfeits at its frame {cut.r16("_frame_no")} (players {cut_bits:x})', flush=True)
         if CUT_AT and cut is None and ms[-1].r16('_frame_no') >= CUT_AT:
             cut = ms.pop()                            # no more TV frames for it: its link dead, its connection open
             t = cut.rd('_net_table', 4); sl = cut.r8('_net_slot')
@@ -757,6 +830,9 @@ def play(end):
         if still == 300 and (not end or cut is not None):   # no game frame for a while: a message waiting for fire (a round
                                           # won; after the cut a lone survivor's boxes): fire, as players would
             print(f'no progress at frames {now_frames}: fire on all', flush=True)
+            if os.environ.get('STALL_SHOT'):
+                for m in ms:
+                    if m.kind == 'APPLE': m.a.screenshot(f'build/stall_{nm(m).split()[-1].lower()}.png')
             for m in ms: m.press('fire')
             run(TAP, *ms)
             for m in ms: m.release('fire')
@@ -782,7 +858,12 @@ def play(end):
         for k in ('walk', 'fire') + WALL + (turn if tl else ()): m.release(k)
     if end: run(150, *ms)                  # the logs' last lines
     for m in ms: collect(m)
-    if CUT_AT:
+    if FORFEIT_AT:
+        back = forfeiter is not None and forfeiter.r8('_title_mode') == 1
+        print(('ok:   ' if back else 'FAIL: ') + f'{nm(forfeiter) if forfeiter else "the last joiner"} back in the lobby '
+              f'after its forfeit', flush=True)
+        if not back: return False
+    if CUT_AT or FORFEIT_AT:
         rd = [m for m in ms if m.kind in READABLE]
         frames_ = {gone_at[m][0] for m in rd if m in gone_at}
         # (read between TV frames: the deal is at a frame's start and frame_no counts at its end, so a read in
@@ -824,15 +905,15 @@ TONE_FAIL = False
 for k in range(MATCHES):
     match[0] = k
     start_match()
-    gone_ok = play(end=MATCHES > 1 or bool(CUT_AT))
+    gone_ok = play(end=MATCHES > 1 or bool(CUT_AT or FORFEIT_AT))
     total, bad = compare(f'match {k + 1}')
-    fail = fail or TONE_FAIL or bad or not total or not gone_ok or (MATCHES == 1 and not CUT_AT and any(m.r8('_title_mode') == 1 for m in everyone))
-    if MATCHES > 1 or CUT_AT:
-        rd = next((m for m in (everyone[:-1] if CUT_AT else everyone) if m.kind in READABLE), None)   # the result as the relay
-        if rd is None and CUT_AT: print('(no survivor whose lobby can be read: the result not checked)', flush=True)   # tells it
+    fail = fail or TONE_FAIL or bad or not total or not gone_ok or (MATCHES == 1 and not (CUT_AT or FORFEIT_AT) and any(m.r8('_title_mode') == 1 for m in everyone))
+    if MATCHES > 1 or CUT_AT or FORFEIT_AT:
+        rd = next((m for m in (everyone[:-1] if CUT_AT or FORFEIT_AT else everyone) if m.kind in READABLE), None)   # the result as the relay
+        if rd is None and (CUT_AT or FORFEIT_AT): print('(no survivor whose lobby can be read: the result not checked)', flush=True)   # tells it
         if rd is not None:
             res = lambda: next((x.strip() for x in lines(rd) if any(w in x for w in ('WINS', 'GAME OVER', 'VOID', 'DIFFER'))), None)
-            until(lambda: res() is not None, 1500, *(everyone[:-1] if CUT_AT else everyone))
+            until(lambda: res() is not None, 1500, *(everyone[:-1] if CUT_AT or FORFEIT_AT else everyone))
             print(f'match {k + 1} result ({nm(rd)}): {res()}', flush=True)
             if res() is None or 'VOID' in res() or 'DIFFER' in res(): print('FAIL: no proper result'); fail = True
         r = lines(host)
@@ -870,6 +951,8 @@ for m in everyone:
     elif m.kind == 'CPC': m.c.screenshot('build/cross_cpc.png')
     elif m.kind == 'WEB': m.t.screenshot('build/cross_web.png')
     elif m.kind == 'BBC': m.m.snap(); time.sleep(0.5)          # (MAME's: build/bbc/match_<role>/snap)
+    elif m.kind == 'APPLE': m.a.screenshot(f'build/cross_apple2_{nm(m).split()[-1].lower()}.png')
     else: m.e.screenshot('build/cross_mz.png')
 for m in everyone: m.close()
-sys.exit(1 if fail or (MATCHES == 1 and any(aborts[:-1] if CUT_AT else aborts)) else 0)
+if any(m.kind == 'APPLE' for m in everyone): sys.stdout.flush(); os._exit(1 if fail or (MATCHES == 1 and any(aborts[:-1] if CUT_AT or FORFEIT_AT else aborts)) else 0)   # (a libretro core's exit handlers crash)
+sys.exit(1 if fail or (MATCHES == 1 and any(aborts[:-1] if CUT_AT or FORFEIT_AT else aborts)) else 0)

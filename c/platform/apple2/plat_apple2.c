@@ -98,11 +98,22 @@ uint8_t plat_input_allowed(uint8_t input) {         /* one keyboard player: it t
 }
 
 /* $C000: the last key (bit 7: pressed since $C010 was read), $C010: bit 7 some key is down */
-static uint8_t kb_last, kb_down, kb_new;
+/* The keyboard tells only the last key pressed and whether some key is still down: SPACE pressed while
+ * an arrow is held hides the arrow, and its release does not show (the arrow still down). So SPACE counts
+ * as down from its press while some key is, for 6 TV fields at most (the keyboard's repeat presses it again
+ * while it is held), and while some key is down after it the last arrow goes on (Open Apple, its own line,
+ * is the fire key a player holds). */
+static uint8_t kb_last, kb_down, kb_new, kb_dir, kb_space, kb_space_at;
 static void kb_poll(void) {
   uint8_t k = REG(0xc000);
-  if (k & 0x80) { kb_last = kb_new = (uint8_t)(k & 0x7f); }
+  if (k & 0x80) {
+    kb_last = kb_new = (uint8_t)(k & 0x7f);
+    if (kb_last == ' ') kb_space = 1, kb_space_at = a2_ticks;
+    else kb_dir = kb_last;
+  }
   kb_down = (uint8_t)(REG(0xc010) & 0x80);           /* (and the strobe cleared) */
+  if (!kb_down || (uint8_t)(a2_ticks - kb_space_at) > 6) kb_space = 0;
+  if (!kb_down) kb_dir = 0;
 }
 
 uint8_t plat_keys_a(void) {
@@ -112,13 +123,13 @@ uint8_t plat_keys_a(void) {
 #endif
   kb_poll();
   if (kb_down)
-    switch (kb_last) {
+    switch (kb_dir) {
     case 0x08: k = KEY_LEFT; break;
     case 0x15: k = KEY_RIGHT; break;
     case 0x0b: k = KEY_UP; break;
     case 0x0a: k = KEY_DOWN; break;
-    case ' ': k = KEY_SPACE; break;
     }
+  if (kb_space) k |= KEY_SPACE;
   if (REG(0xc061) & 0x80) k |= KEY_SPACE;            /* Open Apple: button 0 */
   return k;
 }
