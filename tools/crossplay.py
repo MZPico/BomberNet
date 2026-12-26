@@ -11,7 +11,7 @@ by side, one TV frame each in turn, and compares their state hashes. The
 C64 runs in VICE with a WiC64 (tools/vice.py), in real time on its own: its
 TV frame is 20 ms of waiting, and it stands still while it is read.
 
-  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web, bbc, apple2; default mz zx
+  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web, bbc, apple2, picopad; default mz zx
                                                (esp: build/zx128, an eLeMeNt with its ESP-01;
                                                 next: the same build on a ZX Spectrum Next)
                                                (the second argument alone: mz or zx hosts the other)
@@ -26,7 +26,7 @@ TV frame is 20 ms of waiting, and it stands still while it is read.
                                         (BREAK in the lobby) and joins it again for the next
   LIST=mz                               that joiner (mz, zx or cpc) takes the room from the list of open rooms
                                         (its code entry left blank) instead of typing the code
-  CUT_AT=150                            the last joiner (mz, zx or cpc) stops at its game frame 150, its
+  CUT_AT=150                            the last joiner (mz, zx, cpc or picopad) stops at its game frame 150, its
                                         connection open, as a machine whose link died: the relay marks it gone,
                                         its players die in the same frame on the others, which play the match
                                         out to a result (one match)
@@ -489,6 +489,47 @@ class BBCMaster:
     def close(self): self.m.close()
 
 
+class Picopad:
+    """The Picopad's desktop build (tools/build_picopad.py), headless in real time, driven through its test hooks
+    (c/platform/picopad/ctl.c, tools/picopad_ctl.py): its variables read and written as in memory, its buttons
+    pressed, its hashes and maps every 16th frame on its stdout; its SD card an image with a WIFI.TXT. A cut:
+    the program stopped (SIGSTOP), its connection open."""
+    kind = 'PICOPAD'
+    keys = {'fire': 'a', 'walk': 'right', 'up': 'up', 'down': 'down', 'left': 'left', 'right': 'right', 'break': 'b'}
+    built = False
+
+    def __init__(self):
+        import picopad_ctl, tempfile
+        if not Picopad.built: picopad_ctl.build(); Picopad.built = True
+        self.dir = tempfile.mkdtemp(prefix='picopad_', dir=os.path.join(HERE, '..', 'build'))
+        self.m = picopad_ctl.Picopad(card=picopad_ctl.card(os.path.join(self.dir, 'card.img'), 'BomberNet test\n\n'),
+                                     relay=f'127.0.0.1:{WS_PORT}')
+        self.cache, self.flushes, self.maps, self.frozen = {}, [], {}, False
+
+    def rd(self, n, k=1):
+        key = (n, k)
+        if self.frozen: return self.snap.get(key, bytes(k))   # (stopped: what it showed when it stopped)
+        if key not in self.cache: self.cache[key] = self.m.rd(n.lstrip('_'), 1000 if n == '_map_layer' else k)
+        return self.cache[key]
+    def r8(self, n): return (self.rd(n, 1) or b'\0')[0]
+    def r16(self, n): return int.from_bytes((self.rd(n, 2) or b'\0\0').ljust(2, b'\0'), 'little')
+    def wr(self, n, bs): self.m.wr(n.lstrip('_'), bs); self.cache.clear()
+    def tv_frame(self):
+        time.sleep(0.02); self.cache.clear()
+        f, m = self.m.take()
+        self.flushes += f; self.maps.update(m)
+    def press(self, k): self.m.press(self.keys.get(k, k))
+    def release(self, k): self.m.release(self.keys.get(k, k))
+    def freeze(self):
+        self.snap = {(n, k): self.rd(n, k) for n, k in (('_frame_no', 2), ('_net_abort', 1), ('_title_mode', 1), ('_net_slot', 1),
+                                                         ('_net_table', 4), ('_net_total', 1), ('_net_active', 1))}
+        self.frozen = True
+        self.m.stop()
+    def close(self):
+        self.m.close()
+        import shutil; shutil.rmtree(self.dir, ignore_errors=True)
+
+
 class WebPage:
     """The browser build (tools/build_web.py) in a Chromium tab (tools/webpage.py), in real time: its menu set
     and its state read through the page's hooks (web_poke, web_state), its hashes and maps every 16th frame
@@ -635,7 +676,8 @@ class AppleII:
         if self.fnpc: self.fnpc.terminate(); self.fnpc.wait(5)
 
 
-MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage, 'bbc': BBCMaster, 'apple2': AppleII}
+MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage, 'bbc': BBCMaster, 'apple2': AppleII,
+            'picopad': Picopad}
 host = MACHINES[HOST]()
 joins = [MACHINES[j]() for j in JOINS]
 everyone = (host, *joins)
@@ -651,7 +693,7 @@ LEAVE = os.environ.get('LEAVE') == '1'
 LIST = os.environ.get('LIST', '')
 CUT_AT = int(os.environ.get('CUT_AT', 0))
 FORFEIT_AT = int(os.environ.get('FORFEIT_AT', 0))   # the last joiner leaves the match there (BREAK: a forfeit, its BYE)
-READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC', 'BBC', 'APPLE')                     # the lobby's lines read from memory
+READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC', 'BBC', 'APPLE', 'PICOPAD')          # the lobby's lines read from memory
 
 
 def code_of(m): return bytes(m.rd('_net_code', 4) or b'    ')
@@ -831,6 +873,7 @@ def play(end):
             for k in ('walk', 'fire') + WALL: cut.release(k)
             winner = next((m for m in ms if getattr(m, 'no_fire', False)), ms[-1])
             print(f'{nm(cut)} stops at its frame {cut.r16("_frame_no")} (players {cut_bits:x})', flush=True)
+            if hasattr(cut, 'freeze'): cut.freeze()   # (a machine in real time: stopped, its connection open)
         if os.environ.get('GONE_TRACE'):
             for m in ms:
                 g = gone_bits(m)
@@ -969,6 +1012,8 @@ for m in everyone:
     elif m.kind == 'WEB': m.t.screenshot('build/cross_web.png')
     elif m.kind == 'BBC': m.m.snap(); time.sleep(0.5)          # (MAME's: build/bbc/match_<role>/snap)
     elif m.kind == 'APPLE': m.a.screenshot(f'build/cross_apple2_{nm(m).split()[-1].lower()}.png')
+    elif m.kind == 'PICOPAD':
+        if not m.frozen: m.m.screenshot(f'build/cross_picopad{"_" + str(everyone.index(m)) if sum(x.kind == "PICOPAD" for x in everyone) > 1 else ""}.png')
     else: m.e.screenshot('build/cross_mz.png')
 for m in everyone: m.close()
 if any(m.kind == 'APPLE' for m in everyone): sys.stdout.flush(); os._exit(1 if fail or (MATCHES == 1 and any(aborts[:-1] if CUT_AT or FORFEIT_AT else aborts)) else 0)   # (a libretro core's exit handlers crash)

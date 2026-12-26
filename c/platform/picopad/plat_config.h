@@ -13,4 +13,6 @@ uint32_t hw_ms(void);           /* milliseconds (hw.h): the match's silence (cor
 #define PLAT_CLOCK16_10S 10000
 uint8_t hw_tone_busy(void);     /* one square-wave channel: a new tone cuts the old one */
 #define PLAT_TONE_BUSY hw_tone_busy()
+void hw_poll(void);             /* in the network's waits (core/netplay.c): the desktop's test hooks (ctl.c) served there */
+#define PLAT_TONES_DUE() hw_poll()
 #endif

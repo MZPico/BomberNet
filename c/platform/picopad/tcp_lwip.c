@@ -1,18 +1,20 @@
 /* tcp.h over the Pico W's Wi-Fi (docs/port-picopad.md, step 2): the CYW43
  * driver and lwIP's raw API in poll mode (pico_cyw43_arch_lwip_poll), one
- * connection. NOT YET RUN ON A DEVICE: it compiles and links (the size of the
- * Wi-Fi build).
+ * connection. NOT YET RUN ON A DEVICE: it compiles and links; the desktop
+ * build plays the same matches through tcp_desk.c and POSIX sockets.
  *
  * Poll mode: nothing happens in the background; cyw43_arch_poll() runs the
  * driver and lwIP's callbacks, from tcp_recv, the waits below and every
  * hw_sleep_ms (hw_pico.c calls picopad_net_poll), so the frame's wait keeps
  * the link served. The received bytes wait in a ring until tcp_recv.
  *
- * The Wi-Fi's name and password: PROVISIONAL, compiled in (WIFI_SSID,
- * WIFI_PASSWORD, tools/build_picopad.py --wifi); the owner decides between a
- * file on the SD card and a settings screen (docs/port-picopad.md). The join
- * starts in tcp_present (net_detect, at the start) and runs on while the
- * title is shown; tcp_open waits for it.
+ * The Wi-Fi's name and password: BOMBER/WIFI.TXT on the SD card (wifi_cfg.c),
+ * read once by tcp_present (the core's net_detect, before the title). It joins
+ * there, the steps on the screen's top band (picopad_status), and gives up
+ * after JOIN_MS: no file, no card, no CYW43 (a Pico without W) or no join:
+ * tcp_present 0, the NETWORK row NONE, the reason on the band. The password
+ * is kept for a join again (tcp_open, when the link went down) and never
+ * shown or logged.
  *
  * Names: lwIP has a tcp_recv and a tcp_close of its own (a callback's
  * setter, a pcb's close), so this file defines tcp.h's functions as pp_tcp_*
@@ -24,12 +26,15 @@
 #include "pico/cyw43_arch.h"
 #include "lwip/tcp.h"
 #include "lwip/dns.h"
+#include "wifi_cfg.h"
 
-#include "wifi_credentials.h"           /* WIFI_SSID, WIFI_PASSWORD: written by tools/build_picopad.py, every byte escaped */
 #define JOIN_MS 20000                    /* the Wi-Fi join and the DNS: give up after */
 #define CONNECT_MS 10000
 
+void picopad_status(const char *text);   /* plat_picopad.c: the screen's top band */
 static uint8_t wifi_up;                  /* 1: the driver started, 2: the join asked for */
+static uint8_t tried;                    /* tcp_present looked once (the file read once) */
+static char ssid[WIFI_SSID_MAX + 1], pass[WIFI_PASS_MAX + 1];
 static struct tcp_pcb *pcb;
 static volatile uint8_t connected, closed;
 static uint8_t ring[4096];
@@ -39,17 +44,43 @@ void pp_tcp_close(void);
 void picopad_net_poll(void) { if (wifi_up) cyw43_arch_poll(); }
 
 static void join(void) {                 /* the join started (again: after a failure) */
-  if (!cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD, WIFI_PASSWORD[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN))
+  if (!cyw43_arch_wifi_connect_async(ssid, pass[0] ? pass : NULL, pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN))
     wifi_up = 2;
 }
 
+static int link(void) { return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA); }
+static uint8_t link_failed(int s) { return s == CYW43_LINK_FAIL || s == CYW43_LINK_NONET || s == CYW43_LINK_BADAUTH; }
+
+static uint8_t wait_link(void) {         /* 1 when the link is up (an address from DHCP), 0 failed or the time up */
+  absolute_time_t end = make_timeout_time_ms(JOIN_MS);
+  int s;
+  while ((s = link()) != CYW43_LINK_UP) {
+    if (link_failed(s) || time_reached(end)) {
+      picopad_status(s == CYW43_LINK_BADAUTH ? "WI-FI - WRONG PASSWORD" : s == CYW43_LINK_NONET ? "WI-FI - NETWORK NOT FOUND"
+                     : "WI-FI - NOT JOINED");
+      return 0;
+    }
+    cyw43_arch_poll(); sleep_ms(1);
+  }
+  picopad_status("WI-FI - JOINED");
+  return 1;
+}
+
 uint8_t pp_tcp_present(void) {
-  if (wifi_up) return 1;
-  if (!WIFI_SSID[0] || cyw43_arch_init()) return 0;   /* no name, or no CYW43 (a Pico without W) */
+  uint8_t r;
+  if (tried) return wifi_up != 0;
+  tried = 1;
+  if ((r = wifi_load(ssid, pass)) != WIFI_OK) { picopad_status(wifi_error_text(r)); return 0; }
+  if (cyw43_arch_init()) { memset(pass, 0, sizeof pass); picopad_status("WI-FI - NO WI-FI CHIP - A PICO W NEEDED"); return 0; }
   cyw43_arch_enable_sta_mode();
   wifi_up = 1;
+  picopad_status("WI-FI - JOINING");
   join();
-  return 1;
+  if (wait_link()) return 1;
+  cyw43_arch_deinit();                    /* no network this time: NETWORK NONE (a reset tries again) */
+  wifi_up = 0;
+  memset(pass, 0, sizeof pass);
+  return 0;
 }
 
 /* lwIP's flow control: a pbuf that does not fit in the ring is refused (ERR_MEM: lwIP keeps it and offers it
@@ -87,18 +118,12 @@ static uint8_t wait_for(volatile uint8_t *flag, uint32_t ms) {   /* polls until 
 }
 
 uint8_t pp_tcp_open(const char *host, uint16_t port) {
-  absolute_time_t end;
   pp_tcp_close();
-  if (!wifi_up && !pp_tcp_present()) return 0xfa;
-  end = make_timeout_time_ms(JOIN_MS);   /* the join: started at net_detect; again after a failed one */
-  {
-    int s = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
-    if (wifi_up != 2 || s == CYW43_LINK_FAIL || s == CYW43_LINK_NONET || s == CYW43_LINK_BADAUTH) join();
-  }
-  while (cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) != CYW43_LINK_UP) {
-    int s = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
-    if (s == CYW43_LINK_FAIL || s == CYW43_LINK_NONET || s == CYW43_LINK_BADAUTH || time_reached(end)) return 0xfa;
-    cyw43_arch_poll(); sleep_ms(1);
+  if (!wifi_up) return 0xfa;
+  if (link() != CYW43_LINK_UP) {          /* the link went down since (the access point gone, out of range): join again */
+    if (wifi_up != 2 || link_failed(link())) join();
+    picopad_status("WI-FI - JOINING AGAIN");
+    if (!wait_link()) return 0xfa;
   }
   resolved = 0;
   switch (dns_gethostbyname(host, &addr, on_dns, NULL)) {

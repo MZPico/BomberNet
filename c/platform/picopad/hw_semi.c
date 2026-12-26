@@ -21,7 +21,9 @@ uint32_t hw_ms(void) { return (uint32_t)(clock() * 1000ull / CLOCKS_PER_SEC); }
 void hw_sleep_ms(uint16_t ms) { (void)ms; }
 void hw_tone(uint16_t hz, uint16_t ms) { (void)hz; (void)ms; }
 uint8_t hw_tone_busy(void) { return 0; }
-int hw_file_read(const char *name, char *buf, int max) { (void)name; (void)buf; (void)max; return -1; }
+int hw_file_read(const char *name, char *buf, int max) { (void)name; (void)buf; (void)max; return HW_NO_CARD; }
+void hw_flushed(void) {}
+void hw_poll(void) {}
 const uint8_t *hw_recording(uint16_t *len) { *len = rec_size; return rec_data; }
 void hw_exit(int code) { fflush(stdout); exit(code); }
 

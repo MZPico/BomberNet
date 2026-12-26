@@ -83,11 +83,33 @@ void flush_screen(void) {
       cell((uint8_t)(i - HUD_ROW * SCREEN_W), HUD_ROW, amiga_game_glyph[a], amiga_game_colour[a]);
     }
   }
+  hw_flushed();
   if (rec && !title_mode && rec_pos + 6 > rec_len) {   /* the recording replayed: the result, done */
     hw_present();
     printf("frames %u bad %u\n", test_n, test_bad);
     hw_exit(test_bad ? 1 : 0);
   }
+}
+
+/* a line in the black band above the picture (the letterbox: the platform's own, the core never draws
+ * there): the Wi-Fi's state (tcp_lwip.c, tcp_desk.c). The title's charset: A-Z, 0-9, space, dash. */
+void picopad_status(const char *text) {
+  uint8_t x, c;
+  for (x = 0; x < SCREEN_W; x++) {
+    c = *text ? (uint8_t)*text++ : ' ';
+    if (c >= '0' && c <= '9') c = (uint8_t)(c - '0');
+    else if (c == '-') c = 0x40;
+    else if (!(c >= 'A' && c <= 'Z')) c = C_SPACE;
+    {
+      const uint8_t *g = amiga_glyphs + ((uint16_t)amiga_title_glyph[c] << 3);
+      uint16_t px[64], *d = px, fg = colours[amiga_title_colour[c] & 15], bg = colours[0];
+      uint8_t l, b;
+      for (l = 0; l < 8; l++)
+        for (b = 0x80; b; b >>= 1) *d++ = (g[l] & b) ? fg : bg;
+      hw_block8((uint16_t)x * 8, (TOP - 8) / 2, px);
+    }
+  }
+  hw_present();
 }
 
 void plat_player_colour(uint8_t x, uint8_t y, uint8_t player) {

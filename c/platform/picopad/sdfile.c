@@ -1,0 +1,14 @@
+/* hw_file_read (hw.h) over Petit FatFs (pff/): the device's card (sd_spi.c)
+ * or the desktop's image (sd_image.c). 8.3 names, '/' between folders. */
+#include <stdint.h>
+#include "pff.h"
+#include "hw.h"
+
+int hw_file_read(const char *name, char *buf, int max) {
+  static FATFS fs;
+  UINT got = 0;
+  if (pf_mount(&fs) != FR_OK) return HW_NO_CARD;
+  if (pf_open(name) != FR_OK) return HW_NO_FILE;
+  if (pf_read(buf, (UINT)max, &got) != FR_OK) return HW_NO_FILE;
+  return (int)got;
+}
