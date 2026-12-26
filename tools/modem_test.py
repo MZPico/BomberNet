@@ -12,6 +12,8 @@ TCP server here.
     deaf    the modem misses the first "+++" (st_modem.py: ST_MODEM_DEAF=1):
             the driver sees that the call is still up and hangs up again
             before it dials (the ATH lost to the old call; no ATDT in it)
+    deaf2   it misses the second one too: no dial, the open fails; the third
+            hang-up, at the program's end, ends the call
     late    the first dial connects only after the driver gave it up (20 s;
             ST_MODEM_DIAL_HOLD): hung up before the second one
     stardot, oldnet, retro    other firmwares' answers to the hang-up (ST_MODEM_FW)
@@ -26,7 +28,7 @@ import os, shutil, socket, subprocess, sys, threading, time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 WATCOM = os.environ.get('WATCOM') or os.path.expanduser('~/src/openwatcom')
 TOS = os.path.join(ROOT, 'build', 'st', 'rom', 'etos192uk.img')
-CASES = ('late', 'full', 'deaf', 'stardot', 'oldnet', 'retro', 'closed', 'closed_stardot', 'closed_retro', 'tail', 'tail_stardot')
+CASES = ('late', 'full', 'deaf', 'deaf2', 'stardot', 'oldnet', 'retro', 'closed', 'closed_stardot', 'closed_retro', 'tail', 'tail_stardot')
 AT_ONCE = 3                                          # emulators side by side: they run in real time
 
 
@@ -47,7 +49,7 @@ def build(machine, out, port, tail):
                 ['wlink', 'option', 'quiet', 'system', 'dos', 'name', f'{out}/hd/TEST.EXE', 'file', f'{out}/test.obj,{out}/modem.obj']]
     for c in cmds:
         r = subprocess.run(c, capture_output=True, text=True, env=env, cwd=out)
-        if r.returncode: sys.exit(f'{c[0]} failed: ' + (r.stdout + r.stderr)[-3000:])
+        if r.returncode: raise RuntimeError(f'{c[0]} failed: ' + (r.stdout + r.stderr)[-3000:])   # (sys.exit in a thread says nothing)
 
 
 def free_port():
@@ -78,7 +80,7 @@ def run(machine, case):
             calls.append(bytearray()); threading.Thread(target=serve, args=(s, calls[-1], case.startswith(('closed', 'tail')) and len(calls) == 1), daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
     build(machine, out, srv.getsockname()[1], case.startswith('tail'))
-    menv = dict(os.environ, ST_MODEM_DEAF='1' if case == 'deaf' else '0', ST_MODEM_DIAL_HOLD=f'{out}/hd/GAVEUP.TXT' if case == 'late' else '',
+    menv = dict(os.environ, ST_MODEM_DEAF={'deaf': '1', 'deaf2': '2'}.get(case, '0'), ST_MODEM_DIAL_HOLD=f'{out}/hd/GAVEUP.TXT' if case == 'late' else '',
                 ST_MODEM_FW=next((f for f in ('stardot', 'oldnet', 'retro') if case.endswith(f)), ''))
     env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
     for v in ('DISPLAY', 'WAYLAND_DISPLAY'): env.pop(v, None)
@@ -120,7 +122,7 @@ TEST.EXE
             cmd = ['dosbox-x', '-conf', f'{out}/dosbox.conf', '-fastlaunch', '-nopromptfolder', '-defaultmapper']
         procs.append(subprocess.Popen(cmd, stdout=open(f'{out}/emulator.log', 'w'), stderr=subprocess.STDOUT, env=env, cwd=out))
         res, t = '', time.time()
-        while time.time() - t < 75 and 'done' not in res:
+        while time.time() - t < 150 and 'done' not in res:
             time.sleep(0.25)
             try: res = open(f'{out}/hd/RESULT.TXT').read()
             except FileNotFoundError: pass
@@ -134,17 +136,18 @@ TEST.EXE
     ends = [l.split(':')[0].split(' (')[0] if l.startswith('dial') else 'hung up' for l in log if l.startswith(('dial', 'hung up'))]
     first, second = (bytes(c) for c in (calls + [b'', b''])[:2])
     bad = []
-    if res.split()[:6] != ['present', '1', 'first', '4' if case == 'late' else '0', 'second', '0']: bad.append(f'the driver said: {res.strip() or "nothing"}')
-    if len(calls) != 2: bad.append(f'{len(calls)} calls, not 2')
+    if res.split()[:6] != ['present', '1', 'first', '4' if case == 'late' else '0', 'second', '4' if case == 'deaf2' else '0']: bad.append(f'the driver said: {res.strip() or "nothing"}')
+    n = 1 if case == 'deaf2' else 2
+    if len(calls) != n: bad.append(f'{len(calls)} calls, not {n}')
     if case == 'late': fill = b''                    # (it never had the call)
     if not first.startswith(fill): bad.append(f'the first call got {len(first)} bytes, not the {len(fill)} sent to it')
     if b'ATDT' in first: bad.append('the second dial went into the first call')
-    if case != 'deaf' and first != fill: bad.append(f'after its bytes the first call got {first[len(fill):]!r}')
-    if case == 'deaf' and b'+++' not in first: bad.append('the modem was not deaf: nothing tested')
-    if second != b'SECOND': bad.append(f'the second call got {second!r}')
-    if ends != ['dial 127.0.0.1', 'hung up'] * 2: bad.append(f'the calls did not end one before the other: {ends}')
+    if not case.startswith('deaf') and first != fill: bad.append(f'after its bytes the first call got {first[len(fill):]!r}')
+    if first.count(b'+++') != {'deaf': 1, 'deaf2': 2}.get(case, 0) and case.startswith('deaf'): bad.append('the modem was not deaf: nothing tested')
+    if n == 2 and second != b'SECOND': bad.append(f'the second call got {second!r}')
+    if ends != ['dial 127.0.0.1', 'hung up'] * n: bad.append(f'the calls did not end one before the other: {ends}')
     if bad: print(f'{machine} {case}: FAILED'); [print('  ' + b) for b in bad]; print('  the modem\'s log:'); [print('    ' + l) for l in log[-14:]]
-    else: print(f'{machine} {case}: ok, {time.time() - t:.0f} s: the first call over before the second dial, its {len(fill)} bytes whole')
+    else: print(f'{machine} {case}: ok, {time.time() - t:.0f} s: ' + ('no second dial while the first call is up' if n == 1 else f'the first call over before the second dial, its {len(fill)} bytes whole'))
     return not bad
 
 

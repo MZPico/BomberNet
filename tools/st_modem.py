@@ -144,7 +144,8 @@ while True:
     if online and plus == 3 and now - last_from_st >= GUARD:   # the guard after "+++": command mode, the call kept
         if DEAF:
             DEAF -= 1; plus = 0; log('escape missed (ST_MODEM_DEAF): passed on')
-            sock.sendall(b'+++'); tx_count += 3
+            try: sock.sendall(b'+++'); tx_count += 3
+            except OSError: hang_up('the far end reset'); say('NO CARRIER' + TIMED)
         else:
             log('escape: command mode'); plus, online, cmd = 0, False, b''
             if FW == 'stardot': hang_up('+++'); say('NO CARRIER')
