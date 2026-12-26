@@ -329,7 +329,31 @@ static uint8_t rdslt_bios_2b(void) __naked {   /* the main BIOS's byte at 002Bh 
   __endasm;
 }
 
+/* MSX-DOS's TPA ends where the BDOS starts ((0006h): D606h on an MSX1 with one
+ * drive, lower with more drives, MSX-DOS 2 or Nextor's partitions); the stack
+ * grows down from there towards the variables: under 1 KB between them (the
+ * game's stack is a few hundred bytes deep in a network match) and the game
+ * says so and goes back to DOS rather than overwrite its variables */
+static void tpa_check(void) __naked {
+  __asm
+    EXTERN __BSS_END_tail
+    ld   hl,(0x0006)
+    ld   de,__BSS_END_tail+1024
+    or   a
+    sbc  hl,de
+    ret  nc
+    ld   de,tc_msg
+    ld   c,9                ; BDOS: the string
+    call 5
+    jp   0
+tc_msg:
+    defm "BomberNet needs about 1 KB more memory below the BDOS (fewer drives or partitions)."
+    defb 13,10,0x24
+  __endasm;
+}
+
 void plat_init(void) {
+  tpa_check();
   *(volatile uint8_t *)0xf3db = 0;         /* CLIKSW: no key click */
   hz60 = !(rdslt_bios_2b() & 0x80);
   if (hz60) msx_ticks_10s = 600;

@@ -12,7 +12,11 @@ cartridge with a DOS. Not yet tried on a real MSX: tested in openMSX.
 - At the DOS prompt type `BOMBER`. To start it with the machine, put a
   line `BOMBER` in `AUTOEXEC.BAT`.
 
-The game never returns to DOS: reset the machine to leave it.
+The game never returns to DOS: reset the machine to leave it. It needs the
+DOS's free memory (the TPA, from 0100h) to reach about 1 KB beyond the
+program's end (about D000h), which an MSX with one or two drives under
+MSX-DOS 1 has; with more drives or partitions (MSX-DOS 2,
+Nextor) the TPA may be smaller, and the game then says so and returns to DOS.
 
 ## Network play
 
