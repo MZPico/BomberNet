@@ -168,6 +168,8 @@ jobs:
           - **Browser:** the zip uses the relay of the site it is served from; play it at https://staging.mzpico.com/bombernet/.
           - What to try and how to report: [docs/testing-0.4.0.md](https://github.com/${{ github.repository }}/blob/$GITHUB_REF_NAME/docs/testing-0.4.0.md); reports through the [test report](https://github.com/${{ github.repository }}/issues/new?template=test-report.yml) form.
 
+          **Experimental** machines are new and tested in emulators only (the Picopad on a desktop computer), not yet on real ones.
+
           | Machine | File |
           |---|---|
           | Sharp MZ-800 (an MZPico with a Pico W, its relay set as above) | bombernet-$v-mz800.mzf |
@@ -176,19 +178,21 @@ jobs:
           | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
           | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
           | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
-          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
+          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs, **experimental** (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
           | Amiga (any TCP/IP stack) | bombernet-$v-amiga, bombernet-$v-amiga.adf |
           | Atari ST (WiFi modem) | bombernet-$v-atari-st.prg, .st |
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
-          | BBC Master 128 (Wi-Fi modem on the RS423 port) | bombernet-$v-bbc-master.ssd |
-          | MSX, MSX-DOS (a TCP/IP UNAPI network interface: the SM-X Wi-Fi, an ESP cartridge) | bombernet-$v-msx.com |
+          | BBC Master 128, **experimental** (Wi-Fi modem on the RS423 port) | bombernet-$v-bbc-master.ssd |
+          | MSX, MSX-DOS, **experimental** (a TCP/IP UNAPI network interface: the SM-X Wi-Fi, an ESP cartridge) | bombernet-$v-msx.com |
           | Any browser (WebAssembly) | bombernet-$v-web.zip |
-          | Picopad Wifi / Pro (RP2040, Pico W): **never tested on a real Picopad** (built and tested on the desktop only) | bombernet-$v-picopad.zip |
+          | Picopad Wifi / Pro, **experimental** (RP2040, Pico W): **never tested on a real Picopad** (built and tested on the desktop only) | bombernet-$v-picopad.zip |
 
           NOTES
           else
             cat > notes.md <<NOTES
           BomberNet $v for every machine. Built by the release workflow, which also ran every test of this commit (the emulators' too, on their own test builds); each disk or tape image was read back by a tool of its own, every file checked byte for byte against its build and for the relay it names; the files' SHA-256 sums are in SHA256SUMS.
+
+          **Experimental** machines are new and tested in emulators only (the Picopad on a desktop computer), not yet on real ones.
 
           | Machine | File |
           |---|---|
@@ -199,14 +203,14 @@ jobs:
           | Amstrad CPC (M4 board) | bombernet-$v-amstrad-cpc.dsk, .cpc |
           | Atari XL/XE (FujiNet) | bombernet-$v-atari-xl.xex |
           | Commodore 64 (WiC64, Ultimate) | bombernet-$v-c64.prg, .d64 |
-          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
+          | Apple IIe 64 KB and up, enhanced IIe, IIc, IIgs, **experimental** (FujiNet; a block device boots it) | bombernet-$v-apple2.po |
           | Amiga (any TCP/IP stack) | bombernet-$v-amiga, bombernet-$v-amiga.adf |
           | Atari ST (WiFi modem) | bombernet-$v-atari-st.prg, .st |
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
-          | BBC Master 128 (Wi-Fi modem on the RS423 port) | bombernet-$v-bbc-master.ssd |
-          | MSX, MSX-DOS (a TCP/IP UNAPI network interface: the SM-X Wi-Fi, an ESP cartridge) | bombernet-$v-msx.com |
+          | BBC Master 128, **experimental** (Wi-Fi modem on the RS423 port) | bombernet-$v-bbc-master.ssd |
+          | MSX, MSX-DOS, **experimental** (a TCP/IP UNAPI network interface: the SM-X Wi-Fi, an ESP cartridge) | bombernet-$v-msx.com |
           | Any browser (WebAssembly) | bombernet-$v-web.zip |
-          | Picopad Wifi / Pro (RP2040, Pico W; the Wi-Fi from BOMBER/WIFI.TXT on its card): **never tested on a real Picopad** | bombernet-$v-picopad.zip |
+          | Picopad Wifi / Pro, **experimental** (RP2040, Pico W; the Wi-Fi from BOMBER/WIFI.TXT on its card): **never tested on a real Picopad** | bombernet-$v-picopad.zip |
 
           NOTES
           fi

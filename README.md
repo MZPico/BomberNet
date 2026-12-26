@@ -40,15 +40,19 @@ joysticks, or on several machines over the network, in any mix.
 | ZX Spectrum 48K or larger | a Spectranet or Spectranext; on a 128K, an ESP-01 Wi-Fi module |
 | ZX Spectrum Next (untried on hardware) | its own Wi-Fi |
 | Amstrad CPC | an M4 board |
-| MSX (64 KB, MSX-DOS; untried on hardware) | a network interface with TCP/IP UNAPI: the SM-X's Wi-Fi, an ESP8266 Wi-Fi cartridge with DucaSP's UNAPI ROM |
+| MSX (64 KB, MSX-DOS; experimental) | a network interface with TCP/IP UNAPI: the SM-X's Wi-Fi, an ESP8266 Wi-Fi cartridge with DucaSP's UNAPI ROM |
 | Atari XL/XE | a FujiNet |
 | Commodore 64 | a WiC64, or an Ultimate 64 / Ultimate-II+ |
-| Apple IIe (64 KB), IIc, IIgs (untried on hardware) | a FujiNet |
+| Apple IIe (64 KB), IIc, IIgs (experimental) | a FujiNet |
 | Amiga (Kickstart 2.04 or later) | a network connection with a TCP/IP stack |
 | Atari ST, STE (512 KB, colour) | a Wi-Fi modem on the serial port |
 | IBM PC (DOS, CGA, EGA or VGA) | Ethernet with a packet driver, or a Wi-Fi modem |
-| BBC Master 128 (untried on hardware) | a Wi-Fi modem on the RS423 port |
-| Picopad Wifi or Pro handheld (untried on hardware) | its own Wi-Fi, its name and password in a file on the SD card |
+| BBC Master 128 (experimental) | a Wi-Fi modem on the RS423 port |
+| Picopad Wifi or Pro handheld (experimental) | its own Wi-Fi, its name and password in a file on the SD card |
+
+**Experimental** machines are new and have been tested in emulators only (the
+Picopad on a desktop computer), not yet on the real machine. If you have one,
+please [tell us how it went](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml).
 
 Every machine plays on its own without any of these. How to load the game
 and set up its network device on each machine: the [setup guides](docs/setup/).
