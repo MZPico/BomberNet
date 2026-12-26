@@ -37,7 +37,7 @@ void modem_close(void);
 static uint8_t online, have_modem, heard;  /* heard: any byte at all came in (since it was cleared) */
 static uint8_t in_call;                   /* the modem may be in a call: hung up before the next dial. A hang-up that fails
                                              leaves it set; NO CARRIER clears both this and online */
-static uint8_t nc_at;                     /* online: how much of "\r\nNO CARRIER\r\n" the last bytes matched (it ends the call) */
+static uint8_t nc_at;                     /* online: how much of "\r\nNO CARRIER" the last bytes matched (it ends the call) */
 
 static void __interrupt __far uart_isr(void) {
   uint8_t iir, n;
@@ -164,24 +164,42 @@ static uint8_t command(const char *cmd, uint16_t ms) {
   return 2;
 }
 
+/* "NO CARRIER", alone or with the call's time after it: "NO CARRIER (00:01:23)" (RetroWiFi, TheOldNet) */
+static uint8_t no_carrier(const char *l) { return !strncmp(l, "NO CARRIER", 10); }
+
+/* nothing sent for a while (the "+++" guard time), what comes in dropped; 1 as soon as it is the modem's NO
+ * CARRIER: the call is over (the far end closed it, or the modem ends it at "+++" already) */
+static uint8_t quiet_gone(uint16_t ms) {
+  char l[24];
+  uint32_t t = pc_ms(), e;
+  while ((e = (pc_ms() - t)) < ms) {
+    if (!line(l, sizeof(l), (uint16_t)(ms - e))) break;
+    if (no_carrier(l)) return 1;
+  }
+  return 0;
+}
+
 /* online -> command mode, the call ended: what waits to go out sent first (the quiet counts from the last byte
- * sent, not from the last one queued), a second's quiet, "+++", a second's quiet, ATH. 0: OK, or NO CARRIER;
- * else the modem may still be in its call. A second ATH where the first had no OK: with the call over already
- * (its NO CARRIER dropped in the quiet) the modem had "+++ATH" for a command. ms: the wait for each answer */
+ * sent, not from the last one queued), a second's quiet, "+++", a second's quiet, ATH. 0: the call is over; else
+ * the modem may still be in it. The modems differ: ATH is answered OK, or NO CARRIER, or (no call any more, or no
+ * such command) ERROR. A modem still in its call answers nothing, so any answer to ATH says the call is over; the
+ * first ERROR alone does not count: it may be for "+++ATH", the "+++" a command where the call had ended
+ * unheard. ms: the wait for each answer */
 static uint8_t hang_up(uint16_t ms) {
-  char l[48];
+  char l[24];
   uint32_t t = pc_ms(), e;
   uint8_t i;
-  while (tx_busy) if (pc_ms() - t >= 1000) return 1;   /* (at 19200 bps the ring is empty in 0.55 s) */
-  quiet(1100);
+  while (tx_busy) if (pc_ms() - t >= 2500) return 1;   /* (the full ring takes 0.55 s at 19200 bps, 2.2 s at 4800) */
+  if (quiet_gone(1100)) return 0;
   tx_str("+++");
-  quiet(1100);
+  if (quiet_gone(1100)) return 0;
   for (i = 0; i < 2; i++) {
     tx_str("ATH\r");
     t = pc_ms();
-    while ((e = pc_ms() - t) < ms && line(l, sizeof(l), (uint16_t)(ms - e))) {
-      if (!strcmp(l, "OK") || !strcmp(l, "NO CARRIER")) { quiet(100); return 0; }   /* (some say both: the other one dropped) */
-      if (!strcmp(l, "ERROR")) break;
+    while ((e = (pc_ms() - t)) < ms && line(l, sizeof(l), (uint16_t)(ms - e))) {
+      uint8_t error = !strcmp(l, "ERROR");
+      if (error && !i) break;
+      if (error || !strcmp(l, "OK") || no_carrier(l)) { quiet(100); return 0; }   /* (some say two of them: the other one dropped) */
     }
   }
   return 1;
@@ -234,6 +252,8 @@ uint8_t modem_open(const char *host, uint16_t port) {
   modem_close();
   if (in_call) return 4;                  /* still in the old call: no dial (it would go to the far end as data) */
   sprintf(cmd, "ATDT%s:%u\r", host, (unsigned)port);
+  tx_str("\r");                           /* bytes sent after the far end had closed the old call: the modem has them as */
+  quiet(200);                              /* a command begun; ended here (its answer dropped), or the dial would be part of it */
   tx_str(cmd);
   t = pc_ms();
   while (pc_ms() - t < 20000UL) {
@@ -245,7 +265,7 @@ uint8_t modem_open(const char *host, uint16_t port) {
       online = in_call = 1; nc_at = 0;
       return 0;
     }
-    if (!strcmp(l, "NO CARRIER") || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
+    if (no_carrier(l) || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
   }
   in_call = 1;                            /* no answer in 20 s: the call may still come up, so it is hung up before the next */
   return 4;
@@ -262,7 +282,7 @@ uint8_t modem_send(const uint8_t *buf, uint16_t n) {
  * one compare (a matcher's state, not a 14-byte window shifted and compared
  * at every byte: that cost an XT most of the 10 ms the network took a frame) */
 int16_t modem_recv(uint8_t *buf, uint16_t max) {
-  static const char nc[15] = "\r\nNO CARRIER\r\n";
+  static const char nc[13] = "\r\nNO CARRIER";   /* (a time may follow) */
   uint16_t n = 0, t = rx_tail;
   uint8_t c, at = nc_at;
   if (!online) return -1;
@@ -271,7 +291,7 @@ int16_t modem_recv(uint8_t *buf, uint16_t max) {
     t = (uint16_t)((t + 1) & (RX_SIZE - 1));
     buf[n++] = c;
     if (c == (uint8_t)nc[at]) {
-      if (++at == 14) { rx_tail = t; online = in_call = 0; return -1; }   /* the far end closed: the modem is back in command mode */
+      if (++at == 12) { rx_tail = t; online = in_call = 0; return -1; }   /* the far end closed: the modem is back in command mode */
     } else at = (uint8_t)(c == '\r');   /* the pattern's only repeat is its first byte */
   }
   rx_tail = t; nc_at = at;

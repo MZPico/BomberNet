@@ -42,7 +42,7 @@ uint16_t bbc_modem_tx, bbc_modem_rx;      /* bytes each way, for the network tes
 static uint8_t online, have_modem, heard;  /* online: the call carries the game's bytes; heard: any byte came in */
 static uint8_t in_call;                   /* the modem may be in a call, in data mode: hung up (ATH) before a dial. A link
                                              lost (the line full for 2 s) clears online, not this; NO CARRIER, both */
-static uint8_t nc_at;                     /* online: how much of "\r\nNO CARRIER\r\n" the last bytes matched (it ends the call) */
+static uint8_t nc_at;                     /* online: how much of "\r\nNO CARRIER" the last bytes matched (it ends the call) */
 
 #ifdef BBC_NETTIME
 __attribute__((used, section(".data.bbc_low.hold"))) volatile uint8_t bbc_cts_hold;   /* the network test (tools/bbc_match.py STALL=1): as CTS held off, nothing goes */
@@ -148,27 +148,49 @@ static void tx_drop(void) {               /* what waits to go out, dropped (the 
   CLI();
 }
 
-/* data mode -> command mode and the call ended: the ring emptied (or, CTS held off for a second, dropped),
- * a second's quiet, "+++", a second's quiet, ATH. 0 done (OK, or NO CARRIER: the call had ended); else the
- * modem may still be in its call. Bounded: about 8 s at most when nothing goes out at all */
-static uint8_t hang_up(void) {
+/* "NO CARRIER", alone or with the call's time after it: "NO CARRIER (00:01:23)" (RetroWiFi, TheOldNet) */
+static uint8_t no_carrier(const char *l) { return !strncmp(l, "NO CARRIER", 10); }
+
+/* nothing sent for a while (the "+++" guard time), what comes in dropped; 1 as soon as it is the modem's NO
+ * CARRIER: the call is over (the far end closed it, or the modem ends it at "+++" already) */
+static uint8_t quiet_gone(uint16_t t50) {
   char l[24];
-  uint16_t t = ticks();
-  uint8_t r;
+  uint16_t t = ticks(), e;
+  while ((e = (uint16_t)(ticks() - t)) < t50) {
+    if (!line(l, sizeof(l), (uint16_t)(t50 - e))) break;
+    if (no_carrier(l)) return 1;
+  }
+  return 0;
+}
+
+/* data mode -> command mode and the call ended: the ring emptied (or, CTS held off for a second, dropped),
+ * a second's quiet, "+++", a second's quiet, ATH. 0: the call is over; else the modem may still be in it. The
+ * modems differ: ATH is answered OK, or NO CARRIER, or (no call any more, or no such command: stardot's) ERROR.
+ * A modem still in its call answers nothing, so any answer to ATH says the call is over; the first ERROR alone
+ * does not count: it may be for "+++ATH", the "+++" a command where the call had ended unheard. Bounded: about
+ * 8 s at most when nothing goes out at all. t50: the wait for each answer */
+static uint8_t hang_up(uint16_t t50) {
+  char l[24];
+  uint16_t t = ticks(), e;
+  uint8_t i;
   while (((bbc_rs_cr & CR_TX) || TX_HELD()) && (uint16_t)(ticks() - t) < 50) rx_byte();   /* (the quiet from the last byte sent) */
   if ((bbc_rs_cr & CR_TX) || TX_HELD()) tx_drop();
-  quiet(55);
+  if (quiet_gone(55)) return 0;
   if (tx((const uint8_t *)"+++", 3)) { tx_drop(); return 1; }
   t = ticks();
   while (((bbc_rs_cr & CR_TX) || TX_HELD()) && (uint16_t)(ticks() - t) < 50) ;
   if ((bbc_rs_cr & CR_TX) || TX_HELD()) { tx_drop(); return 1; }   /* not all of it sent: no escape (the modem drops a broken one) */
-  quiet(55);
-  r = command("ATH", 100);
-  if (r == 2) {                           /* no OK: a NO CARRIER said meanwhile ends the call too */
-    tx_str("AT\r");
-    while (line(l, sizeof(l), 25)) if (!strcmp(l, "OK") || !strcmp(l, "NO CARRIER")) { r = 0; break; }
+  if (quiet_gone(55)) return 0;
+  for (i = 0; i < 2; i++) {
+    tx_str("ATH\r");
+    t = ticks();
+    while ((e = (uint16_t)(ticks() - t)) < t50 && line(l, sizeof(l), (uint16_t)(t50 - e))) {
+      uint8_t error = !strcmp(l, "ERROR");
+      if (error && !i) break;
+      if (error || !strcmp(l, "OK") || no_carrier(l)) { quiet(5); return 0; }   /* (some say two of them: the other one dropped) */
+    }
   }
-  return r;
+  return 1;
 }
 
 uint8_t tcp_present(void) {
@@ -188,7 +210,7 @@ uint8_t tcp_present(void) {
   heard = 0;
   if (command("AT", 50) == 0) have_modem = 1;   /* 1 s: a modem answers in milliseconds, its emulation on a busy PC may not */
   else if (heard) {                       /* something answered, not OK: perhaps a modem still online from before (its */
-    hang_up();                            /* far end got our AT): out of it, and again. Silence: no modem, no waiting */
+    hang_up(50);                          /* far end got our AT): out of it, and again. Silence: no modem, no waiting */
     have_modem = command("AT", 25) == 0;
   }
   if (have_modem) {
@@ -211,6 +233,8 @@ uint8_t tcp_open(const char *host, uint16_t port) {
   *p++ = ':';
   { char d[5]; uint8_t k = 0; do { d[k++] = (char)('0' + port % 10); port /= 10; } while (port); while (k) *p++ = d[--k]; }
   *p++ = '\r'; *p = 0;
+  tx_str("\r");                           /* bytes sent after the far end had closed the old call: the modem has them as */
+  quiet(10);                               /* a command begun; ended here (its answer dropped), or the dial would be part of it */
   tx_str(cmd);
   t = ticks();
   while ((uint16_t)(ticks() - t) < 1000) {   /* 20 s */
@@ -222,8 +246,9 @@ uint8_t tcp_open(const char *host, uint16_t port) {
       online = in_call = 1; nc_at = 0;
       return 0;
     }
-    if (!strcmp(l, "NO CARRIER") || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
+    if (no_carrier(l) || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
   }
+  in_call = 1;                            /* no answer in 20 s: the call may still come up, so it is hung up before the next */
   return 4;
 }
 
@@ -237,7 +262,7 @@ uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
 /* The bytes straight from the ring, each matched against "NO CARRIER" by one
  * compare (a matcher's state, as the PC's) */
 int16_t tcp_recv(uint8_t *buf, uint16_t max) {
-  static const char nc[15] = "\r\nNO CARRIER\r\n";
+  static const char nc[13] = "\r\nNO CARRIER";   /* (a time may follow) */
   uint16_t n = 0;
   volatile uint8_t *t = bbc_rs_rx_tail, *h = rx_head();
   uint8_t c, at = nc_at;
@@ -247,7 +272,7 @@ int16_t tcp_recv(uint8_t *buf, uint16_t max) {
     if (t == RX_END) t = RX;
     buf[n++] = c;
     if (c == (uint8_t)nc[at]) {
-      if (++at == 14) { rx_set_tail(t); online = in_call = 0; return -1; }   /* the far end closed: the modem is back in command mode */
+      if (++at == 12) { rx_set_tail(t); online = in_call = 0; return -1; }   /* the far end closed: the modem is back in command mode */
     } else at = (uint8_t)(c == '\r');   /* the pattern's only repeat is its first byte */
   }
   rx_set_tail(t); nc_at = at;
@@ -258,5 +283,5 @@ int16_t tcp_recv(uint8_t *buf, uint16_t max) {
 
 void tcp_close(void) {                    /* (a hang-up that fails leaves in_call: tcp_open tries again, then fails) */
   online = 0;
-  if (in_call && hang_up() == 0) in_call = 0;
+  if (in_call && hang_up(100) == 0) in_call = 0;
 }

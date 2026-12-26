@@ -221,7 +221,9 @@ lists in mz-catalog are to get the same, below).
   CARRIER in the stream clears both. The hang-up (`hang_up`): the ring
   emptied first (or, CTS still off after a second, dropped), a second's
   quiet, "+++" (all of it sent, or no escape), a second's quiet, ATH; done
-  on OK, or on an OK or NO CARRIER to a further AT (the call had ended). It
+  on a NO CARRIER at any point or any answer to a clean ATH (the firmwares
+  differ: `docs/port-pc.md`, "The hang-up"; up to 0.4.0-rc7 an ERROR, stardot's
+  answer, left `in_call` set and no room could be joined any more). It
   is bounded (about 8 s when nothing goes out at all); one that fails
   leaves `in_call`, and `tcp_open` then tries it again and fails cleanly
   (NO CONNECTION) rather than dial. Bytes lost (ring full, ACIA
@@ -285,8 +287,7 @@ lists in mz-catalog are to get the same, below).
     CTS of its own to drop): the host's send gives up after 2 s, its link
     lost (CONNECTION LOST), its hang-up cannot go out, the call stays up;
     the line back, a new room: the old call ended before the new dial
-    (here the relay had closed it meanwhile, a NO CARRIER the hang-up's AT
-    then sees), a second match with every hash equal;
+    (here the relay had closed it meanwhile), a second match with every hash equal;
   - Killing the modem instead stalls MAME (its bitbanger socket closed),
     hence the silent cut.
 - **CI**: the emulators job "BBC Master in MAME" builds `build/bbcnt`,

@@ -18,6 +18,7 @@ BBC_NETTIME build: tools/build_bbc.py with CFLAGS_BBC=-DBBC_NETTIME).
   STALL=1                                  then the host's line stalls (bbc_cts_hold, a BBC_NETTIME build: as
                                            CTS held off): CONNECTION LOST, its hang-up cannot go out; the line
                                            back, the old call hung up before the new dial, a second match
+  ST_MODEM_FW=stardot                      the modems answer the hang-up as stardot's firmware (tools/st_modem.py)
   RELAY=host:port                          the relay (default the local one, 127.0.0.1:$RELAY_PORT, 8765)
   BBC_BUILD=dir                            the build (default build/bbcnt, made with BBC_NETTIME)
   BBC_LINE_PORT=18900                      the two modems' listening ports: this one and the next (default

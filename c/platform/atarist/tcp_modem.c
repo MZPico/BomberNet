@@ -29,7 +29,7 @@ static short old_size, old_low, old_high;
 static uint8_t online, have_modem, heard;   /* heard: any byte at all came in (since it was cleared) */
 static uint8_t in_call;                   /* the modem may be in a call: hung up before the next dial. A hang-up that fails
                                              leaves it set; NO CARRIER clears both this and online */
-static char nc_tail[14];                  /* the last bytes received online: "\r\nNO CARRIER\r\n" ends the call */
+static char nc_tail[12];                  /* the last bytes received online: "\r\nNO CARRIER" ends the call (a time may follow) */
 extern void (*st_net_cleanup)(void);      /* plat_st.c calls it at the end */
 uint32_t st_modem_tx, st_modem_rx;        /* counters for the network test's log */
 uint32_t st_send_ticks, st_recv_calls, st_recv_bytes;   /* per frame: timer A's ticks (600 Hz) in tcp_send; tcp_recv's calls, bytes */
@@ -99,24 +99,42 @@ static uint8_t tx_waiting(void) {         /* bytes in TOS's output buffer (its r
   return o->ibufhd != o->ibuftl;
 }
 
+/* "NO CARRIER", alone or with the call's time after it: "NO CARRIER (00:01:23)" (RetroWiFi, TheOldNet) */
+static uint8_t no_carrier(const char *l) { return !strncmp(l, "NO CARRIER", 10); }
+
+/* nothing sent for a while (the "+++" guard time), what comes in dropped; 1 as soon as it is the modem's NO
+ * CARRIER: the call is over (the far end closed it, or the modem ends it at "+++" already) */
+static uint8_t quiet_gone(uint16_t ticks) {
+  char l[24];
+  uint32_t t = HZ200, e;
+  while ((e = (HZ200 - t)) < ticks) {
+    if (!line(l, sizeof(l), (uint16_t)(ticks - e))) break;
+    if (no_carrier(l)) return 1;
+  }
+  return 0;
+}
+
 /* online -> command mode, the call ended: what waits to go out sent first (the quiet counts from the last byte
- * sent, not from the last one queued), a second's quiet, "+++", a second's quiet, ATH. 0: OK, or NO CARRIER;
- * else the modem may still be in its call. A second ATH where the first had no OK: with the call over already
- * (its NO CARRIER dropped in the quiet) the modem had "+++ATH" for a command. ticks: the wait for each answer */
+ * sent, not from the last one queued), a second's quiet, "+++", a second's quiet, ATH. 0: the call is over; else
+ * the modem may still be in it. The modems differ: ATH is answered OK, or NO CARRIER, or (no call any more, or no
+ * such command) ERROR. A modem still in its call answers nothing, so any answer to ATH says the call is over; the
+ * first ERROR alone does not count: it may be for "+++ATH", the "+++" a command where the call had ended
+ * unheard. ticks: the wait for each answer */
 static uint8_t hang_up(uint16_t ticks) {
-  char l[48];
+  char l[24];
   uint32_t t = HZ200, e;
   uint8_t i;
   while (tx_waiting()) if (HZ200 - t >= 200) return 1;   /* (at 19200 bps it is empty in 0.13 s) */
-  quiet(220);
+  if (quiet_gone(220)) return 0;
   tx_str("+++");
-  quiet(220);
+  if (quiet_gone(220)) return 0;
   for (i = 0; i < 2; i++) {
     tx_str("ATH\r");
     t = HZ200;
-    while ((e = HZ200 - t) < ticks && line(l, sizeof(l), (uint16_t)(ticks - e))) {
-      if (!strcmp(l, "OK") || !strcmp(l, "NO CARRIER")) { quiet(20); return 0; }   /* (some say both: the other one dropped) */
-      if (!strcmp(l, "ERROR")) break;
+    while ((e = (HZ200 - t)) < ticks && line(l, sizeof(l), (uint16_t)(ticks - e))) {
+      uint8_t error = !strcmp(l, "ERROR");
+      if (error && !i) break;
+      if (error || !strcmp(l, "OK") || no_carrier(l)) { quiet(20); return 0; }   /* (some say two of them: the other one dropped) */
     }
   }
   return 1;
@@ -168,6 +186,8 @@ uint8_t tcp_open(const char *host, uint16_t port) {
   tcp_close();
   if (in_call) return 4;                  /* still in the old call: no dial (it would go to the far end as data) */
   snprintf(cmd, sizeof(cmd), "ATDT%s:%u\r", host, (unsigned)port);
+  tx_str("\r");                           /* bytes sent after the far end had closed the old call: the modem has them as */
+  quiet(40);                               /* a command begun; ended here (its answer dropped), or the dial would be part of it */
   tx_str(cmd);
   t = HZ200;
   while (HZ200 - t < 4000) {              /* 20 s */
@@ -179,7 +199,7 @@ uint8_t tcp_open(const char *host, uint16_t port) {
       online = in_call = 1; memset(nc_tail, 0, sizeof(nc_tail));
       return 0;
     }
-    if (!strcmp(l, "NO CARRIER") || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
+    if (no_carrier(l) || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
   }
   in_call = 1;                            /* no answer in 20 s: the call may still come up, so it is hung up before the next */
   return 4;
@@ -193,7 +213,7 @@ uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
 }
 
 int16_t tcp_recv(uint8_t *buf, uint16_t max) {
-  static const char nc[14] = "\r\nNO CARRIER\r\n";
+  static const char nc[12] = "\r\nNO CARRIER";
   int16_t n = 0;
   int c;
   if (!online) return -1;
