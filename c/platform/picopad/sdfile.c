@@ -10,7 +10,9 @@ int hw_file_read(const char *name, char *buf, int max) {
   FRESULT r = pf_mount(&fs);
   if (r == FR_NO_FILESYSTEM) return HW_NO_FAT;     /* (a card as it comes: exFAT on an SDXC, or none) */
   if (r != FR_OK) return HW_NO_CARD;
-  if (pf_open(name) != FR_OK) return HW_NO_FILE;
-  if (pf_read(buf, (UINT)max, &got) != FR_OK) return HW_NO_FILE;
+  r = pf_open(name);
+  if (r == FR_DISK_ERR || r == FR_NOT_READY) return HW_READ_ERR;
+  if (r != FR_OK) return HW_NO_FILE;                /* (FR_NO_FILE, FR_NO_PATH: no such file or folder) */
+  if (pf_read(buf, (UINT)max, &got) != FR_OK) return HW_READ_ERR;
   return (int)got;
 }

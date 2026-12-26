@@ -38,9 +38,10 @@ void hw_exit(int code);
 
 /* a file of the SD card (sdfile.c: Petit FatFs over the card, or the
  * desktop's card image), up to max bytes: the bytes read, or HW_NO_CARD (no
- * card), HW_NO_FAT (no FAT12/16/32 on it), HW_NO_FILE. The Wi-Fi's file (wifi_cfg.c). */
+ * card), HW_NO_FAT (no FAT12/16/32 on it), HW_NO_FILE, HW_READ_ERR (a disk error). The Wi-Fi's file (wifi_cfg.c). */
 #define HW_NO_CARD (-2)
 #define HW_NO_FAT (-3)          /* a card, but no FAT12/16/32 on it (exFAT) */
+#define HW_READ_ERR (-4)        /* the card failed while the file was found or read */
 #define HW_NO_FILE (-1)
 int hw_file_read(const char *name, char *buf, int max);
 

@@ -145,7 +145,7 @@ network device. Built so (step 2): the compiled-in credentials are gone.
 - **The file** (`wifi_cfg.c`, unit-tested on the desktop by
   `wifi_cfg_test.c`): the name on the first line (1 to 32 bytes), the
   password on the second (8 to 63; empty or no second line: an open
-  network). A UTF-8 BOM is skipped, a CR before the LF is the line end's;
+  network). A UTF-8 BOM is skipped, a CR that ends a line (before its LF, or as the file's last byte) is the line end's;
   the bytes between are taken as they are, spaces at either end included
   (they can belong to a name or a password); a tab or another control byte
   is refused, not guessed at; blank lines after, and any third line, are

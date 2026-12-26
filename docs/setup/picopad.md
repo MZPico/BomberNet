@@ -43,8 +43,9 @@ My Home Wi-Fi
 my secret password
 ```
 
-- The first line is the network's name (up to 32 characters) and the
-  second its password (8 to 63 characters). Leave the second line empty, or
+- The first line is the network's name (up to 32 bytes) and the second its
+  password (8 to 63 bytes). These are bytes, not characters: in a file saved
+  as UTF-8 an accented letter takes two bytes or more. Leave the second line empty, or
   out, for an open network.
 - Spaces are kept, at the start and the end of a line too, so check you
   have no stray ones. Windows or Unix line ends both work, and so does a
@@ -59,12 +60,15 @@ above the picture says what happens: `WI-FI - JOINING`, then
 |---|---|
 | `NO SD CARD` | Put the card in. |
 | `SD CARD NOT FAT16 OR FAT32` | Format it FAT32 (a card over 32 GB comes as exFAT). |
+| `SD CARD READ ERROR` | The card failed while the file was read: try again (RESET), or another card. |
 | `NO BOMBER WIFI TXT ON THE CARD` | Make the file as above. |
 | `NO NETWORK NAME`, `NAME OVER 32`, `PASSWORD UNDER 8`, `PASSWORD OVER 63`, `A TAB OR CONTROL` | Correct the file. |
 | `WRONG PASSWORD`, `NETWORK NOT FOUND`, `NOT JOINED` | Check the name and password, and that the network is 2.4 GHz and in range. |
 | `NO WI-FI CHIP` | This Picopad has a Pico without Wi-Fi. |
 
-The game never shows or stores the password. If the join fails, the
+The game never shows the password and writes it nowhere: it stays only in
+`WIFI.TXT` on your card, and in the Picopad's memory while the game runs (to
+join again if the Wi-Fi drops), until you switch it off. If the join fails, the
 NETWORK row reads NONE and you can still play on your own. Press RESET to
 try again. If the Wi-Fi drops later, the game joins it again the next time
 you host or join a room.

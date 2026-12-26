@@ -36,12 +36,12 @@ def card(path, text):
 
 
 class Picopad:
-    def __init__(self, card=None, relay=None, extra=()):
+    def __init__(self, card=None, relay=None, extra=(), env=None):
         args = [EXE, '--headless', '--ctl'] + (['--sd', card] if card else []) + (['--relay', relay] if relay else []) + list(extra)
-        env = {k: v for k, v in os.environ.items() if k not in ('DISPLAY', 'WAYLAND_DISPLAY')}   # never a window
+        env = {k: v for k, v in {**os.environ, **(env or {})}.items() if k not in ('DISPLAY', 'WAYLAND_DISPLAY')}   # never a window
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   text=True, bufsize=1, env=env)
-        self.answers, self.flushes, self.maps, self.held = queue.Queue(), [], {}, 0
+        self.answers, self.flushes, self.maps, self.held, self.req = queue.Queue(), [], {}, 0, 0
         self.lock = threading.Lock()
         threading.Thread(target=self._read, daemon=True).start()
         atexit.register(self.close)              # (a test that fails: the program ends with it; it also quits at its stdin's end)
@@ -51,7 +51,7 @@ class Picopad:
         for l in self.p.stdout:
             t = l.split()
             if not t: continue
-            if t[0] == 'r': self.answers.put(t[1] if len(t) > 1 else '')
+            if t[0] == 'r' and len(t) >= 2: self.answers.put((int(t[1]), t[2] if len(t) > 2 else ''))   # (its request's id, the bytes)
             elif t[0] == 'f' and len(t) == 3:
                 with self.lock: self.flushes.append((int(t[1]), int(t[2], 16)))
             elif t[0] == 'm' and len(t) == 3:
@@ -64,15 +64,15 @@ class Picopad:
 
     def rd(self, name, n=1):
         """n bytes of the core's variable (ctl.c's table; map_layer: the agreed frame's map)"""
-        while not self.answers.empty():              # (a late answer to a read that timed out: not this one's)
-            try:
-                if self.answers.get_nowait() is None: raise RuntimeError('picopad: the program ended')
-            except queue.Empty: break
-        self._send(f'r {name} {n}')
-        try: a = self.answers.get(timeout=5)
-        except queue.Empty: raise RuntimeError(f'picopad: no answer to r {name}')
-        if a is None: raise RuntimeError('picopad: the program ended')
-        return None if a == '-' else bytes.fromhex(a)
+        self.req += 1
+        self._send(f'r {name} {n} {self.req}')
+        import time
+        end = time.monotonic() + 5
+        while True:                                  # (a late answer to an earlier read, one that timed out: skipped by its id)
+            try: a = self.answers.get(timeout=max(0.01, end - time.monotonic()))
+            except queue.Empty: raise RuntimeError(f'picopad: no answer to r {name}')
+            if a is None: raise RuntimeError('picopad: the program ended')
+            if a[0] == self.req: return None if a[1] == '-' else bytes.fromhex(a[1])
 
     def wr(self, name, bs): self._send(f'w {name} {bytes(bs).hex()}')
     def buttons(self, mask): self.held = mask; self._send(f'k {mask:x}')

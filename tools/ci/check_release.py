@@ -242,7 +242,7 @@ def picopad(p, want):
     app = img[0x8000:]
     if app[48 * 4:49 * 4] != b'PPAD': raise Bad('no PPAD at the application\'s word 48')
     n, crc = int.from_bytes(app[49 * 4:50 * 4], 'little'), int.from_bytes(app[50 * 4:51 * 4], 'little')
-    if not 0 < len(app) - 51 * 4 - n < 256: raise Bad(f'its header says {n} bytes, the image has {len(app) - 51 * 4} (blocks of 256)')
+    if not 0 <= len(app) - 51 * 4 - n < 256: raise Bad(f'its header says {n} bytes, the image has {len(app) - 51 * 4} (blocks of 256)')
     if crc_mpeg2(app[51 * 4:51 * 4 + n]) != crc: raise Bad('the application\'s CRC is wrong')
     bmp = get('GAME/BOMBER.BMP')
     if bmp[:2] != b'BM' or int.from_bytes(bmp[18:22], 'little') != 160 or int.from_bytes(bmp[22:26], 'little', signed=True) != -120 \
