@@ -203,6 +203,15 @@ jobs:
           build/venv/bin/pip install -q numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
       - name: every test, side by side (tools/ci/test_picopad.sh)
         run: ARM_GNU=~/picopad-tc/arm-gnu tools/ci/test_picopad.sh -j 4
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: picopad-logs
+          path: |
+            build/par/
+            build/relay_*.log
+            build/cross_picopad*.png
+          retention-days: 7
 
   result:
     name: test result
