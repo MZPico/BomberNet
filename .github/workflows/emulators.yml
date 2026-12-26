@@ -404,10 +404,11 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).apple2
     name: Apple II in AppleWin
     runs-on: ubuntu-24.04
-    timeout-minutes: 30                 # (AppleWin built when its cache is cold: about 10 minutes)
+    timeout-minutes: 50                 # (both AppleWins built when their caches are cold: about 10 minutes each)
     env:
-      JOB_MINUTES: 30                   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
+      JOB_MINUTES: 50                   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
       APPLEWIN_CORE: /home/runner/applewin-core/applewin_libretro.so
+      APPLEWIN_FN_CORE: /home/runner/applewin-fn-core/applewin_libretro.so
     steps:
       - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END)
         run: echo "PAR_END=$(( $(date +%s) + JOB_MINUTES * 60 - 90 ))" >> "$GITHUB_ENV"
@@ -449,11 +450,40 @@ jobs:
             echo "apple2_${n}_ntsc [$t]: tools/ci/retry.sh python3 tools/apple2_test.py $r --ntsc --png build/par/apple2_${n}_ntsc.png"
           done | LLVM_MOS=~/llvm-mos python3 tools/ci/par.py -j 4 -
           echo "- Apple II replays (PAL, NTSC): passed" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache@v4
+        id: applewin_fn
+        with:
+          path: ~/applewin-fn-core
+          key: applewin-fn-${{ env.APPLEWIN_FN_COMMIT }}-${{ hashFiles('tools/ci/applewin_fn.sh', 'tools/apple2/applewin-fn.patch') }}
+      - name: the FujiNet project's AppleWin (its SmartPort over SLIP card; tools/ci/applewin_fn.sh)
+        if: steps.applewin_fn.outputs.cache-hit != 'true'
+        run: |
+          tools/ci/apt.sh --no-install-recommends cmake ninja-build xxd pkg-config zlib1g-dev libboost-dev
+          tools/ci/applewin_fn.sh ~/applewin-fn-core
+      - name: the network build, the relay
+        run: |
+          LLVM_MOS=~/llvm-mos python3 tools/build_apple2.py --net
+          tools/ci/relay.sh
+          build/venv/bin/pip install -q numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
+      # Apple II against Apple II, each on the fake FujiNet (tools/apple2/fakefn.py) through the local relay, in real
+      # time: a match (the hashes and the maps compared), two played to their end, a cut link, a forfeit (BYE)
+      - name: matches
+        run: |
+          export LLVM_MOS=~/llvm-mos
+          tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 apple2 apple2
+          MATCHES=2 tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 400 apple2 apple2
+          CUT_AT=150 tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 apple2 apple2
+          FORFEIT_AT=150 tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 apple2 apple2
+          echo "- Apple II matches (a match, two to their end, a cut link, a forfeit): passed" >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: tail -50 build/relay.log || true
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: apple2-failure
-          path: build/par/
+          path: |
+            build/par/
+            build/cross_apple2_*.png
           retention-days: 7
 
   msx:

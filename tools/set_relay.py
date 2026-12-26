@@ -10,7 +10,7 @@ then the port, 16 bits little-endian); this rewrites it.
 
 Files: .tap (ZX Spectrum; the block checksum is redone), .dsk (CPC disk image,
 standard or extended; the field may cross sectors), .cpc (an AMSDOS file),
-.xex (Atari), .prg and .d64 (C64; on the disk the file BOMBERNET, or its
+.xex (Atari), .po (the Apple II's disk: the program is plain in it), .prg and .d64 (C64; on the disk the file BOMBERNET, or its
 first program, whose sector chain the field may cross), an AmigaOS
 executable and .adf (an OFS disk with the file bomber; the port's bytes in
 the 68000's order), the Atari ST's .PRG and .st (a FAT12 floppy image with

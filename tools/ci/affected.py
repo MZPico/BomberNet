@@ -76,6 +76,7 @@ RULES = [
     (r'^relay/(relay\.py|names\.json|requirements\.txt)$', P(PLATFORMS, 'net'), 'the relay: every job that starts one'),
     (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay') | {'build_id'}, 'the recording every replay plays (the emulators too)'),
     (r'^tests/recordings/[^/]*\.bnr$', {'recordings', 'build_id'}, 'a recording: the jobs that replay all of them'),
+    (r'^tools/crossplay\.py$', P('cross') | P('apple2', 'net'), 'cross-play: every match of it, the Apple II\'s too (its apple2)'),
     (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'bbc', 'cross'], 'net') | {'wf:release'},
      "the relay a file names: the matches whose tools import it, the release (its dry run: release.yml's paths)"),
 ]
@@ -132,7 +133,8 @@ JOBS = {
         'mos': [(J('atari', B, [SIZES]), {'name': 'Atari XL/XE', 'script': 'build_atari.py --net', 'dir': 'atari'}),   # the FujiNet build is the release
                 (J('c64', B, [SIZES, APT]), {'name': 'Commodore 64', 'script': 'build_c64.py', 'dir': 'c64'}),
                 (J('bbc', B, [SIZES]), {'name': 'BBC Master', 'script': 'build_bbc.py', 'dir': 'bbc'}),   # the modem build is the release
-                (J('apple2', B, [SIZES]), {'name': 'Apple II', 'script': 'build_apple2.py', 'dir': 'apple2'})],   # (the build checks its size)
+                (J('apple2', B, [SIZES]), {'name': 'Apple II', 'script': 'build_apple2.py --net', 'dir': 'apple2',   # the FujiNet build
+                                           'files': 'bomber_net.*'})],   # is the release (the build checks its size)
         'amiga': J('amiga', B), 'st': J('st', B, [APT]), 'pc': J('pc', B, [SIZES]), 'web': J('web', B),
         'picopad': J('picopad', B, [APT, 'tools/ci/picopad_toolchain.sh']),   # the desktop build, the device builds (Pico SDK) and their budgets
     },
@@ -154,7 +156,8 @@ JOBS = {
         'atari': J('atari', 'replay', [APT, DISP, RETRY]),                  # a replay only
         'bbc': J('bbc', ['build', *RN], ['recordings', 'tools/ci/bbc_roms.sh', *PAR, APT, RETRY, SIZES]),   # every recording, in MAME;
                                                                       # the matches (BBC_NETTIME: build/bbcnt, its size checked)
-        'apple2': J('apple2', 'replay', ['recordings', 'tools/ci/applewin.sh', 'tools/apple2/', 'tools/ci/par.py', APT, RETRY]),   # every recording, PAL and NTSC, in AppleWin
+        'apple2': J('apple2', RN, ['recordings', 'tools/ci/applewin.sh', 'tools/ci/applewin_fn.sh', 'tools/apple2/', 'tools/ci/par.py',
+                                    APT, RELAY, RETRY]),   # every recording, PAL and NTSC; matches over the fake FujiNet
         'msx': J('msx', 'replay', ['recordings', 'tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh', 'tools/ci/par.py', APT, RETRY, *Z80B]),   # every recording, in openMSX
         'cross': [(J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'web pc'}),   # each one hosting
                   (J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'pc web'})],

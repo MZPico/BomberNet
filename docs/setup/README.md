@@ -14,6 +14,7 @@ runs in the browser.
 | ZX Spectrum Next (untried on hardware) | [zx-spectrum-next.md](zx-spectrum-next.md) |
 | Amstrad CPC | [amstrad-cpc.md](amstrad-cpc.md) |
 | Atari XL/XE | [atari-xl.md](atari-xl.md) |
+| Apple II | [apple2.md](apple2.md) |
 | Commodore 64 | [c64.md](c64.md) |
 | Amiga | [amiga.md](amiga.md) |
 | Atari ST | [atari-st.md](atari-st.md) |

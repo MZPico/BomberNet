@@ -134,7 +134,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.dir }}
-          path: build/${{ matrix.dir }}/bomber.*
+          path: build/${{ matrix.dir }}/${{ matrix.files || 'bomber.*' }}
           retention-days: 14
 
   amiga:
