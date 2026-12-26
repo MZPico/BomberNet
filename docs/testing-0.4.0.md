@@ -6,30 +6,43 @@ go between the matches. Please break it before the players do.
 
 ## Where to get it
 
-- **GitHub:** the pre-release *BomberNet 0.4.0-rc7 (test build)* on the
+- **GitHub:** the pre-release *BomberNet 0.4.0-rc8 (test build)* on the
   [releases page](https://github.com/MZPico/BomberNet/releases), one file
   for each machine, as in a normal release.
 - **The browser version** on the BomberNet page of
   [staging.mzpico.com](https://staging.mzpico.com/bombernet/), updated to
   the test build when the test build is published.
 
-The title screen shows `0.4.0-RC7` at the bottom right.
+The title screen shows `0.4.0-RC8` at the bottom right.
+
+**New in rc8:** a fix for machines on a **Wi-Fi modem**: the Atari ST, the PC
+(with a modem, not Ethernet) and the BBC Master. The game now makes sure that
+the modem has ended the old call before it dials again, so leaving one room
+and joining the next should always work. With some modem firmware an rc7 BBC
+Master could join no second room until it was restarted. We have tried this
+with emulated modems only, so if you have a real one, please try step 20
+below. Nothing changes in the game on the other machines. The setup guides
+are corrected too: how the input delay works, what every lobby message
+means, and how to type a digit in your name on a Spectrum.
+
+**rc8 plays with rc7, rc6 and rc5** (the same build). Please update an ST, a
+PC or a BBC Master on a Wi-Fi modem; the others when you like.
 
 **New in rc7:** four more machines, all of them **experimental**: the MSX,
 the Apple II, the BBC Master 128 and the Picopad handheld. They play on
 their own and over the network, in one room with all the others. We have
 tested them in emulators only (the Picopad on a desktop computer), so a
 report from a real one is worth a lot, even "it does not start":
-- **MSX** (64 KB, MSX-DOS): `bombernet-0.4.0-rc7-msx.com`, with a network
+- **MSX** (64 KB, MSX-DOS): `bombernet-0.4.0-rc8-msx.com`, with a network
   interface that has TCP/IP UNAPI ([guide](setup/msx.md));
-- **Apple IIe, IIc, IIgs** (64 KB): `bombernet-0.4.0-rc7-apple2.po`, with a
+- **Apple IIe, IIc, IIgs** (64 KB): `bombernet-0.4.0-rc8-apple2.po`, with a
   FujiNet ([guide](setup/apple2.md)). It boots from the FujiNet or a hard
   disk card, not from a 5.25" floppy. Only the IIe has been tested, in an
   emulator; the IIc and the IIgs have not been tried at all, and the game
   may not start there or may run at the wrong speed;
-- **BBC Master 128:** `bombernet-0.4.0-rc7-bbc-master.ssd`, with a Wi-Fi
+- **BBC Master 128:** `bombernet-0.4.0-rc8-bbc-master.ssd`, with a Wi-Fi
   modem on the RS423 port ([guide](setup/bbc-master.md));
-- **Picopad Wifi or Pro:** `bombernet-0.4.0-rc7-picopad.zip`, with its own
+- **Picopad Wifi or Pro:** `bombernet-0.4.0-rc8-picopad.zip`, with its own
   Wi-Fi, whose name and password go in the file `BOMBER/WIFI.TXT` on the SD
   card ([guide](setup/picopad.md)). It has never run on a real Picopad.
 
@@ -235,12 +248,19 @@ Please try:
     A Picopad has one player, and without the network it plays co-op only.
 19. **The status line** (from rc7 on): in a network match, does the lives
     count in your own entry stay steady?
+20. **A Wi-Fi modem, room after room** (from rc8 on; Atari ST, PC, BBC
+    Master). Join a room, play or just wait a moment, leave it with ESC, and
+    join or host another one at once. Do that five times or so, also with
+    BREAK (ESC) in the middle of a match and then leaving the lobby. Does
+    every room open, with no NO CONNECTION and no restart? Please name the
+    modem and its firmware with the version (most show it after `ATI` in a
+    terminal), also when all went well.
 
 ## Tell us how it went
 
 Fill in a
 [test report](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml),
-whether it worked or not. As the version write `0.4.0-RC7` and the file
+whether it worked or not. As the version write `0.4.0-RC8` and the file
 you loaded, and choose the relay you actually used: "The staging relay", or
 "My own relay" with a Unicard. Photos of the
 screen help a lot, especially of any message.
