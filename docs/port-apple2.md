@@ -260,7 +260,9 @@ Open Apple stays the fire key to hold.
 time (the card answers inside one instruction), so neither the bus time of a
 frame's calls (estimated 1-3 ms a call: status, read, write) nor the vertical
 blank's polling across them is measured; a call longer than a blank (4.4 ms
-NTSC) makes that frame a field longer.
+NTSC) makes that frame a field longer. Nor is a real SmartPort ROM's use of
+the zero page (the IIc's, a card's): only $40-$4F is kept around a call;
+the flush's $20-$32 and the compiler's $00-$1F are not.
 
 ## Open
 

@@ -72,12 +72,12 @@ if r.returncode: sys.exit(r.stderr[-4000:])
 os.replace(binf + '.elf', elf) if os.path.exists(binf + '.elf') else None
 nm = subprocess.run([f'{SDK}/bin/llvm-nm', elf], capture_output=True, text=True).stdout
 sym = lambda n: int(re.search(r'^([0-9a-f]+) \w ' + re.escape(n) + '$', nm, re.M).group(1), 16)
-end, low_end = sym('__heap_start'), sym('a2_planes') + 4096
+end = sym('__heap_start')
 LIMIT = 0xbf00                              # llvm-mos's start-up code writes $BF00-$BFFF (ProDOS's global page)
 if end > LIMIT: sys.exit(f'the program ends at ${end:04X}, over its limit ${LIMIT:04X}')
 prog = open(binf, 'rb').read()
-# the segments the boot block loads (boot.s: $0804, (blocks, page) each): the program at $4000 (with the
-# code for $E000 after its .data), the language card's tables (bank 1) at $0A00, its bank 2 code at $2000
+# the segments the boot block loads (boot.s: $0804, (blocks, page) each): the program at $4000, the language
+# card's tables (bank 1) staged at $0A00, its $E000 code at $1500, its bank 2 code at $2E00 (apple2.ld)
 dump = subprocess.run([f'{SDK}/bin/llvm-objdump', '-h', elf], capture_output=True, text=True).stdout
 segs = [(prog, 0x40)]
 for sec, page in (('.lc1data', 0x0a), ('.lcetext', 0x15), ('.lc2text', 0x2e)):

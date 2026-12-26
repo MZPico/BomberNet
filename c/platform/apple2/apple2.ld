@@ -2,9 +2,10 @@
  * apple2 one (a ProDOS SYS file at $2000), moved: hi-res page 1 is at
  * $2000-$3FFF. The boot block (boot.s) loads the program to $4000 and starts
  * it there; it may reach $BEFF (llvm-mos's start-up code writes ProDOS's
- * global page, $BF00-$BFFF, harmlessly: no ProDOS runs). $0A00-$1FFF is not
- * loaded: the screen bytes of every code (.lowbss, 4 KB) and the C stack
- * ($1A00-$1FFF, from $2000 down). $0800-$09FF is the boot block's.
+ * global page, $BF00-$BFFF, harmlessly: no ProDOS runs). $0A00-$1FFF holds
+ * the screen bytes of every code (.lowbss, 4 KB; 2.5 KB in the network build)
+ * and the C stack (512 bytes from $2000 down) once the staged segments below
+ * are copied up. $0800-$09FF is the boot block's while it loads.
  *
  * The language card's 16 KB (no ROM runs but around SmartPort calls):
  *   bank 1 $D000-$DFFF  the glyphs and the code tables (.lc1data), the
@@ -74,6 +75,8 @@ __lce_load = LOADADDR(.lcetext);
 __lce_size = SIZEOF(.lcetext);
 ASSERT(ADDR(.lcetext) + __lce_size + SIZEOF(.lcebss) <= 0xfffa, "$E000-$FFF9 is full")
 ASSERT(ADDR(.sys_entry) == ORIGIN(ram), "the entry must be at $4000")
+ASSERT(!DEFINED(__lowfree_used) || ADDR(.lowbss) + SIZEOF(.lowbss) <= ORIGIN(lowfree), "the screen bytes run into .lowfree")
+/* (the build links with --no-check-sections, for bank 1 and bank 2 at one address: these asserts are the checks) */
 
 __stack = 0x2000;                 /* 512 bytes, $1E00-$1FFF (the Atari's too) */
 ASSERT(ADDR(.low2bss) + SIZEOF(.low2bss) <= 0x1e00, "the C stack's 512 bytes")
