@@ -96,10 +96,10 @@ The network, one of four:
 
 | device | the port implements | used by |
 |---|---|---|
-| `c/common/netdev_soft.c` + `ws.c` | `c/common/tcp.h`: `tcp_present`, `tcp_open`, `tcp_send`, `tcp_recv` (non-blocking, -1 closed), `tcp_close` | the Spectrums, the CPC, the Atari, the C64, the Apple II, the PC, the Amiga, the ST, the BBC Master |
+| `c/common/netdev_soft.c` + `ws.c` | `c/common/tcp.h`: `tcp_present`, `tcp_open`, `tcp_send`, `tcp_recv` (non-blocking, -1 closed), `tcp_close` | the Spectrums, the CPC, the MSX, the Atari, the C64, the Apple II, the PC, the Amiga, the ST, the BBC Master |
 | `c/common/netdev_soft.c` + its own `ws.h` | `ws_open`, `ws_send`, `ws_send_bin`, `ws_poll` (with `ws_bin`, `ws_len`), `ws_close`, `ws_open_now`, `ws_lost`, and `tcp_present` | the browser (`ws_web.c`, the page's WebSocket) |
 | `c/common/netdev_card.c` | `c/common/uc.h`: the card's port transport | the MZ-800 (MZPico, Unicard) |
-| `c/common/netdev_none.c` | nothing: no network | the replay builds (`--test`), the MSX (until its step 2) |
+| `c/common/netdev_none.c` | nothing: no network | the replay builds (`--test`) |
 
 `netdev_soft.c` asks the relay for binary input lines (`&bin=1`,
 `docs/net-protocol.md`) and reads no JSON input lines (#130).

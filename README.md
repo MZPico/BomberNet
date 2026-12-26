@@ -5,8 +5,8 @@
 BomberNet is Hudson Soft's 1983 *Bomber Man* for the Sharp MZ-700, rebuilt
 for up to four players: together against the monsters or against each other,
 on one keyboard, with joysticks, or over the internet. It runs on the Sharp
-MZ-800, the ZX Spectrum, the Amstrad CPC, the Atari XL, the Commodore 64, the
-Apple II, the Amiga, the Atari ST, the IBM PC, the BBC Master, the Picopad
+MZ-800, the ZX Spectrum, the Amstrad CPC, the MSX, the Atari XL, the Commodore 64,
+the Apple II, the Amiga, the Atari ST, the IBM PC, the BBC Master, the Picopad
 handheld and in your browser, and all of them can meet in one match.
 
 ![Title screen](docs/img/mz-title.png)
@@ -40,6 +40,7 @@ joysticks, or on several machines over the network, in any mix.
 | ZX Spectrum 48K or larger | a Spectranet or Spectranext; on a 128K, an ESP-01 Wi-Fi module |
 | ZX Spectrum Next (untried on hardware) | its own Wi-Fi |
 | Amstrad CPC | an M4 board |
+| MSX (64 KB, MSX-DOS; untried on hardware) | a network interface with TCP/IP UNAPI: the SM-X's Wi-Fi, an ESP8266 Wi-Fi cartridge with DucaSP's UNAPI ROM |
 | Atari XL/XE | a FujiNet |
 | Commodore 64 | a WiC64, or an Ultimate 64 / Ultimate-II+ |
 | Apple IIe (64 KB), IIc, IIgs (untried on hardware) | a FujiNet |

@@ -254,7 +254,7 @@ def main(dirname, want):
     files = sorted(f for f in os.listdir(dirname) if f.startswith('bombernet-'))
     expect = ['-mz800.mzf', '-zx-spectrum-48k.tap', '-zx-spectrum-128k-esp01.tap', '-amstrad-cpc.dsk',
               '-amstrad-cpc.cpc', '-atari-xl.xex', '-c64.prg', '-c64.d64', '-amiga', '-amiga.adf', '-atari-st.prg',
-              '-atari-st.st', '-pc-dos.exe', '-pc-dos.img', '-bbc-master.ssd', '-web.zip', '-apple2.po', '-picopad.zip']
+              '-atari-st.st', '-pc-dos.exe', '-pc-dos.img', '-bbc-master.ssd', '-web.zip', '-apple2.po', '-picopad.zip', '-msx.com']
     by, extra = {}, []                                         # '-c64.prg': its file
     for f in files:
         s = [s for s in expect if f.endswith(s)]
@@ -308,7 +308,7 @@ def main(dirname, want):
         checks[s] = (lambda s: lambda: f'{len(tap(rd(s)))} blocks, their checksums; ' + field(s, b'\1'.join(tap(rd(s))), want))(s)
     checks['-apple2.po'] = lambda: f'{len(po(rd("-apple2.po"))[0])} segments; ' + field('-apple2.po', po(rd('-apple2.po'))[1], want)
     checks['-atari-xl.xex'] = lambda: f'{len(xex(rd("-atari-xl.xex")))} segments; ' + field('-atari-xl.xex', b'\1'.join(xex(rd('-atari-xl.xex'))), want)
-    for s in ('-amstrad-cpc.cpc', '-c64.prg', '-amiga', '-atari-st.prg', '-pc-dos.exe'):
+    for s in ('-amstrad-cpc.cpc', '-c64.prg', '-amiga', '-atari-st.prg', '-pc-dos.exe', '-msx.com'):
         checks[s] = (lambda s: lambda: field(s, rd(s), want))(s)
     def ssd():
         files = dfs(rd('-bbc-master.ssd'))

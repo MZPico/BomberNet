@@ -1,7 +1,8 @@
 # BomberNet on the MSX: plan and status
 
-Status 2026-12-26: step 1 (local play) and 1b (its speed-ups) are built
-and replay every recording in openMSX, also in CI (issue #154). The network comes in step 2.
+Status 2026-12-26: steps 1 (local play) and 1b (its speed-ups) are in main
+(#158); step 2a, network play over TCP/IP UNAPI, plays matches in openMSX
+against the relay and the other machines, also in CI (issue #154). The network comes in step 2.
 
 Target: an MSX1 with 64 KB RAM and a disk drive (every MSX2 runs it
 too); local play for 1 to 4, then network play in the same rooms as every
@@ -219,7 +220,7 @@ groups (more hits), fewer bytes through the port.
 |---|---|---|
 | 1 | Local play: `c/platform/msx/` (tables, the SCREEN 2 flush, keys, sticks, PSG, frame), the CMake target, the replays in openMSX, the CI's build and size check | done (section 6), PR #158 |
 | 1b | Speed: the flush, the interrupt routine; the replays in CI | done (section 6), the same PR |
-| 2a | **TCP/IP UNAPI**, its own PR, designed for the MSX1 64 KB from the start: discovery through EXTBIO (FFCAh, with ARG at F847h), ROM implementations through `CALSLT` with the call stub in page 3, optionally the RAM-helper path; a `tcp.h` under `netdev_soft.c` and `ws.c`. Tested in openMSX 22.0 or later with `-ext smxwifi` (DucaSP's free ESPUNAPI ROM, the emulated ESP32 on the host's sockets) on an **MSX1** configuration (the extension in slot 1 or 2: the ESP ROM "doesn't always work on slot 0 on MSX1") and on an MSX2 one | decided |
+| 2a | **TCP/IP UNAPI**, its own PR, designed for the MSX1 64 KB from the start: discovery through EXTBIO (FFCAh, with ARG at F847h), ROM implementations through `CALSLT` with the call stub outside page 1, optionally the RAM-helper path; a `tcp.h` under `netdev_soft.c` and `ws.c`. Tested in openMSX 22.0 or later with `-ext smxwifi` (DucaSP's free ESPUNAPI ROM, the emulated ESP32 on the host's sockets) on an **MSX1** configuration (the extension in slot 1 or 2: the ESP ROM "doesn't always work on slot 0 on MSX1") and on an MSX2 one | done (section 9); the RAM-helper path not yet |
 | 2b | Only what the MSX1 still lacks after 2a, a second PR: if the UNAPI ROM cannot run on an MSX1 at all, e.g. an RS-232C interface with a Hayes Wi-Fi modem (as `c/platform/pc`'s and `c/platform/atarist`'s modem backends) | decided |
 | 3 | Cross-play with the other machines through the relay; SCREEN 5 for the MSX2; real hardware with a tester | |
 
@@ -241,6 +242,62 @@ What step 2 must keep, and step 1 keeps already:
   deferred start.
 - **A lower BDOS**: a network ROM, Nextor or more drives lower it; the
   size check keeps 5 KB for that.
+
+## 9. Network (step 2a): TCP/IP UNAPI
+
+`c/platform/msx/tcp_unapi.c` implements `tcp.h` (under `netdev_soft.c` and
+`ws.c`, as on the Spectrum and the CPC) on any TCP/IP UNAPI implementation
+(Konamiman's specification 1.1):
+
+- **Discovery** through EXTBIO (FFCAh) with DE = 2222h and ARG (F847h) =
+  "TCP/IP": the number of implementations, then the first one's slot,
+  segment and entry. In ROM (segment FFh): called through `CALSLT`
+  (001Ch: MSX-DOS keeps it in page 0); in page 3: called directly; in
+  mapped RAM (a RAM helper: InterNestor Lite under MSX-DOS 2): not
+  supported yet, the NETWORK row stays NONE.
+- **Page 1.** `CALSLT` switches page 1 to the implementation's slot, and
+  the game's code and variables there are gone for the call: the file is
+  linked first (`c/CMakeLists.txt`'s `PLAT_FIRST`), so that its call stub
+  and its 256-byte bounce buffer and parameters block are in page 0
+  (0200h-04FFh), and what the implementation reads or writes (the host
+  name, the data sent and received, the TCP_OPEN block) is copied through
+  them.
+- **Calls:** TCPIP_DNS_Q and DNS_S (a dotted address is taken at once),
+  TCPIP_TCP_OPEN (active), TCP_STATE (established, closed), TCP_SEND
+  (pushed, 256 bytes a call), TCP_RCV (256 bytes at most), TCP_CLOSE and
+  TCP_ABORT, TCPIP_WAIT between polls; 10 s for DNS and for the
+  connection.
+- **What the network ROM needs is kept:** the BIOS's interrupt routine
+  (H.TIMI: the ESP ROM's timeout counter), the EXTBIO hook, the slot work
+  area; the ESP ROM takes its 30 bytes below HIMEM at its first call (above
+  the BDOS under MSX-DOS: not the game's). MSX-DOS starts after every ROM
+  has initialised: nothing to defer.
+- **Memory:** the network costs about 8 KB: `BOMBER.COM` ends at BBB4h,
+  1.1 KB under the size check's C000h, 6.7 KB under the BDOS at D606h (an
+  MSX1 with one drive) for the stack and a lower BDOS. If a machine's BDOS
+  is lower (two drives, Nextor), the group cache (4 KB) can shrink.
+
+Tested in openMSX 22.0+ (`OPENMSX_COMMIT`) with `-ext smxwifi` (the SM-X
+Wi-Fi: an emulated ESP32 on the host's sockets) and DucaSP's
+`ESPUNAPI_IO.rom` (`tools/ci/msx_roms.sh`: the commit whose ROM openMSX's
+extension names, sha1 8ef4c177; test-only, never shipped), against the local
+relay (`tools/msx_match.py`, `tools/crossplay.py`'s machine `msx`):
+
+| Test | Result |
+|---|---|
+| discovery under C-BIOS from MSX-DOS 1 (MSX1) | one implementation, in ROM in slot 1 (`CALSLT`) |
+| MSX1 against MSX1, 2 players, 20 s | 21 hashed frames, 0 mismatches; 16.6 frames a second each; input delay 5 frames |
+| the extension in slot 1, in slot 2 | both found and played (0 mismatches) |
+| 4 players (2 + 2) | 0 mismatches |
+| a forfeit (ESC held) | the joiner in its lobby, in the room; the host sees it gone after 1.2 s and wins, in its lobby |
+| a cut link (the joiner's openMSX stopped) | the host sees it gone after 7.3 s (the relay's stall rule) and wins; the joiner, resumed, CONNECTION LOST at once |
+| an MSX2 (C-BIOS_MSX2_EU_DISK), an MSX1 at 60 Hz | 0 mismatches |
+| cross-play: MSX hosts, CPC (tools/cpcemu.py) joins; CPC hosts, MSX joins | 18 hashed frames, 0 mismatches, the fields identical at the end |
+
+CI: `emulators.yml`'s `msx` job plays these matches after the replays (2
+and 4 players, a forfeit, a cut link, an MSX2). The ESP ROM was not tried
+under a real MSX BIOS (none here): its start under C-BIOS from MSX-DOS 1 is
+what was tested.
 
 ## 8. Test bench
 
