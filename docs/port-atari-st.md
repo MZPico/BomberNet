@@ -170,8 +170,10 @@ answers the first `AT` there is no modem and the game starts at once
 the modem may still be online from before: a second's quiet, `+++`, a
 second's quiet, `ATH`, `AT` again. `tcp_open` dials `ATDThost:port` and
 waits up to 20 s for CONNECT (NO CARRIER, ERROR, BUSY: no connection);
-the line is then a byte stream. `tcp_close` escapes and hangs up (about
-2 s, when a match or a lobby is left). The far end closing shows as the
+the line is then a byte stream. `tcp_close` waits until TOS's output
+buffer is empty, escapes and hangs up (about 2 s, when a match or a lobby is
+left); a call not known to be over is hung up again before the next dial
+(`docs/port-pc.md`, "The hang-up"). The far end closing shows as the
 modem's "NO CARRIER" in the stream (the last 14 bytes are compared).
 
 TOS's RS-232 input buffer (256 bytes) is replaced by one of 4 KB while the
@@ -189,7 +191,8 @@ data, and the WebSocket handshake's status line was read one byte out
 Hatari opens as the ST's serial port (`--rs232-in`, `--rs232-out`): the
 AT commands, `ATDT host:port` opening a TCP connection, `+++` with its
 guard times, `ATH`, `ATO`, NO CARRIER when the far end closes; bytes to
-the ST paced at the line's speed (Hatari paces the ST's output itself);
+the ST paced at the line's speed (the ST's output is faster in Hatari than
+on the line: 400 bytes in 0.08 s, not 0.21);
 `--trace` logs every byte with its time. `tools/st_match.py`: two STs,
 each with its modem, through the relay (`RELAY=`), the keys through each
 Hatari's command FIFO; `tools/crossplay.py` takes `st` as a machine.

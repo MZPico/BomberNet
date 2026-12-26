@@ -27,6 +27,8 @@ static _IOREC *rx;
 static char *old_ibuf;
 static short old_size, old_low, old_high;
 static uint8_t online, have_modem, heard;   /* heard: any byte at all came in (since it was cleared) */
+static uint8_t in_call;                   /* the modem may be in a call: hung up before the next dial. A hang-up that fails
+                                             leaves it set; NO CARRIER clears both this and online */
 static char nc_tail[14];                  /* the last bytes received online: "\r\nNO CARRIER\r\n" ends the call */
 extern void (*st_net_cleanup)(void);      /* plat_st.c calls it at the end */
 uint32_t st_modem_tx, st_modem_rx;        /* counters for the network test's log */
@@ -92,14 +94,36 @@ static uint8_t command(const char *cmd, uint16_t ticks) {
   return 2;
 }
 
-static void escape(void) {                /* online -> command mode: a second's quiet, "+++", a second's quiet */
+static uint8_t tx_waiting(void) {         /* bytes in TOS's output buffer (its record follows the input's) */
+  volatile _IOREC *o = rx + 1;
+  return o->ibufhd != o->ibuftl;
+}
+
+/* online -> command mode, the call ended: what waits to go out sent first (the quiet counts from the last byte
+ * sent, not from the last one queued), a second's quiet, "+++", a second's quiet, ATH. 0: OK, or NO CARRIER;
+ * else the modem may still be in its call. A second ATH where the first had no OK: with the call over already
+ * (its NO CARRIER dropped in the quiet) the modem had "+++ATH" for a command. ticks: the wait for each answer */
+static uint8_t hang_up(uint16_t ticks) {
+  char l[48];
+  uint32_t t = HZ200, e;
+  uint8_t i;
+  while (tx_waiting()) if (HZ200 - t >= 200) return 1;   /* (at 19200 bps it is empty in 0.13 s) */
   quiet(220);
   tx_str("+++");
   quiet(220);
+  for (i = 0; i < 2; i++) {
+    tx_str("ATH\r");
+    t = HZ200;
+    while ((e = HZ200 - t) < ticks && line(l, sizeof(l), (uint16_t)(ticks - e))) {
+      if (!strcmp(l, "OK") || !strcmp(l, "NO CARRIER")) { quiet(20); return 0; }   /* (some say both: the other one dropped) */
+      if (!strcmp(l, "ERROR")) break;
+    }
+  }
+  return 1;
 }
 
 static void cleanup(void) {
-  if (online) { escape(); command("ATH", 400); online = 0; }
+  tcp_close();
   if (rx) {
     uint16_t sr;
     __asm__ volatile("move.w sr,%0\n\tmove.w #0x2700,sr" : "=d"(sr));
@@ -126,8 +150,7 @@ uint8_t tcp_present(void) {
     heard = 0;
     if (command("AT", 100) == 0) have_modem = 1;
     else if (heard) {                   /* something answered, not OK: perhaps a modem still online from before (its */
-      escape();                         /* far end got our AT): out of it, and again. Silence: no modem, no waiting */
-      command("ATH", 200);
+      hang_up(100);                     /* far end got our AT): out of it, and again. Silence: no modem, no waiting */
       have_modem = command("AT", 100) == 0;
     }
     if (have_modem) {
@@ -143,6 +166,7 @@ uint8_t tcp_open(const char *host, uint16_t port) {
   uint32_t t;
   if (!have_modem) return 1;
   tcp_close();
+  if (in_call) return 4;                  /* still in the old call: no dial (it would go to the far end as data) */
   snprintf(cmd, sizeof(cmd), "ATDT%s:%u\r", host, (unsigned)port);
   tx_str(cmd);
   t = HZ200;
@@ -152,11 +176,12 @@ uint8_t tcp_open(const char *host, uint16_t port) {
       uint32_t w = HZ200;               /* the LF is no data (it put the HTTP reply a byte out) */
       while (HZ200 - w < 10 && rx_peek() < 0) ;
       if (rx_peek() == '\n') rx_byte();
-      online = 1; memset(nc_tail, 0, sizeof(nc_tail));
+      online = in_call = 1; memset(nc_tail, 0, sizeof(nc_tail));
       return 0;
     }
     if (!strcmp(l, "NO CARRIER") || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
   }
+  in_call = 1;                            /* no answer in 20 s: the call may still come up, so it is hung up before the next */
   return 4;
 }
 
@@ -177,15 +202,13 @@ int16_t tcp_recv(uint8_t *buf, uint16_t max) {
     buf[n++] = (uint8_t)c;
     memmove(nc_tail, nc_tail + 1, sizeof(nc_tail) - 1);
     nc_tail[sizeof(nc_tail) - 1] = (char)c;
-    if (!memcmp(nc_tail, nc, sizeof(nc))) { online = 0; return -1; }   /* the far end closed: the modem is back in command mode */
+    if (!memcmp(nc_tail, nc, sizeof(nc))) { online = in_call = 0; return -1; }   /* the far end closed: the modem is back in command mode */
   }
   st_modem_rx += (uint16_t)n; st_recv_bytes += (uint16_t)n;
   return n;
 }
 
 void tcp_close(void) {
-  if (!online) return;
-  escape();
-  command("ATH", 400);
   online = 0;
+  if (in_call && hang_up(400) == 0) in_call = 0;
 }

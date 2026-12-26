@@ -35,6 +35,8 @@ static uint8_t irq, vector, fifo;
 static void (__interrupt __far *old_vector)(void);
 void modem_close(void);
 static uint8_t online, have_modem, heard;  /* heard: any byte at all came in (since it was cleared) */
+static uint8_t in_call;                   /* the modem may be in a call: hung up before the next dial. A hang-up that fails
+                                             leaves it set; NO CARRIER clears both this and online */
 static uint8_t nc_at;                     /* online: how much of "\r\nNO CARRIER\r\n" the last bytes matched (it ends the call) */
 
 static void __interrupt __far uart_isr(void) {
@@ -162,14 +164,31 @@ static uint8_t command(const char *cmd, uint16_t ms) {
   return 2;
 }
 
-static void escape(void) {                /* online -> command mode: a second's quiet, "+++", a second's quiet */
+/* online -> command mode, the call ended: what waits to go out sent first (the quiet counts from the last byte
+ * sent, not from the last one queued), a second's quiet, "+++", a second's quiet, ATH. 0: OK, or NO CARRIER;
+ * else the modem may still be in its call. A second ATH where the first had no OK: with the call over already
+ * (its NO CARRIER dropped in the quiet) the modem had "+++ATH" for a command. ms: the wait for each answer */
+static uint8_t hang_up(uint16_t ms) {
+  char l[48];
+  uint32_t t = pc_ms(), e;
+  uint8_t i;
+  while (tx_busy) if (pc_ms() - t >= 1000) return 1;   /* (at 19200 bps the ring is empty in 0.55 s) */
   quiet(1100);
   tx_str("+++");
   quiet(1100);
+  for (i = 0; i < 2; i++) {
+    tx_str("ATH\r");
+    t = pc_ms();
+    while ((e = pc_ms() - t) < ms && line(l, sizeof(l), (uint16_t)(ms - e))) {
+      if (!strcmp(l, "OK") || !strcmp(l, "NO CARRIER")) { quiet(100); return 0; }   /* (some say both: the other one dropped) */
+      if (!strcmp(l, "ERROR")) break;
+    }
+  }
+  return 1;
 }
 
 static void cleanup(void) {
-  if (online) { escape(); command("ATH", 2000); online = 0; }
+  modem_close();
   { uint32_t t = pc_ms(); while (tx_busy && pc_ms() - t < 200) ; }   /* the last bytes out */
   uart_close();
 }
@@ -184,8 +203,7 @@ static uint8_t probe(uint16_t port, uint8_t line_irq, uint32_t bps) {
   heard = 0;
   if (command("AT", 300) == 0) return 1;
   if (!heard) return 0;
-  escape();
-  command("ATH", 1000);
+  hang_up(500);
   return command("AT", 500) == 0;
 }
 
@@ -214,6 +232,7 @@ uint8_t modem_open(const char *host, uint16_t port) {
   uint32_t t;
   if (!have_modem) return 1;
   modem_close();
+  if (in_call) return 4;                  /* still in the old call: no dial (it would go to the far end as data) */
   sprintf(cmd, "ATDT%s:%u\r", host, (unsigned)port);
   tx_str(cmd);
   t = pc_ms();
@@ -223,11 +242,12 @@ uint8_t modem_open(const char *host, uint16_t port) {
       uint32_t w = pc_ms();             /* the LF is no data (it would put the HTTP reply a byte out) */
       while (pc_ms() - w < 50 && rx_peek() < 0) ;
       if (rx_peek() == '\n') rx_byte();
-      online = 1; nc_at = 0;
+      online = in_call = 1; nc_at = 0;
       return 0;
     }
     if (!strcmp(l, "NO CARRIER") || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
   }
+  in_call = 1;                            /* no answer in 20 s: the call may still come up, so it is hung up before the next */
   return 4;
 }
 
@@ -251,7 +271,7 @@ int16_t modem_recv(uint8_t *buf, uint16_t max) {
     t = (uint16_t)((t + 1) & (RX_SIZE - 1));
     buf[n++] = c;
     if (c == (uint8_t)nc[at]) {
-      if (++at == 14) { rx_tail = t; online = 0; return -1; }   /* the far end closed: the modem is back in command mode */
+      if (++at == 14) { rx_tail = t; online = in_call = 0; return -1; }   /* the far end closed: the modem is back in command mode */
     } else at = (uint8_t)(c == '\r');   /* the pattern's only repeat is its first byte */
   }
   rx_tail = t; nc_at = at;
@@ -261,8 +281,6 @@ int16_t modem_recv(uint8_t *buf, uint16_t max) {
 }
 
 void modem_close(void) {
-  if (!online) return;
-  escape();
-  command("ATH", 2000);
   online = 0;
+  if (in_call && hang_up(2000) == 0) in_call = 0;
 }
