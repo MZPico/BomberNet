@@ -38,10 +38,10 @@ Mock-ups: `docs/img/msx-win32-coop4.png`, `docs/img/msx-screen5-coop4.png`.
 
 ## 2. Memory
 
-`BOMBER.COM` (zsdcc, step 1b, no network): 39,901 bytes, 0100h to
-9CDDh, the variables (9 KB: the group cache's 4 KB and the player
+`BOMBER.COM` (zsdcc, step 1b, no network): 39,816 bytes, 0100h to
+9C88h, the variables (9 KB: the group cache's 4 KB and the player
 colours' map among them) in the file, zeroed as it loads. MSX-DOS 1 on an
-MSX1 with one drive (C-BIOS) puts the BDOS at D606h: **14.6 KB free** above
+MSX1 with one drive (C-BIOS) puts the BDOS at D606h: **14.7 KB free** above
 the program for the network (about 6-7 KB of code and 1.5 KB of buffers
 on the CPC) and the stack, which starts below the BDOS.
 `tools/check_sizes.py` wants the program to end by C000h, which keeps
@@ -51,8 +51,8 @@ area) and the stack.
 | Range | What |
 |---|---|
 | 0000h-00FFh | MSX-DOS: the interrupt handler at 38h (it calls the BIOS's), the slot entries (`RDSLT` at 000Ch, `CALSLT` at 001Ch), the BDOS entry at 0005h |
-| 0100h-9CDDh | the program: code, tables, data, variables |
-| 9CDEh-the stack | free (14 KB) |
+| 0100h-9C88h | the program: code, tables, data, variables |
+| 9C89h-the stack | free (14 KB) |
 | below the BDOS | the stack (MSX-DOS's: z88dk's start-up keeps SP) |
 | BDOS-FFFFh | MSX-DOS, the disk ROM's and the BIOS's work areas, the hooks (F380h and up) |
 
