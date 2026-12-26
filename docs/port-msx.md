@@ -249,9 +249,9 @@ What step 2 must keep, and step 1 keeps already:
 `ws.c`, as on the Spectrum and the CPC) on any TCP/IP UNAPI implementation
 (Konamiman's specification 1.1):
 
-- **Discovery** through EXTBIO (FFCAh) with DE = 2222h and ARG (F847h) =
-  "TCP/IP": the number of implementations, then the first one's slot,
-  segment and entry. In ROM (segment FFh): called through `CALSLT`
+- **Discovery** through EXTBIO (FFCAh; only if HOKVLD, FB20h bit 0, says
+  an extended BIOS is there) with DE = 2222h and ARG (F847h) = "TCP/IP":
+  the number of implementations, then the first one in ROM or page 3. In ROM (segment FFh): called through `CALSLT`
   (001Ch: MSX-DOS keeps it in page 0); in page 3: called directly; in
   mapped RAM (a RAM helper: InterNestor Lite under MSX-DOS 2): not
   supported yet, the NETWORK row stays NONE.
@@ -259,23 +259,25 @@ What step 2 must keep, and step 1 keeps already:
   the game's code and variables there are gone for the call: the file is
   linked first (`c/CMakeLists.txt`'s `PLAT_FIRST`), so that its call stub
   and its 256-byte bounce buffer and parameters block are in page 0
-  (0200h-04FFh), and what the implementation reads or writes (the host
+  (0200h-03F9h, `tools/check_sizes.py` checks it), and what the implementation reads or writes (the host
   name, the data sent and received, the TCP_OPEN block) is copied through
   them.
 - **Calls:** TCPIP_DNS_Q and DNS_S (a dotted address is taken at once),
   TCPIP_TCP_OPEN (active), TCP_STATE (established, closed), TCP_SEND
   (pushed, 256 bytes a call), TCP_RCV (256 bytes at most), TCP_CLOSE and
-  TCP_ABORT, TCPIP_WAIT between polls; 10 s for DNS and for the
-  connection.
+  TCP_ABORT (when the close fails), TCPIP_WAIT between polls; 10 s for DNS
+  and for the connection; a full send buffer (ERR_BUFFER) waited for 2 s;
+  only ERR_NO_CONN and ERR_CONN_STATE end a connection on a receive.
 - **What the network ROM needs is kept:** the BIOS's interrupt routine
   (H.TIMI: the ESP ROM's timeout counter), the EXTBIO hook, the slot work
   area; the ESP ROM takes its 30 bytes below HIMEM at its first call (above
   the BDOS under MSX-DOS: not the game's). MSX-DOS starts after every ROM
   has initialised: nothing to defer.
-- **Memory:** the network costs about 8 KB: `BOMBER.COM` ends at BBB4h,
-  1.1 KB under the size check's C000h, 6.7 KB under the BDOS at D606h (an
-  MSX1 with one drive) for the stack and a lower BDOS. If a machine's BDOS
-  is lower (two drives, Nextor), the group cache (4 KB) can shrink.
+- **Memory:** the network costs about 8 KB: `BOMBER.COM` ends at BC70h,
+  912 bytes under the size check's C000h, 6.5 KB under the BDOS at D606h (an
+  MSX1 with one drive) for the stack and a lower BDOS. Under 1 KB left (more
+  drives or partitions, MSX-DOS 2, Nextor) the game says so at its start and
+  returns to DOS; the group cache (4 KB) could shrink if that is ever met.
 
 Tested in openMSX 22.0+ (`OPENMSX_COMMIT`) with `-ext smxwifi` (the SM-X
 Wi-Fi: an emulated ESP32 on the host's sockets) and DucaSP's
