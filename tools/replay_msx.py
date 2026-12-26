@@ -40,7 +40,7 @@ print(f'{rec_path}: seed {seed:04x} mode {mode} players {nplayers} hash every {h
 
 names = ['flush_screen', 'menu_mode', 'menu_players', 'menu_inputs', 'match_seed', 'hash_period', 'joy_type',
          'replay_active', 'hit_x', 'hit_y', 'net_abort', 'title_mode', 'state_hash', 'replay_keys', 'frame_no',
-         'plat_frame_sync', 'last_tick', 'msx_flush_end', 'msx_groups', 'shadow_vram']
+         'plat_frame_sync', 'last_tick', 'msx_flush_end', 'msx_groups', 'shadow_vram', 'msx_pcol']
 sym = {}
 for n in names:
     a = z88dk_sym(mapf, '_' + n)
@@ -56,13 +56,13 @@ set recs [list {recs}]
 proc dump {{name}} {{
   global outdir
   set o [open $outdir/screen_$name.bin w]; fconfigure $o -translation binary
-  puts -nonewline $o [debug read_block VRAM 0 0x3800]; puts -nonewline $o [debug read_block memory {sym['shadow_vram']} 1000]
+  puts -nonewline $o [debug read_block VRAM 0 0x3800]; puts -nonewline $o [debug read_block memory {sym['shadow_vram']} 1000]; puts -nonewline $o [debug read_block memory {sym['msx_pcol']} 960]
   puts -nonewline $o [binary format c [debug read memory {sym['title_mode']}]]; close $o
 }}
 set flushes 0; set k 0; set mism 0; set started 0; set msgs ""; set times ""; set t0 0; set tf 0; set flushed 0; set g0 0
 proc finish {{}} {{
   global k mism msgs times outdir
-  set o [open $outdir/result.txt w]; puts $o "$msgs"; puts $o "too fast VRAM accesses: $::toofast"; puts $o [format "game frames with a tone sounding at the flush: %d (mixer %02x)" $::tones $::mixer]; if {{$::pg}} {{puts $o [format "flush: compared %d, groups %d (composed anew %d) %.1f ms from a group to its output, %.1f ms in all" $::pcmp $::pg $::pnew [expr {{$::tc*1000}}] [expr {{$::tfl*1000}}]]}}; puts $o "done: $k frames compared, $mism mismatches"; close $o
+  set o [open $outdir/result.txt w]; puts $o "$msgs"; if {{!$::nofast}} {{ puts $o "too fast VRAM accesses: $::toofast" }} else {{ puts $o "too fast VRAM accesses: NOT WATCHED (no VDP.too_fast_vram_access_callback)" }}; puts $o [format "game frames with a tone sounding at the flush: %d (mixer %02x)" $::tones $::mixer]; if {{$::pg}} {{puts $o [format "flush: compared %d, groups %d (composed anew %d) %.1f ms from a group to its output, %.1f ms in all" $::pcmp $::pg $::pnew [expr {{$::tc*1000}}] [expr {{$::tfl*1000}}]]}}; puts $o "done: $k frames compared, $mism mismatches"; close $o
   set o [open $outdir/times.txt w]; puts $o $times; close $o
   set o [open $outdir/trace.txt w]; puts $o $::trace; close $o
   set o [open $outdir/pcs.txt w]; puts $o $::pcs; close $o
@@ -113,13 +113,13 @@ proc fend {{}} {{
 set pcs ""; set inwork 0; set inflush 0; set trace ""; set tt 0
 proc sample {{}} {{ if {{$::started && $::inwork && (!{1 if os.environ.get("SAMPLE") == "flush" else 0} || $::inflush)}} {{ set pg [expr {{[reg pc] >> 14}}]; append ::pcs "[expr {{(([debug read ioports 0xa8] >> (2 * $pg)) & 3) != ([debug read memory [expr {{0xf341 + $pg}}]] & 3) ? 65535 : [reg pc]}}]:$::k " }}; after time 0.00031 sample }}
 {'after time 1 sample' if SAMPLE else ''}
-set tones 0; set mixer 0; set toofast 0; set pcmp 0; set pnew 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
+set tones 0; set mixer 0; set nofast 0; set toofast 0; set pcmp 0; set pnew 0; set pg 0; set pc 0; set tc 0; set tfl 0; set tg 0
 proc pgroup {{}} {{ incr ::pg; set ::tg [machine_info time] }}
 proc psend {{}} {{ if {{$::tg > 0}} {{ incr ::pc; set ::tc [expr {{$::tc + [machine_info time] - $::tg}}]; set ::tg 0 }} }}
 proc pcmp {{}} {{ incr ::pcmp }}
 proc pend {{}} {{ set ::tfl [expr {{$::tfl + [machine_info time] - $::tf}}] }}
 proc toofast {{args}} {{ incr ::toofast; append ::msgs [format "too fast VRAM access at PC %04x, frame %d\\n" [reg pc] $::k] }}
-set VDP.too_fast_vram_access_callback toofast
+if {{[catch {{set VDP.too_fast_vram_access_callback toofast}}]}} {{ set ::nofast 1 }}
 debug set_bp {sym['flush_screen']} {{}} {{step}}
 {f"debug set_watchpoint write_mem {sym['last_tick']} {{}} {{tick}}" if TIMES or SAMPLE else ''}
 {f"debug set_bp {sym['plat_frame_sync']} {{}} {{work}}" if TIMES or SAMPLE else ''}
@@ -175,32 +175,64 @@ if SHOT and os.path.exists(os.path.join(outdir, 'vram.bin')):
     openmsx.screen2_png(open(os.path.join(outdir, 'vram.bin'), 'rb').read(), SHOT)
     print('screenshot:', SHOT)
 elif SHOT: print('no screenshot: the replay ended before game frame', shot_at)
-# the screen checked against the flush's rule, independently: every 100th game frame and the title, the pattern
-# bytes of rows 0-23 rendered from the cells shadow_vram says are shown (c/platform/msx/tables.c), as the VRAM has them
+# the screen checked against the flush's rule, independently: every 100th game frame and the title, the VRAM's
+# pattern and colour bytes of rows 0-23 as c/platform/msx/tables.c renders the cells shadow_vram says are shown. Not
+# checked: a group with a cell the own figures' blink forgot (FFh: drawn the next frame), the colours of a group
+# with a cell in a player's colour (msx_pcol) and those of the bar's row (the status line's colours after the flush)
 tsrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'c', 'platform', 'msx', 'tables.c')).read()
 def tab(n):
     i = tsrc.index(n + '['); j = tsrc.index('};', i)
     return bytes(int(x, 16) for x in re.findall(r'0x[0-9a-f]{2}', tsrc[tsrc.index('{', i):j]))
 GLY, TABS = tab('msx_glyphs'), {0: tab('msx_game_tab'), 1: tab('msx_title_tab')}
-bad_screens = []
+
+
+def column_colours(tb, cm, co, pm, po):
+    """the 8 colour bytes of a column: main cell cm, other co (codes), their parts of it pm, po (8 lines each)"""
+    (colm, flm), (colo, flo) = tb[4 * cm:4 * cm + 2], tb[4 * co:4 * co + 2]
+    out = []
+    for l in range(8):
+        if colm == colo or not flo & 3: out.append(colm); continue
+        if not flm & 3: out.append(colo); continue
+        if not (pm[l] or flm & 1): out.append(colo)
+        elif not (po[l] or flo & 1): out.append(colm)
+        else: out.append(colo if flo & 0x80 and not flm & 0x80 else colm)
+    return out
+
+
+bad_screens = []; screens = groups = colour_groups = 0
 for f in sorted(glob.glob(os.path.join(outdir, 'screen_*.bin'))):
-    d = open(f, 'rb').read(); vram, shadow, tm = d[:0x3800], d[0x3800:0x3800 + 1000], d[-1]
-    wrong = 0
+    d = open(f, "rb").read(); vram, pcol, tm = d[:0x3800], d[0x3800 + 1000:0x3800 + 1960], d[-1]
+    shadow = d[0x3800:0x3800 + 1000]
+    tb = TABS[tm]; screens += 1
+    wrong = wrongc = 0
     for r in range(24):
         for g in range(10):
             cells = shadow[r * 40 + g * 4:r * 40 + g * 4 + 4]
-            if 0xff in cells: continue                     # forgotten (the own figures' blink): drawn the next frame
-            w = [[GLY[TABS[tm][4 * c + 2] * 8 + l] for l in range(8)] for c in cells]
+            if 0xff in cells: continue
+            groups += 1
+            w = [[GLY[tb[4 * c + 2] * 8 + l] for l in range(8)] for c in cells]
             for l in range(8):
                 bits = (w[0][l] << 16) | (w[1][l] << 10) | (w[2][l] << 4) | (w[3][l] >> 2)
                 for b in range(3):
                     if vram[r * 256 + (1 + 3 * g + b) * 8 + l] != (bits >> (16 - 8 * b)) & 255: wrong += 1
-    if wrong: bad_screens.append(f'{os.path.basename(f)}: {wrong} pattern bytes wrong')
-print(f'screens checked: {len(glob.glob(os.path.join(outdir, "screen_*.bin")))}' + (', ' + '; '.join(bad_screens) if bad_screens else ', all as the cells say'))
+            if (r == 23 and not tm) or any(pcol[r * 40 + g * 4 + k] for k in range(4)): continue
+            colour_groups += 1
+            parts = [([w[0][l] for l in range(8)], [w[1][l] >> 6 for l in range(8)], cells[0], cells[1]),
+                     ([(w[1][l] << 2) & 0xf0 for l in range(8)], [w[2][l] >> 4 for l in range(8)], cells[1], cells[2]),
+                     ([w[3][l] >> 2 for l in range(8)], [(w[2][l] << 4) & 0xc0 for l in range(8)], cells[3], cells[2])]
+            for b, (pm, po, cm, co) in enumerate(parts):
+                want = column_colours(tb, cm, co, pm, po)
+                got = vram[0x2000 + r * 256 + (1 + 3 * g + b) * 8:][:8]
+                wrongc += sum(1 for x, y in zip(want, got) if x != y)
+    if wrong or wrongc: bad_screens.append(f'{os.path.basename(f)}: {wrong} pattern bytes, {wrongc} colour bytes wrong')
+print(f'screens checked: {screens} ({groups} groups, the colours of {colour_groups})' + (', ' + '; '.join(bad_screens) if bad_screens else ', all as the cells say'))
+if not screens or not colour_groups: bad_screens.append('nothing checked')
+# recordings that outlast their match: the frame the match ends at (back on the title), every other one to its end
+ENDS = {'coop2-score.bnr': 397}
 m = re.search(r'done: (\d+) frames compared, (\d+) mismatches', res)
 fast = re.search(r'too fast VRAM accesses: (\d+)', res)
-ok = (m and (int(m.group(1)) == len(records) or 0 < int(m.group(1)) and 'back on the title' in res)   # (a recording may outlast its match)
+ok = (m and (int(m.group(1)) == len(records) or int(m.group(1)) == ENDS.get(os.path.basename(rec_path)) and 'back on the title' in res)
       and m.group(2) == '0' and 'TIMEOUT' not in res
       and fast and fast.group(1) == '0' and not bad_screens)
-if not ok: print(f'FAIL: wanted the {len(records)} frames (or the match to its end) compared, no mismatch, no timeout, no too fast VRAM access, the screens as their cells')
+if not ok: print(f'FAIL: wanted the {ENDS.get(os.path.basename(rec_path), len(records))} frames compared, no mismatch, no timeout, no too fast VRAM access, the screens as their cells')
 sys.exit(0 if ok else 1)
