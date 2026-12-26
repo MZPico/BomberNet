@@ -113,12 +113,13 @@ static uint8_t stick(uint8_t n) __z88dk_fastcall __naked {
     ld   a,15
     out  (0xa0),a
     in   a,(0xa2)
-    and  0xaf
-    bit  0,l
-    jr   nz,st_2
+    bit  0,l                ; (as the BIOS s GTSTCK: bit 6 the port, bits 4 and 5 pin 8 of
+    jr   nz,st_2            ; ports 1 and 2, bits 0-1 and 2-3 their pins 6 and 7)
+    and  0xaf               ; port 1: bit 6 and its pin 8 low, its pins 6 and 7 high
     or   0x03
     jr   st_w
 st_2:
+    and  0xdf               ; port 2: its pin 8 low; bit 6 and its pins 6 and 7 high
     or   0x4c
 st_w:
     out  (0xa1),a
