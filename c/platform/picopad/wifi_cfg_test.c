@@ -5,7 +5,13 @@
 #include "wifi_cfg.h"
 #include "hw.h"
 
-int hw_file_read(const char *name, char *buf, int max) { (void)name; (void)buf; (void)max; return HW_NO_FILE; }
+static int fake = HW_NO_FILE;             /* what the fake card answers; it puts a password in the buffer first */
+int hw_file_read(const char *name, char *buf, int max) {
+  (void)name;
+  strncpy(buf, "Net\nsecretpass\n", (size_t)max);
+  return fake < 0 ? fake : (int)strlen(buf);
+}
+const char *wifi_cfg_buf(void);
 
 static int fails;
 static void t(const char *what, const char *b, int n, uint8_t want, const char *ssid, const char *pass) {
@@ -44,9 +50,19 @@ int main(void) {
   t("a NUL in the name", "N\0X\nsecret123\n", 12, WIFI_BAD_BYTE, "", "");
   t("a third line ignored", "N\nsecret123\nwhatever else\n", -1, WIFI_OK, "N", "secret123");
   {
-    char s[WIFI_SSID_MAX + 1], p[WIFI_PASS_MAX + 1];
-    uint8_t r = wifi_load(s, p);
-    printf("%s missing file\n", r == WIFI_NO_FILE ? "ok:  " : "FAIL:"); fails += r != WIFI_NO_FILE;
+    static const struct { int hw; uint8_t want; const char *what; } loads[] = {
+      {HW_NO_FILE, WIFI_NO_FILE, "missing file"}, {HW_NO_CARD, WIFI_NO_CARD, "no card"},
+      {HW_NO_FAT, WIFI_NO_FAT, "no FAT"}, {HW_READ_ERR, WIFI_READ_ERR, "a read error partway"}, {0, WIFI_OK, "a good file"}};
+    unsigned i, k, clear;
+    for (i = 0; i < sizeof loads / sizeof loads[0]; i++) {
+      char s[WIFI_SSID_MAX + 1], p[WIFI_PASS_MAX + 1];
+      uint8_t r;
+      fake = loads[i].hw;
+      r = wifi_load(s, p);
+      for (k = 0, clear = 1; k < 256; k++) if (wifi_cfg_buf()[k]) clear = 0;
+      printf("%s load: %s (the buffer cleared after it)\n", r == loads[i].want && clear ? "ok:  " : "FAIL:", loads[i].what);
+      fails += !(r == loads[i].want && clear);
+    }
   }
   printf("%d failed\n", fails);
   return fails != 0;

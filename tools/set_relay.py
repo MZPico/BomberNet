@@ -329,7 +329,10 @@ def main(argv):
         if target:
             new = MARK + host.encode().ljust(HOST, b'\0') + int(port).to_bytes(2, 'big' if big_endian(d, path) else 'little')
             for o, v in zip(at, new): d[o] = v
-            if fix: fix(d)
+            try:
+                if fix: fix(d)                   # (a fix-up that finds the file damaged: this file not written, the rest go on)
+            except ValueError as e:
+                print(f'{path}: {e}; not changed'); rc = 1; continue
             if save: save(d)
             else: open(path, 'wb').write(d)
         show(path, d, at)

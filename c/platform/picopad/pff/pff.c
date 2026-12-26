@@ -856,6 +856,7 @@ FRESULT pf_mount (
 	fsize *= buf[BPB_NumFATs-13];						/* Number of sectors in FAT area */
 	fs->fatbase = bsect + ld_word(buf+BPB_RsvdSecCnt-13); /* FAT start sector (lba) */
 	fs->csize = buf[BPB_SecPerClus-13];					/* Number of sectors per cluster */
+	if (!fs->csize || (fs->csize & (fs->csize - 1))) return FR_NO_FILESYSTEM;	/* BomberNet: a damaged BPB (0: a division by zero below; not a power of 2: the masks) */
 	fs->n_rootdir = ld_word(buf+BPB_RootEntCnt-13);		/* Nmuber of root directory entries */
 	tsect = ld_word(buf+BPB_TotSec16-13);				/* Number of sectors on the file system */
 	if (!tsect) tsect = ld_dword(buf+BPB_TotSec32-13);

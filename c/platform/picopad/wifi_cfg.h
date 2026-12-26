@@ -7,7 +7,7 @@
 #define WIFI_FILE "BOMBER/WIFI.TXT"
 #define WIFI_SSID_MAX 32        /* 802.11: up to 32 bytes */
 #define WIFI_PASS_MAX 63        /* WPA2-PSK: 8 to 63 characters */
-enum { WIFI_OK, WIFI_NO_CARD, WIFI_NO_FAT, WIFI_NO_FILE, WIFI_NO_NAME, WIFI_NAME_LONG, WIFI_PASS_SHORT, WIFI_PASS_LONG, WIFI_BAD_BYTE };
+enum { WIFI_OK, WIFI_NO_CARD, WIFI_NO_FAT, WIFI_READ_ERR, WIFI_NO_FILE, WIFI_NO_NAME, WIFI_NAME_LONG, WIFI_PASS_SHORT, WIFI_PASS_LONG, WIFI_BAD_BYTE };
 /* the file's bytes (n of them) to the name and the password (0-terminated) */
 uint8_t wifi_parse(const char *b, int n, char ssid[WIFI_SSID_MAX + 1], char pass[WIFI_PASS_MAX + 1]);
 /* WIFI_FILE read (hw_file_read) and parsed */

@@ -32,26 +32,37 @@ if '--unit' in sys.argv:
     pp = os.path.join(ROOT, 'c', 'platform', 'picopad')
     d = tempfile.mkdtemp(prefix='picopad_unit_', dir=os.path.join(ROOT, 'build'))
     exe = os.path.join(d, 'wifi_cfg_test')
-    c = subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', f'-I{pp}', f'{pp}/wifi_cfg.c', f'{pp}/wifi_cfg_test.c', '-o', exe],
+    c = subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-DWIFI_CFG_TEST', f'-I{pp}', f'{pp}/wifi_cfg.c', f'{pp}/wifi_cfg_test.c', '-o', exe],
                        capture_output=True, text=True)
     if c.returncode: sys.exit('wifi_cfg_test: ' + c.stderr[-1500:])
     t = subprocess.run([exe], capture_output=True, text=True)
     print(t.stdout.strip()); fails += t.returncode != 0
-    cases = [('no card', None, 0), ('a card without FAT (exFAT, unformatted)', 'raw', 0), ('no file', 'none', 0), ('an empty file', b'', 0), ('a 7-character password', b'Net\nshort12'[:11], 0),
-             ('a failed join', b'NOJOIN here\nsecret123\n', 0), ('a good file, a BOM, CRLF', b'\xef\xbb\xbfMy Net \r\n pass word \r\n', 1),
-             ('an open network', b'Cafe\n', 1)]
-    for what, text, want in cases:
-        img = None if text is None else picopad_ctl.card(os.path.join(d, 'card.img'), None if text == 'none' else text)
+    # (the card, its file, PICOPAD_SD_FAIL_AFTER: reads after the nth fail; wifi_cfg.h's result, the network)
+    OK, NO_CARD, NO_FAT, READ_ERR, NO_FILE, NO_NAME, NAME_LONG, PASS_SHORT, PASS_LONG, BAD_BYTE = range(10)
+    good = b'Net\nsecretpass\n'
+    cases = [('no card', None, None, NO_CARD, 0), ('a card without FAT (exFAT, unformatted)', 'raw', None, NO_FAT, 0),
+             ('a damaged boot sector (0 sectors a cluster)', 'spc0', None, NO_FAT, 0),
+             ('a read error finding the file', good, 3, READ_ERR, 0), ('a read error reading it', good, 8, READ_ERR, 0),
+             ('no file', 'none', None, NO_FILE, 0), ('an empty file', b'', None, NO_NAME, 0),
+             ('a 7-character password', b'Net\nshort12'[:11], None, PASS_SHORT, 0),
+             ('a failed join', b'NOJOIN here\nsecret123\n', None, OK, 0),
+             ('a good file, a BOM, CRLF', b'\xef\xbb\xbfMy Net \r\n pass word \r\n', None, OK, 1),
+             ('a CR as the last byte', b'Net\r\nsecretpass\r', None, OK, 1), ('an open network', b'Cafe\n', None, OK, 1)]
+    for what, text, fail, want_state, want in cases:
+        img = None if text is None else picopad_ctl.card(os.path.join(d, 'card.img'), None if text == 'none' else good if text == 'spc0' else
+                                                         None if text == 'raw' else text)
         if text == 'raw': open(img, 'wb').write(bytes(1024 * 1024))   # (no file system on it)
-        m = picopad_ctl.Picopad(card=img, relay='127.0.0.1:1')
+        if text == 'spc0':                               # (the boot sector's sectors per cluster, byte 13: 0)
+            with open(img, 'r+b') as f: f.seek(13); f.write(b'\0')
+        m = picopad_ctl.Picopad(card=img, relay='127.0.0.1:1', env={'PICOPAD_SD_FAIL_AFTER': str(fail)} if fail is not None else None)
         try:
             for _ in range(50):                      # (net_detect is before the title: wait until the title runs)
                 if m.rd('title_mode')[0] == 1: break
                 time.sleep(0.1)
-            got = m.rd('net_device')[0]
+            got, state = m.rd('net_device')[0], m.rd('wifi_state')[0]
         finally: m.close()
-        ok = (got != 0) == bool(want)
-        print(f'{"ok:  " if ok else "FAIL:"} the card: {what}: the network {"there" if got else "NONE"}')
+        ok = (got != 0) == bool(want) and state == want_state
+        print(f'{"ok:  " if ok else "FAIL:"} the card: {what}: the network {"there" if got else "NONE"} (the file: {state})')
         fails += not ok
     import shutil; shutil.rmtree(d, ignore_errors=True)
     sys.exit(1 if fails else 0)
