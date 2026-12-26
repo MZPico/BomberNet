@@ -7,7 +7,9 @@
 int hw_file_read(const char *name, char *buf, int max) {
   static FATFS fs;
   UINT got = 0;
-  if (pf_mount(&fs) != FR_OK) return HW_NO_CARD;
+  FRESULT r = pf_mount(&fs);
+  if (r == FR_NO_FILESYSTEM) return HW_NO_FAT;     /* (a card as it comes: exFAT on an SDXC, or none) */
+  if (r != FR_OK) return HW_NO_CARD;
   if (pf_open(name) != FR_OK) return HW_NO_FILE;
   if (pf_read(buf, (UINT)max, &got) != FR_OK) return HW_NO_FILE;
   return (int)got;

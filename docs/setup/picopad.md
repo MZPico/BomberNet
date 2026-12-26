@@ -57,7 +57,8 @@ above the picture says what happens: `WI-FI - JOINING`, then
 
 | Message | What to do |
 |---|---|
-| `NO SD CARD` | Put the card in (FAT32 or FAT16). |
+| `NO SD CARD` | Put the card in. |
+| `SD CARD NOT FAT16 OR FAT32` | Format it FAT32 (a card over 32 GB comes as exFAT). |
 | `NO BOMBER WIFI TXT ON THE CARD` | Make the file as above. |
 | `NO NETWORK NAME`, `NAME OVER 32`, `PASSWORD UNDER 8`, `PASSWORD OVER 63`, `A TAB OR CONTROL` | Correct the file. |
 | `WRONG PASSWORD`, `NETWORK NOT FOUND`, `NOT JOINED` | Check the name and password, and that the network is 2.4 GHz and in range. |

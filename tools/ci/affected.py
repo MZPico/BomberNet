@@ -61,7 +61,7 @@ RULES = [
     (r'^c/common/ws\.c$', P(WS, ['build', 'net']) | {'lint'}, 'WebSocket over TCP: the builds and matches of the machines with it (not the browser, the MZ-800)'),
     (r'^c/common/(netdev_card\.c|uc\.h)$', P('mz') | P('host', 'build') | {'lint'}, "the MZ-800's network card (and the host simulator's stub)"),
     (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['apple2', 'picopad', 'msx'], 'build') | P('msx', 'replay') | {'lint'},
-     'no network: the replay builds (and the Apple II\'s and the Picopad\'s device builds and the MSX\'s, until their step 2)'),
+     'no network: the replay builds (and the Apple II\'s and the MSX\'s, until their step 2; the Picopad\'s --no-net)'),
     # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
     (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web', 'picopad']), "the Amiga's tables: the ST, PC, browser and Picopad builds too"),
@@ -77,8 +77,8 @@ RULES = [
     (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay') | {'build_id'}, 'the recording every replay plays (the emulators too)'),
     (r'^tests/recordings/[^/]*\.bnr$', {'recordings', 'build_id'}, 'a recording: the jobs that replay all of them'),
     (r'^tools/crossplay\.py$', P('cross') | P('apple2', 'net'), 'cross-play: every match of it, the Apple II\'s too (its apple2)'),
-    (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'bbc', 'apple2', 'cross'], 'net') | {'wf:release'},
-     "the relay a file names: the matches whose tools import it, the release (its dry run: release.yml's paths)"),
+    (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'bbc', 'apple2', 'cross'], 'net') | P('picopad', 'build') | {'wf:release'},
+     "the relay a file names: the matches whose tools import it, the Picopad's zip (build_picopad.py --zip), the release (its dry run: release.yml's paths)"),
 ]
 TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool not listed touches everything
     (r'^crossplay\.py$', {'cross'}),

@@ -117,7 +117,7 @@ for wf in JOBS:
 check('release.yml: none of the three (its own dry run)', runs(['.github/workflows/release.yml']), set())
 check('check_release.py: none of the three (the release dry run)', runs(['tools/ci/check_release.py']), set())
 check('set_relay.py: the matches whose tools import it (and the release dry run)', runs(['tools/set_relay.py']), {
-    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'} | cross_all)
+    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc', 'emulators.apple2', 'build.picopad'} | cross_all)   # (build_picopad.py --zip)
 check('test_z80.sh: the Z80 tests', runs(['tools/ci/test_z80.sh']), {'test.z80'})
 check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['tools/ci/mz_cfg.sh']) == runs(['tools/ci/emucfg_net/mz800emu.ini'])
       == {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
