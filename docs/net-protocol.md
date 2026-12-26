@@ -141,7 +141,7 @@ One socket per device. JSON frames:
 **Which machine** (`&pf=<id>` in the URL, optional): the machine's name for
 the production relay's statistics, the id of its port in the catalog (`c64`,
 `amiga`, `atari-xl`, `atari-st`, `amstrad-cpc`, `pc-dos`, `zx-spectrum-48k`,
-`element-zx-128k`, `zx-spectrum-next`, `browser`, `picopad`). It changes nothing in a game; the production
+`element-zx-128k`, `zx-spectrum-next`, `browser`, `picopad`, `bbc-master`). It changes nothing in a game; the production
 relay counts an unknown id as if there were none, and `relay/relay.py` ignores
 it. `NET_PLATFORM` in a platform's `plat_config.h` sets it. The 128K build
 sets `NET_PLATFORM_AT` instead, which takes precedence: the game reads the
