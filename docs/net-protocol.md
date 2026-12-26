@@ -343,7 +343,7 @@ ignored, a shorter one: no BYE). FORFEIT has the same layout with why 7.
 | 0x15 | `lobby-lost` | in the lobby the device's state is DROPPED: on the software device the dead-link check (two heartbeats unanswered, #120); the relay's own `dropped` closes the link, so a BYE that arrives is that check (or a card's own drop) | ROOM CLOSED OR CONNECTION LOST |
 
 None is sent when the device itself reports NO LINK, in a match (net_abort
-8, CONNECTION LOST) or in the lobby (NETWORK ERROR 09): nothing would carry
+8, CONNECTION LOST) or in the lobby (error 9, NO CONNECTION): nothing would carry
 it, and a send there could only wait. The why of a match is the game's
 `net_abort` (core/game.h); the lobby's are 10h..1Fh. `at`: in a match the frame it was at (frames simulated, agreed),
 in the lobby (10h..1Fh) the lobby frames since the relay's last message (up
@@ -369,12 +369,12 @@ a machine that was merely slow, and its BYE (`dropped`, with `at` and `err`)
 comes back; closed at once, it would arrive nowhere.
 
 **The production relay** (mz-catalog's `net-rooms.js`, `net-list.js`) does
-the same: a BYE, or a FORFEIT of 5 bytes or more, is checked, logged and
-never acted on. It is tallied (`net-bye`: the why's name and the platform)
+the same: a BYE is checked, logged and never acted on; a FORFEIT's extra
+bytes are logged the same way, besides the forfeit itself. A BYE is tallied (`net-bye`: the why's name and the platform)
 and kept in the match's record (`net_matches`), and in a stall's row
 (`net_stalls`) when it comes before the socket closes. A match's record
-waits 3 s for the BYEs that follow its end; a later one is only logged, as
-is one in the list room. A member lost to the stall rule has its socket
+waits 3 s for the BYEs that follow its end; a later one is only logged and
+tallied, one in the list room only logged. A member lost to the stall rule has its socket
 closed `RELAY_BYE_WAIT_S` (2 s) later, so its BYE still comes.
 
 Members are keyed by connection, not by slot: two members can hold the same

@@ -3,21 +3,23 @@
 
 ## What's new in 0.4.0
 
-**Rooms that stay open.** A room no longer ends with its match. Everybody comes back to the lobby, which keeps the score, and the host starts the next match. Friends can join or leave between matches, and anyone can sit one out. If a machine drops out, only its players leave the match, and the others play on.
+**Rooms that stay open.** A room no longer ends with its match. Everybody comes back to the lobby, which keeps the score, and the host starts the next match. Friends can join or leave between matches, and anyone but the host can sit one out. If a machine drops out, only its players leave the match, and the others play on.
 
-**Always somebody to play with.** The rooms **PLAY** and **CZSK** (for Czech and Slovak players) are always open: choose JOIN and type the name. JOIN with the code left blank shows the list of open rooms, also on [mzpico.com](https://mzpico.com/titles/bombernet/), where you can join one from the browser. You can choose your own room code, and hide a room from the list.
+**Always somebody to play with.** The rooms **PLAY** and **CZSK** (for Czech and Slovak players) are always open: choose JOIN and type PLAY or CZSK as the room code. JOIN with the code left blank shows the list of open rooms, also on [mzpico.com](https://mzpico.com/titles/bombernet/), where you can join one from the browser. You can choose your own room code, and hide a room from the list.
 
-**Your figure moves at once.** In a network match your own player now answers the key straight away on every machine. Before, on most machines it waited for the network. The other players and all bombs still come a moment later.
+**Your figure moves at once.** In a network match your own player now answers the key straight away on every machine. Before, it waited for the network. The other players, the monsters and all bombs, your own too, still come a moment later.
 
-**You can tell who you are.** Give yourself a name on the title screen: the lobby, the room list and the result show it. At the start of a round your figure blinks, and your entry in the status line is a bar in your colour.
+**You can tell who you are.** Give yourself a name on the title screen: the lobby, the room list and the result show it. In a network match your figure blinks at the start of each round, and your entry in the status line is a bar in your colour.
 
 **Four new machines, experimental:** the **MSX** (64 KB, MSX-DOS), the **Apple II** (IIe; the IIc and IIgs have never been tried), the **BBC Master 128** and the **Picopad** handheld, all with network play. They have been tested in emulators only (the Picopad on a desktop computer), so if you have a real one, please [tell us how it went](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml), whether it worked or not.
 
 **Also new**
+- Starting is simpler: only the host presses SPACE, and nobody sets the number of players. HOST asks for a room code first; press SPACE again for a random one.
+- BREAK in a match takes you back to the room's lobby, not out of the room.
 - The host can remove a machine from the lobby.
 - The ZX Spectrum Next and the eLeMeNt ZX run at their turbo speeds, and the Next keeps the game's speed at 60 Hz too.
 - A game on your own no longer starts from the same map every time.
-- A short tap on a key is no longer missed.
+- On most machines a short tap on a key is no longer missed.
 - On the Atari ST and the PC, the Wi-Fi modem hangs up properly before the next call.
 
 **Update every machine.** 0.4.0 does not play with 0.3.1 or older: joining shows BUILD MISMATCH. A relay of your own must be updated too, or the game says RELAY TOO OLD.
