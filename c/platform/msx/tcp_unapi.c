@@ -2,9 +2,9 @@
  * interface with a TCP/IP UNAPI implementation, the SM-X Wi-Fi's and the ESP
  * cartridges' ESPUNAPI ROM (DucaSP) among them; docs/port-msx.md, step 2a.
  *
- * - Discovery: EXTBIO (FFCAh) with DE = 2222h and ARG (F847h) = "TCP/IP":
- *   the number of implementations, then the first one's slot, segment and
- *   entry. One in ROM (segment FFh, entry below C000h) is called through
+ * - Discovery: EXTBIO (FFCAh, if HOKVLD says it is there) with DE = 2222h
+ *   and ARG (F847h) = "TCP/IP": the number of implementations, then the
+ *   first one in ROM or page 3. One in ROM (segment FFh, entry below C000h) is called through
  *   CALSLT (001Ch; MSX-DOS keeps it in page 0), one in page 3 directly.
  *   One in mapped RAM (an MSX2's RAM helper) is not supported yet: no
  *   network then.
@@ -53,6 +53,12 @@ void tu_low(void) __naked {
 _tu_discover:
     push ix
     push iy
+    xor  a
+    ld   (_tu_found),a
+    ld   (_u_kind),a
+    ld   a,(0xfb20)         ; HOKVLD bit 0: EXTBIO is there (on an MSX1 without an extended BIOS it is not)
+    rrca
+    jr   nc,td_none
     ld   hl,tu_name
     ld   de,0xf847          ; ARG
     ld   bc,7
@@ -65,9 +71,12 @@ _tu_discover:
     ld   (_tu_found),a
     or   a
     jr   z,td_none
-    ld   a,1
+    ld   c,1                ; the first one in ROM or in page 3
+td_next:
+    push bc
+    ld   a,c
     ld   de,0x2222
-    call 0xffca             ; the first: A = slot, B = segment, HL = entry
+    call 0xffca             ; implementation C: A = slot, B = segment, HL = entry
     ld   (_u_slot),a
     ld   (_u_slotw+1),a
     ld   (_u_entry),hl
@@ -81,7 +90,15 @@ _tu_discover:
     jr   nz,td_kind
     ld   a,1                ; ROM: CALSLT
 td_kind:
+    pop  bc
     ld   (_u_kind),a
+    or   a
+    jr   nz,td_none
+    ld   a,(_tu_found)
+    cp   c
+    jr   z,td_none
+    inc  c
+    jr   td_next
 td_none:
     pop  iy
     pop  ix
@@ -185,12 +202,16 @@ uint8_t tcp_open(const char *host, uint16_t port) TCP_ARGS {
 }
 
 uint8_t tcp_send(const uint8_t *buf, uint16_t n) TCP_ARGS {
-  uint16_t k;
+  uint16_t k, t;
   if (conn == 0xff) return 0xfd;
   while (n) {
     k = n > BOUNCE ? BOUNCE : n;
     memcpy(tu_buf, buf, k);
-    if (call(U_TCP_SEND, (uint16_t)conn << 8 | 1, (uint16_t)tu_buf, k)) return 0xf4;   /* (C bit 0: pushed) */
+    t = JIFFY;
+    while (call(U_TCP_SEND, (uint16_t)conn << 8 | 1, (uint16_t)tu_buf, k)) {   /* (C bit 0: pushed) */
+      if (u_a != 13 || (uint16_t)(JIFFY - t) > 100) return 0xf4;            /* ERR_BUFFER: full, again for 2 s */
+      wait();
+    }
     buf += k; n -= k;
   }
   return 0;
@@ -201,8 +222,8 @@ int16_t tcp_recv(uint8_t *buf, uint16_t max) TCP_ARGS {
   if (conn == 0xff) return -1;
   if (max > BOUNCE) max = BOUNCE;
   if (call(U_TCP_RCV, (uint16_t)conn << 8, (uint16_t)tu_buf, max)) {
-    if (u_a == 3) return 0;                                     /* ERR_NO_DATA */
-    return -1;                                                  /* ERR_NO_CONN and the like: closed */
+    if (u_a == 11 || u_a == 12) return -1;                      /* ERR_NO_CONN, ERR_CONN_STATE: closed */
+    u_bc = 0;                                                   /* else (no data, a timeout of its own): as nothing */
   }
   n = u_bc;
   if (!n) {                                                     /* nothing: still open? */
@@ -215,7 +236,7 @@ int16_t tcp_recv(uint8_t *buf, uint16_t max) TCP_ARGS {
 
 void tcp_close(void) {
   if (conn == 0xff) return;
-  call(U_TCP_CLOSE, (uint16_t)conn << 8, 0, 0);
-  call(U_TCP_ABORT, (uint16_t)conn << 8, 0, 0);                 /* (its resources freed at once) */
+  if (call(U_TCP_CLOSE, (uint16_t)conn << 8, 0, 0))             /* (a close lets what was sent go out first) */
+    call(U_TCP_ABORT, (uint16_t)conn << 8, 0, 0);
   conn = 0xff;
 }
