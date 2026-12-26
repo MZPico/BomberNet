@@ -323,7 +323,8 @@ UF2's flash image (it may cross blocks) and redoes the Boot3 header's CRC;
 `tools/ci/check_release.py` reads the zip with Info-ZIP's `unzip` and the
 UF2 with a reader of its own (the blocks, the image, the header's length
 and CRC-32/MPEG-2, the relay). Marked in the notes, `docs/setup/picopad.md`
-and the README as never tested on a Picopad.
+and the README as never tested on a Picopad. **The owner's decision
+(2026-12-26): it ships in the next pre-release**, with that warning.
 
 ## mz-catalog (the production relay and the site), for "picopad"
 
