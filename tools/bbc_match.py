@@ -15,6 +15,9 @@ BBC_NETTIME build: tools/build_bbc.py with CFLAGS_BBC=-DBBC_NETTIME).
                                            silently, the call left open: a Wi-Fi gone dead): the joiner's match
                                            ends after 10 s of silence (CONNECTION LOST), the host sees its
                                            player gone (the relay's stall rule) and wins the match
+  STALL=1                                  then the host's line stalls (bbc_cts_hold, a BBC_NETTIME build: as
+                                           CTS held off): CONNECTION LOST, its hang-up cannot go out; the line
+                                           back, the old call hung up before the new dial, a second match
   RELAY=host:port                          the relay (default the local one, 127.0.0.1:$RELAY_PORT, 8765)
   BBC_BUILD=dir                            the build (default build/bbcnt, made with BBC_NETTIME)
   BBC_LINE_PORT=18900                      the two modems' listening ports: this one and the next (default
@@ -39,7 +42,7 @@ NAMES = {'fire': 'SPACE', 'walk': '→', 'right': '→', 'left': '←', 'up': '�
 VARS = {'title_mode': 1, 'state_hash': 2, 'frame_no': 2, 'menu_net': 1, 'menu_mode': 1, 'menu_players': 1, 'menu_local': 1,
         'net_code': 4, 'net_active': 1, 'net_abort': 1, 'net_slot': 1, 'net_delay': 1, 'net_table': 4, 'net_total': 1,
         'lobby_lines': 8 * 31, 'lobby_hl': 1, 'players': 64, 's_state': 1, 'net_device': 1, 'bbc_modem_tx': 2,
-        'bbc_modem_rx': 2, 'bbc_rs_lost': 2, 'bbc_test': 18 + 512, 'map_layer': 1000, 'net_win_over': 1}
+        'bbc_modem_rx': 2, 'bbc_rs_lost': 2, 'bbc_cts_hold': 1, 'bbc_test': 18 + 512, 'map_layer': 1000, 'net_win_over': 1}
 FAST = ('title_mode', 'state_hash', 'frame_no')    # every TV frame (the rest every 5th)
 
 LUA = r'''
@@ -246,6 +249,82 @@ def until(cond, secs, step=0.25, *ms):
     return cond()
 
 
+def lines(m):
+    ls = m.rd('lobby_lines', 8 * 31)
+    return [ls[i * 31:(i + 1) * 31].split(b'\0')[0].decode('latin-1') for i in range(8)]
+
+
+def meet(host, join, LOCAL_H, LOCAL_J):
+    """the host opens a room (a random code), the joiner joins it, the host starts: the match on"""
+    host.wr('menu_mode', [1]); host.wr('menu_net', [1]); host.wr('menu_local', [LOCAL_H])   # (the menu as crossplay.py
+    time.sleep(0.3)                                                                              # sets it)
+    host.tap('fire'); time.sleep(1); host.tap('RETURN')   # the code entry, then RETURN (blank): a random code (RETURN,
+                                                          # not SPACE: with key set B in use key set A fires with COPY)
+    if not until(lambda: is_code(host.rd('net_code', 4)) and host.r8('s_state') >= 2, 40, 0.25, host):
+        sys.exit(f'host: no room (code {host.rd("net_code", 4)}, s_state {host.r8("s_state")})')
+    code = host.rd('net_code', 4); print(f'host room {code.decode()}', flush=True)
+    join.wr('menu_net', [2]); join.wr('menu_local', [LOCAL_J]); time.sleep(0.3)
+    join.tap('fire')                                      # the code entry: blank, the code poked into it
+    if not until(lambda: join.rd('net_code', 4) == b'----', 20, 0.25, join): sys.exit(f'join: no code entry ({join.rd("net_code", 4)})')
+    join.wr('net_code', code)
+    if not until(lambda: join.rd('net_code', 4) == code, 5, 0.1, join): sys.exit(f'join: the code not taken ({join.rd("net_code", 4)})')
+    for _ in range(5):                                    # RETURN: join (again if a tap went unseen)
+        join.tap('RETURN', 0.3)
+        if until(lambda: join.r8('s_state') >= 2 and join.rd('net_code', 4) == code, 15, 0.25, join): break
+    else:
+        ls = join.rd('lobby_lines', 8 * 31)
+        join.snap(); time.sleep(0.5)
+        sys.exit(f'join: not in the room (s_state {join.r8("s_state")}, the lines '
+                 + ' | '.join(ls[i * 31:(i + 1) * 31].split(b'\0')[0].decode('latin-1').strip() for i in range(8)) + f'; {join.dir}/snap)')
+    print(f'join in room {code.decode()}, slot {join.r8("net_slot")}', flush=True)
+    time.sleep(2)
+    for _ in range(12):                                   # the host starts (SPACE once both are in); the relay counts down
+        if host.r8('title_mode'): host.tap('fire')
+        if until(lambda: host.r8('title_mode') == 0 and join.r8('title_mode') == 0, 8, 0.25, host, join): break
+    else: sys.exit('the match did not start')
+    print(f'in game: delay host {host.r8("net_delay")} join {join.r8("net_delay")}, seats {host.rd("net_table", 4).hex()}', flush=True)
+
+
+def play(host, join, SECS):
+    """SECS of the match (walking at first), every hash bucket compared; True: it held"""
+    both = (host, join)
+    for m in both: m.press('walk')
+    hashes = {id(m): {} for m in both}
+    f0 = [m.r16('frame_no') for m in both]
+    t0 = time.time()
+    while time.time() - t0 < SECS and all(m.r8('title_mode') == 0 for m in both):
+        time.sleep(0.5)
+        for m in both:
+            m.read()
+            for f, h in m.new_frames():
+                if f % HP: hashes[id(m)][f // HP * HP] = h
+        if time.time() - t0 > 6:
+            for m in both: m.release('walk')
+    secs = time.time() - t0
+    for m in both: m.release('walk')
+    early = [name for name, m in (('host', host), ('join', join)) if m.r8('title_mode') != 0]   # (a match must not end
+    for m in both:                                                                                # before its time)
+        for f, h in m.new_frames():
+            if f % HP: hashes[id(m)][f // HP * HP] = h
+    hh, jh = hashes[id(host)], hashes[id(join)]
+    common = sorted(set(hh) & set(jh))
+    mism = [f for f in common if hh[f] != jh[f]]
+    for name, m, f in (('host', host, f0[0]), ('join', join, f0[1])):
+        t = m.timing()
+        frames = m.r16('frame_no') - f
+        print(f'{name}: {frames} game frames in {secs:.0f} s ({frames / secs:.1f} a second, 16.7 at full speed); '
+              f'work median {t["median"]:.1f} ms, 90th {t["p90"]:.1f}, 99th {t["p99"]:.1f}, '
+              f'mean {t["work"] / max(t["n"], 1) / 1000:.1f} (the network\'s waits included), '
+              f'longest {t["longest"] * 0.256:.1f} ms, {t["late"]} of {t["n"]} over 60 ms; '
+              f'modem {m.r16("bbc_modem_tx")} bytes out, {m.r16("bbc_modem_rx")} in, lost {m.rd("bbc_rs_lost", 2)[0]} (ring full) {m.rd("bbc_rs_lost", 2)[1]} (overrun); abort {m.r8("net_abort")}', flush=True)
+    print(f'{len(common)} hashed frames compared, {len(mism)} mismatches' + (f' (first at {mism[0]})' if mism else ''), flush=True)
+    if early: print(f'the match ended early, after {secs:.0f} of {SECS} s, on the {" and the ".join(early)}', flush=True)
+    lost = [m.rd('bbc_rs_lost', 2) for m in both]
+    if any(any(x) for x in lost): print(f'bytes lost on the line (ring full, overrun): host {tuple(lost[0])}, join {tuple(lost[1])}', flush=True)
+    return (not early and not any(any(x) for x in lost) and bool(common) and not mism and not any(m.r8('net_abort') for m in both)
+            and len(common) >= SECS / 4)   # (a quarter of full speed at least: a starved emulator slows, it must not stop)
+
+
 if __name__ == '__main__':
     SECS = int(sys.argv[1]) if len(sys.argv) > 1 else 30
     LOCAL_H, LOCAL_J = int(os.environ.get('LOCAL_HOST', 1)), int(os.environ.get('LOCAL_JOIN', 1))
@@ -255,64 +334,36 @@ if __name__ == '__main__':
     both = (host, join)
     ok = True
     try:
-        host.wr('menu_mode', [1]); host.wr('menu_net', [1]); host.wr('menu_local', [LOCAL_H])   # (the menu as crossplay.py
-        time.sleep(0.3)                                                                              # sets it)
-        host.tap('fire'); time.sleep(1); host.tap('RETURN')   # the code entry, then RETURN (blank): a random code (RETURN,
-                                                              # not SPACE: with key set B in use key set A fires with COPY)
-        if not until(lambda: is_code(host.rd('net_code', 4)), 40, 0.25, host): sys.exit(f'host: no room (code {host.rd("net_code", 4)})')
-        code = host.rd('net_code', 4); print(f'host room {code.decode()}', flush=True)
-        join.wr('menu_net', [2]); join.wr('menu_local', [LOCAL_J]); time.sleep(0.3)
-        join.tap('fire')                                      # the code entry: blank, the code poked into it
-        if not until(lambda: join.rd('net_code', 4) == b'----', 20, 0.25, join): sys.exit(f'join: no code entry ({join.rd("net_code", 4)})')
-        join.wr('net_code', code)
-        if not until(lambda: join.rd('net_code', 4) == code, 5, 0.1, join): sys.exit(f'join: the code not taken ({join.rd("net_code", 4)})')
-        for _ in range(5):                                    # SPACE: join (again if a tap went unseen)
-            join.tap('RETURN', 0.3)
-            if until(lambda: join.r8('s_state') >= 2 and join.rd('net_code', 4) == code, 15, 0.25, join): break
-        else:
-            ls = join.rd('lobby_lines', 8 * 31)
-            join.snap(); time.sleep(0.5)
-            sys.exit(f'join: not in the room (s_state {join.r8("s_state")}, the lines '
-                     + ' | '.join(ls[i * 31:(i + 1) * 31].split(b'\0')[0].decode('latin-1').strip() for i in range(8)) + f'; {join.dir}/snap)')
-        print(f'join in room {code.decode()}, slot {join.r8("net_slot")}', flush=True)
-        time.sleep(2)
-        for _ in range(12):                                   # the host starts (SPACE once both are in); the relay counts down
-            if host.r8('title_mode'): host.tap('fire')
-            if until(lambda: host.r8('title_mode') == 0 and join.r8('title_mode') == 0, 8, 0.25, host, join): break
-        else: sys.exit('the match did not start')
-        print(f'in game: delay host {host.r8("net_delay")} join {join.r8("net_delay")}, seats {host.rd("net_table", 4).hex()}', flush=True)
-        for m in both: m.press('walk')
-        hashes = {id(m): {} for m in both}
-        f0 = [m.r16('frame_no') for m in both]
-        t0 = time.time()
-        while time.time() - t0 < SECS and all(m.r8('title_mode') == 0 for m in both):
-            time.sleep(0.5)
-            for m in both:
-                m.read()
-                for f, h in m.new_frames():
-                    if f % HP: hashes[id(m)][f // HP * HP] = h
-            if time.time() - t0 > 6:
-                for m in both: m.release('walk')
-        secs = time.time() - t0
-        for m in both:
-            for f, h in m.new_frames():
-                if f % HP: hashes[id(m)][f // HP * HP] = h
-        hh, jh = hashes[id(host)], hashes[id(join)]
-        common = sorted(set(hh) & set(jh))
-        mism = [f for f in common if hh[f] != jh[f]]
-        for name, m, f in (('host', host, f0[0]), ('join', join, f0[1])):
-            t = m.timing()
-            frames = m.r16('frame_no') - f
-            print(f'{name}: {frames} game frames in {secs:.0f} s ({frames / secs:.1f} a second, 16.7 at full speed); '
-                  f'work median {t["median"]:.1f} ms, 90th {t["p90"]:.1f}, 99th {t["p99"]:.1f}, '
-                  f'mean {t["work"] / max(t["n"], 1) / 1000:.1f} (the network\'s waits included), '
-                  f'longest {t["longest"] * 0.256:.1f} ms, {t["late"]} of {t["n"]} over 60 ms; '
-                  f'modem {m.r16("bbc_modem_tx")} bytes out, {m.r16("bbc_modem_rx")} in, lost {m.rd("bbc_rs_lost", 2)[0]} (ring full) {m.rd("bbc_rs_lost", 2)[1]} (overrun); abort {m.r8("net_abort")}', flush=True)
-        print(f'{len(common)} hashed frames compared, {len(mism)} mismatches' + (f' (first at {mism[0]})' if mism else ''), flush=True)
-        lost = [m.rd('bbc_rs_lost', 2) for m in both]
-        if any(any(x) for x in lost): print(f'bytes lost on the line (ring full, overrun): host {tuple(lost[0])}, join {tuple(lost[1])}', flush=True)
-        ok = not any(any(x) for x in lost) and bool(common) and not mism and not any(m.r8('net_abort') for m in both) and len(common) >= SECS / 4   # (a quarter of full speed at least: a
-                                                                           # starved emulator slows, it must not stop)
+        meet(host, join, LOCAL_H, LOCAL_J)
+        ok = play(host, join, SECS)
+        if os.environ.get('STALL'):
+            # the host's line stalled (BBC_NETTIME's bbc_cts_hold: as CTS held off, nothing goes out; MAME's null
+            # modem has no CTS of its own to drop): its send gives up after 2 s, the link lost, CONNECTION LOST;
+            # its hang-up cannot go out either (bounded), the modem stays in its call. The line back, a new room:
+            # the hang-up then, the dial, a second match
+            t1 = time.time()
+            host.wr('bbc_cts_hold', [1])
+            hl = until(lambda: host.r8('s_state') <= 1, 60, 0.25, host)
+            print(f'stall: the host {"lost its link after %.1f s (CONNECTION LOST)" % (time.time() - t1) if hl else "did NOT lose its link"}', flush=True)
+            time.sleep(8)                                    # (its hang-up tried and given up meanwhile)
+            up = 'hung up' not in open(host.modem_log).read().split('dial ')[-1]
+            print(f'stall: the hang-up {"could not go out: the call still up" if up else "went out (unexpected)"}', flush=True)
+            host.wr('bbc_cts_hold', [0]); time.sleep(0.5)
+            host.tap('fire'); time.sleep(1)                   # (CONNECTION LOST / PRESS FIRE)
+            for _ in range(40):                              # the joiner wins the match (alone), its lobby; then leaves
+                if join.r8('title_mode') == 1 and join.r8('s_state') >= 2: break
+                join.tap('fire', 0.3); join.read()
+            join.press('break'); time.sleep(0.6); join.release('break')
+            jt = until(lambda: join.r8('s_state') <= 1, 20, 0.25, join)
+            print(f'stall: the joiner {"back on the title" if jt else "NOT back on the title"} (title_mode {join.r8("title_mode")}, '
+                  f's_state {join.r8("s_state")}, the lines ' + ' | '.join(x.strip() for x in lines(join) if x.strip()) + ')', flush=True)
+            meet(host, join, LOCAL_H, LOCAL_J)
+            log = [l.strip().split(' ', 1)[1] for l in open(host.modem_log) if ' ' in l and ('dial ' in l or 'hung up' in l or "'ATDT" in l)]
+            dials = [i for i, l in enumerate(log) if l.startswith("command 'ATDT")]
+            hung = len(dials) >= 2 and any(l.startswith('hung up') for l in log[dials[-2]:dials[-1]])   # (no dial within a call)
+            print(f'stall: the old call {"ended before the new dial" if hung else "NOT ended before the new dial"}: '
+                  + ' / '.join(log[dials[-2]:] if len(dials) >= 2 else log), flush=True)
+            ok = ok and hl and up and jt and hung and play(host, join, 15)
         if os.environ.get('FORFEIT') or os.environ.get('CUT'):
             def gone(m):                                        # the players m holds gone (core: input INPUT_NONE)
                 p = m.rd('players', 64)

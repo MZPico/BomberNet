@@ -377,7 +377,8 @@ jobs:
           echo "- BBC Master replays: passed" >> "$GITHUB_STEP_SUMMARY"
       # two Masters in real time, each with its Wi-Fi modem (tools/st_modem.py --listen on MAME's null modem), through a
       # relay each (tools/ci/with_relay.sh): every game frame's hash compared, the frames timed (tools/bbc_match.py, its
-      # BBC_NETTIME build, the biggest: its size checked); 2 and 4 players, a forfeit, a cut link (90-150 s each)
+      # BBC_NETTIME build, the biggest: its size checked); 2 and 4 players, a forfeit, a cut link, a stalled line and a
+      # second match after it (90-200 s each)
       - name: matches
         run: |
           python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
@@ -385,9 +386,10 @@ jobs:
           LLVM_MOS=~/llvm-mos python3 tools/check_sizes.py build/bbcnt
           m='tools/ci/with_relay.sh RELAY_COUNTDOWN_S=2 -- tools/ci/retry.sh python3 tools/bbc_match.py'
           printf '%s\n' "match_2 [400]: $m 30" "match_4 [400]: LOCAL_HOST=2 LOCAL_JOIN=2 $m 30" \
-            "forfeit [400]: FORFEIT=1 $m 15" "cut [400]: CUT=1 $m 15" |
+            "forfeit [400]: FORFEIT=1 $m 15" "cut [400]: CUT=1 $m 15" \
+            "stall [400]: STALL=1 $m 15" |
             BBC_ROMS=~/bbc-roms LLVM_MOS=~/llvm-mos python3 tools/ci/par.py -j 2 -    # (two at a time: four MAMEs in real time)
-          echo "- BBC Master matches (2 and 4 players, a forfeit, a cut link): passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- BBC Master matches (2 and 4 players, a forfeit, a cut link, a stalled line): passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

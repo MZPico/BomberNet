@@ -155,9 +155,12 @@ while True:
             if online:                    # online: to the far end, "+++" after a quiet second held back
                 if c == b'+' and (plus or time.time() - last_from_st >= GUARD) and plus < 3:
                     plus += 1; last_from_st = time.time(); continue
-                if plus:
-                    sock.sendall(b'+' * plus); tx_count += plus; plus = 0
-                sock.sendall(c); tx_count += 1
+                try:
+                    if plus:
+                        sock.sendall(b'+' * plus); tx_count += plus; plus = 0
+                    sock.sendall(c); tx_count += 1
+                except OSError:           # the far end gone (reset): the call ends, as a modem says
+                    plus = 0; hang_up('the far end reset'); say('NO CARRIER'); continue
                 last_from_st = time.time()
             else:
                 last_from_st = time.time()
