@@ -51,7 +51,8 @@ lobby keeps the score.
    machine). UP and DOWN pick one (LEFT and RIGHT turn the pages), SPACE
    joins it. A room you picked that filled up meanwhile says ROOM NOT
    FOUND OR FULL, and the list comes back. In the code entry UP and DOWN
-   also step through the letters, LEFT and RIGHT move along the code, and
+   also step through the letters, LEFT and RIGHT move along the code (not
+   with the Spectrum's Q A O P, which are letters here), and
    DELETE clears a letter. In the browser you can also pick a room from the
    list of open rooms on the BomberNet page at mzpico.com and press Join;
    the game opens and asks "Join room ANNA?" first.
@@ -126,9 +127,11 @@ wins the match.
 menu is **NAME**. Move to it and press SPACE. The cursor waits after the
 name you have, so typing adds to it and DELETE takes characters off the
 end. Type letters and digits, up to eight characters in all, and press
-SPACE or ENTER. On the ZX Spectrum and the MSX the digit keys type no
-digits (0 is DELETE on the Spectrum): choose digits with UP and DOWN, which step through the
-letters and the digits 0 to 9 on every machine. LEFT and RIGHT move along
+SPACE or ENTER. UP and DOWN step through
+the letters and the digits 0 to 9; on the ZX Spectrum and the MSX that is
+the way to a digit, as their digit keys type none. The Spectrum's usual UP
+and DOWN keys, Q and A, are letters here: for a digit first set PLAYER 1 to
+a joystick, or to SINCLAIR 6 TO 0 (then 9 is UP and 8 is DOWN). LEFT and RIGHT move along
 the name. BREAK leaves the entry and puts back the name you had. The
 lobby shows your name next to your machine, `1 ANNA     MZ800`, and the
 result line uses it, `ANNA WINS THE MATCH`; the list of open rooms and the
@@ -157,7 +160,9 @@ through the internet usually two or three.
 
 **Your own figure moves at once.** Every machine draws its own players where
 their keys will take them, without waiting for the delay. The other players,
-the monsters and all bombs, your own too, come after the delay. When
+the monsters and all bombs, your own too, come after the delay. Only when
+the others' keys are late, and a machine has to wait for them, does your own
+figure stand still too. When
 your figure dies, or a round ends while you walk, it may jump back a cell or
 two.
 
@@ -165,12 +170,12 @@ The fast machines also keep the game moving when the others' keys are late,
 where a slower machine waits for them: the browser, the PC (from a 286 up),
 the Amiga, the Atari ST, the Picopad, and the ZX Spectrum Next and the
 eLeMeNt ZX, which the game switches to their turbo speeds (28 and 20 MHz; not
-yet tried on real ones). They run a few frames ahead and show the other
+yet tried on real ones). They run a few frames ahead, your bombs and the monsters too, and show the other
 players where their keys last put them: one who starts moving or turns
 catches up when the real keys arrive (a cell of a jump at most), and nobody
 is ever shown walking past where they stopped. `/NOROLLBACK` on the PC and
-`?runahead=0` on the browser page switch this running ahead off; your own
-figure still moves at once.
+`?runahead=0` on the browser page switch this running ahead off: your own
+figure still moves at once, but the game waits for late keys.
 
 ## The relay
 

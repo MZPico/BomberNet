@@ -34,6 +34,7 @@ For a relay of your own, rewrite the tape's relay address with
 | Player 1 | Q A O P, SPACE fires (M when two share the keyboard) |
 | Player 2 on the keyboard | the Sinclair joystick keys 6 7 8 9 0; a third set 1 2 3 4 5 |
 | Joysticks | Kempston, Fuller, or Cursor (keys 5 to 8 and 0); JOYSTICK on the title screen picks the kind |
+| A digit in your name | set PLAYER 1 to a joystick or SINCLAIR 6 TO 0 first, then UP and DOWN (9 and 8) |
 | Leave a match, cancel a room code | BREAK (CAPS SHIFT + SPACE) |
 
 ## In an emulator
