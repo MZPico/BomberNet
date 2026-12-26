@@ -141,7 +141,9 @@ JOBS = {
     'test': {
         'portable': J('host', ['build', 'replay'], ['recordings', 'tools/test_portable.sh', APT]),   # (it builds netsim too)
         'web': J('web', 'replay', ['recordings', 'tools/web_test.py']),
-        'picopad': J('picopad', 'replay', ['recordings', APT, 'tools/ci/picopad_toolchain.sh']),   # every recording: the desktop build, the Cortex-M0+ code in qemu-arm
+        'picopad': J('picopad', RN, ['recordings', APT, 'tools/ci/picopad_toolchain.sh', 'tools/ci/test_picopad.sh', *PAR])
+                   | P('cross', 'net'),   # every recording (the desktop build, the Cortex-M0+ code in qemu-arm), the Wi-Fi
+                                          # file, the desktop build's matches (tools/crossplay.py picopad ...)
         'relay': J('host', 'net', ['tools/ci/test_relay.sh', 'tools/ci/softnet.sh', 'tools/softnet_test.sh', 'tools/build_netsim.sh',
                                    'tools/lobby_test.py', 'relay/test_relay.py', 'relay/test_rooms.py', *PAR]),
         'z80': J(['zx', 'cpc'], RN, ['recordings', 'tools/ci/test_z80.sh', *PAR, *Z80B]),
@@ -160,7 +162,9 @@ JOBS = {
                                     APT, RELAY, RETRY]),   # every recording, PAL and NTSC; matches over the fake FujiNet
         'msx': J('msx', 'replay', ['recordings', 'tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh', 'tools/ci/par.py', APT, RETRY, *Z80B]),   # every recording, in openMSX
         'cross': [(J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'web pc'}),   # each one hosting
-                  (J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'pc web'})],
+                  (J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'pc web'}),
+                  (J(['web', 'picopad', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'picopad web'}),
+                  (J(['web', 'picopad', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'web picopad'})],
         'mz': [(J('mz', RN, ['recordings', *MZ]), {'test': 'replays and a match'}),   # every recording, the matches
                (J(['mz', 'zx', 'cross'], 'net', MZ), {'test': 'mz zx'}),
                (J(['mz', 'zx', 'cross'], 'net', MZ), {'test': 'zx mz'}),

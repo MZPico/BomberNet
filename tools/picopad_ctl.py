@@ -16,6 +16,7 @@ BUTTONS = {'up': 0x01, 'down': 0x02, 'left': 0x04, 'right': 0x08, 'a': 0x10, 'b'
 
 
 def build():
+    if os.environ.get('PICOPAD_PREBUILT') == '1': return    # (tools/ci/test_picopad.sh: built once, before its tasks run side by side)
     r = subprocess.run([sys.executable, os.path.join(HERE, 'build_picopad.py')], capture_output=True, text=True)
     if r.returncode: sys.exit('picopad build failed: ' + r.stdout[-1500:] + r.stderr[-1500:])
 

@@ -176,15 +176,19 @@ jobs:
   picopad:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).picopad
-    name: replays, the Picopad builds
+    name: the Picopad builds, replays and matches
     runs-on: ubuntu-24.04
-    timeout-minutes: 20                 # (with room for a slow Ubuntu mirror: tools/ci/apt.sh)
+    timeout-minutes: 20
+    env:
+      JOB_MINUTES: 20                         # its timeout-minutes, again (tools/ci/test_affected.py: the same)
     steps:
+      - name: the job's end, less a margin for the report (tools/ci/par.py's PAR_END)
+        run: echo "PAR_END=$(( $(date +%s) + JOB_MINUTES * 60 - 90 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - name: toolchain versions
         run: grep -v '^#' tools/ci/toolchains.env >> "$GITHUB_ENV"
-      - name: SDL2 (the desktop build), QEMU (the Cortex-M0+ code)
-        run: tools/ci/apt.sh --no-install-recommends libsdl2-dev qemu-user-static
+      - name: SDL2 (the desktop build), QEMU (the Cortex-M0+ code), mtools (the SD card images)
+        run: tools/ci/apt.sh --no-install-recommends libsdl2-dev qemu-user-static mtools
       - uses: actions/cache@v4
         id: tc
         with:
@@ -193,10 +197,12 @@ jobs:
       - name: the Arm GNU toolchain, the Pico SDK, picotool, the Boot3 loader (tools/ci/picopad_toolchain.sh)
         if: steps.tc.outputs.cache-hit != 'true'
         run: tools/ci/picopad_toolchain.sh ~/picopad-tc
-      - name: every recording, the desktop build (headless)
-        run: python3 tools/picopad_test.py
-      - name: every recording, the device's compiler and CPU (qemu-arm -cpu cortex-m0)
-        run: ARM_GNU=~/picopad-tc/arm-gnu python3 tools/picopad_test.py --arm
+      - name: the relay, the matches' Python
+        run: |
+          python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
+          build/venv/bin/pip install -q numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
+      - name: every test, side by side (tools/ci/test_picopad.sh)
+        run: ARM_GNU=~/picopad-tc/arm-gnu tools/ci/test_picopad.sh -j 4
 
   result:
     name: test result
