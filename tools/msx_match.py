@@ -257,7 +257,8 @@ if __name__ == '__main__':
             if time.time() - t0 > 6:
                 for m in both: m.release('walk')
         secs = time.time() - t0
-        for m in both:
+        early = [name for name, m in (('host', host), ('join', join)) if m.r8('title_mode') != 0]   # (a match must not end
+        for m in both:                                                                                # before its time)
             for f, h in m.new_frames():
                 if f % HP: hashes[id(m)][f // HP * HP] = h
         hh, jh = hashes[id(host)], hashes[id(join)]
@@ -267,7 +268,8 @@ if __name__ == '__main__':
             frames = m.r16('frame_no') - f
             print(f'{name}: {frames} game frames in {secs:.0f} s ({frames / secs:.1f} a second, 16.7 at full speed); abort {m.r8("net_abort")}', flush=True)
         print(f'{len(common)} hashed frames compared, {len(mism)} mismatches' + (f' (first at {mism[0]})' if mism else ''), flush=True)
-        ok = bool(common) and not mism and not any(m.r8('net_abort') for m in both) and len(common) >= SECS / 4
+        if early: print(f'the match ended early, after {secs:.0f} of {SECS} s, on the {" and the ".join(early)}', flush=True)
+        ok = not early and bool(common) and not mism and not any(m.r8('net_abort') for m in both) and len(common) >= SECS / 4
         if os.environ.get('FORFEIT') or os.environ.get('CUT'):
             def gone(m):
                 p = m.rd('players', 64)
