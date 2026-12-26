@@ -77,7 +77,7 @@ RULES = [
     (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay') | {'build_id'}, 'the recording every replay plays (the emulators too)'),
     (r'^tests/recordings/[^/]*\.bnr$', {'recordings', 'build_id'}, 'a recording: the jobs that replay all of them'),
     (r'^tools/crossplay\.py$', P('cross') | P('apple2', 'net'), 'cross-play: every match of it, the Apple II\'s too (its apple2)'),
-    (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'bbc', 'apple2', 'cross'], 'net') | P('picopad', 'build') | {'wf:release'},
+    (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'bbc', 'apple2', 'msx', 'cross'], 'net') | P('picopad', 'build') | {'wf:release'},
      "the relay a file names: the matches whose tools import it, the Picopad's zip (build_picopad.py --zip), the release (its dry run: release.yml's paths)"),
 ]
 TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool not listed touches everything
