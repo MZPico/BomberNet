@@ -6,7 +6,7 @@ BomberNet is Hudson Soft's 1983 *Bomber Man* for the Sharp MZ-700, rebuilt
 for up to four players: together against the monsters or against each other,
 on one keyboard, with joysticks, or over the internet. It runs on the Sharp
 MZ-800, the ZX Spectrum, the Amstrad CPC, the Atari XL, the Commodore 64, the
-Amiga, the Atari ST, the IBM PC and in your browser, and all of them can meet
+Amiga, the Atari ST, the IBM PC, the BBC Master and in your browser, and all of them can meet
 in one match.
 
 ![Title screen](docs/img/mz-title.png)
@@ -45,6 +45,7 @@ joysticks, or on several machines over the network, in any mix.
 | Amiga (Kickstart 2.04 or later) | a network connection with a TCP/IP stack |
 | Atari ST, STE (512 KB, colour) | a Wi-Fi modem on the serial port |
 | IBM PC (DOS, CGA, EGA or VGA) | Ethernet with a packet driver, or a Wi-Fi modem |
+| BBC Master 128 (untried on hardware) | a Wi-Fi modem on the RS423 port |
 
 Every machine plays on its own without any of these. How to load the game
 and set up its network device on each machine: the [setup guides](docs/setup/).

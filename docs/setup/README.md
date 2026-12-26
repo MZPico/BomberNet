@@ -18,6 +18,7 @@ runs in the browser.
 | Amiga | [amiga.md](amiga.md) |
 | Atari ST | [atari-st.md](atari-st.md) |
 | IBM PC, DOS | [pc-dos.md](pc-dos.md) |
+| BBC Master 128 (untried on hardware) | [bbc-master.md](bbc-master.md) |
 | Browser | nothing to set up: [play](https://mzpico.com/bombernet/) |
 
 The rest of this page is about network play, which works the same on all of
@@ -172,7 +173,7 @@ Then point each machine at that PC (say 192.168.1.10):
 | Platform | Where |
 |---|---|
 | IBM PC | `BOMBER /RELAY=192.168.1.10` |
-| Spectrum, CPC, Atari XL, C64, Amiga, Atari ST | `tools/set_relay.py <file> 192.168.1.10` rewrites the release file's relay address (`.tap`, `.dsk`, `.cpc`, `.xex`, `.prg`, `.d64`, the Amiga program or `.adf`, the ST's `.prg` or `.st`); without an address it shows the file's relay; `api.mzpico.com:80` sets the public relay again |
+| Spectrum, CPC, Atari XL, C64, Amiga, Atari ST, BBC Master | `tools/set_relay.py <file> 192.168.1.10` rewrites the release file's relay address (`.tap`, `.dsk`, `.cpc`, `.xex`, `.prg`, `.d64`, the Amiga program or `.adf`, the ST's `.prg` or `.st`, the BBC's `.ssd`); without an address it shows the file's relay; `api.mzpico.com:80` sets the public relay again |
 | MZ-800 with an MZPico | `mzpico.ini`: `[cloud]` `net_relay = 192.168.1.10`, `net_port = 8765` |
 | MZ-800 with a Unicard | `/unicard/network.cfg`: `NETRELAYADDR`, `NETRELAYPORT` (8766, the relay's TCP port). A Unicard plays only through such a relay, never through the public one |
 | Browser | the page on mzpico.com always uses the public relay |
