@@ -26,6 +26,7 @@ alternative). See `docs/portability.md` for the rules it follows.
 | screen | hi-res in colour, look A (below); players 3 and 4 hollow, for monochrome monitors; the white text 2 pixels wide | double hi-res has no more colour pixels across (140), costs twice the flush and needs 128 KB |
 | toolchain | llvm-mos (the pinned v23.3.0), its apple2 target's compiler and library with our own link script | the Atari's and the C64's compiler, the shared 6502 code as it is |
 | file | a self-booting ProDOS-order disk image (`.po`) now, a ProDOS program later | it boots from any block device: FujiNet, a hard disk or CFFA card, AppleWin |
+| release | only the network build's `.po` (step 2), for local play too | one file; the network build plays locally as the plain one does (owner, December 2026) |
 | input | one keyboard player (the arrows, fire Open Apple or SPACE), up to two joysticks: 3 local players | the keyboard tells one key at a time |
 | sound | the speaker, one tone a game frame (the 48K Spectrum's rule) | |
 | timing | the IIe's vertical blank flag (`$C019`); the reference machine PAL (3 fields a frame), NTSC too (4,3,4,3,4) | |
