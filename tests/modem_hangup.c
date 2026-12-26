@@ -25,6 +25,7 @@ static volatile uint32_t ms;
 static void (__interrupt __far *old_timer)(void);
 static void __interrupt __far timer(void) { ms++; outp(0x20, 0x20); }
 uint32_t pc_ms(void) { uint32_t t; _disable(); t = ms; _enable(); return t; }
+#define WAIT(s) { uint32_t w = pc_ms(); while (pc_ms() - w < (s) * 1000UL) ; }
 static void start(void) {                 /* the timer at 1 kHz, as the game's */
   old_timer = _dos_getvect(8);
   _dos_setvect(8, timer);
@@ -42,6 +43,7 @@ volatile uint32_t st_ta_ticks;            /* what plat_st.c gives the driver */
 void (*st_net_cleanup)(void);
 #define CLEANUP st_net_cleanup
 static long old_ssp;
+#define WAIT(s) { uint32_t w = *(volatile uint32_t *)0x4ba; while (*(volatile uint32_t *)0x4ba - w < (s) * 200UL) ; }
 static void start(void) { old_ssp = Super(0L); }
 static void stop(void) { Super(old_ssp); }
 #endif
@@ -57,7 +59,17 @@ int main(void) {
   present = tcp_present();
   first = tcp_open("127.0.0.1", TEST_PORT);
   if (present) {
-    if (!first) tcp_send(fill, FILL);
+    if (!first) {
+      tcp_send(fill, FILL);
+#ifdef TEST_TAIL                          /* the far end closes meanwhile: these go to the modem as a command begun */
+      WAIT(2);
+      tcp_send((const uint8_t *)"\0\0\0\0", 4);
+#endif
+    }
+    else {                                /* given up: now the modem may connect (ST_MODEM_DIAL_HOLD) */
+      f = fopen("C:\\GAVEUP.TXT", "w");
+      if (f) fclose(f);
+    }
     tcp_close();
     second = tcp_open("127.0.0.1", TEST_PORT);
     if (!second) tcp_send((const uint8_t *)"SECOND", 6);

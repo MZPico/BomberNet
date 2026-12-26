@@ -174,7 +174,7 @@ the line is then a byte stream. `tcp_close` waits until TOS's output
 buffer is empty, escapes and hangs up (about 2 s, when a match or a lobby is
 left); a call not known to be over is hung up again before the next dial
 (`docs/port-pc.md`, "The hang-up"). The far end closing shows as the
-modem's "NO CARRIER" in the stream (the last 14 bytes are compared).
+modem's "NO CARRIER" in the stream (the last 12 bytes are compared; some firmwares add the call's time).
 
 TOS's RS-232 input buffer (256 bytes) is replaced by one of 4 KB while the
 game runs and read directly (supervisor mode); TOS's interrupt fills it.

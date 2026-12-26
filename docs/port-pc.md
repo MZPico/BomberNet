@@ -226,19 +226,35 @@ The modem is looked for on COM1 and COM2 at 19200 and 115200 bps, the
 first that answers AT with OK; a port where nothing at all answers costs
 0.4 s. The UART's interrupt is given back at the end, after hanging up.
 
-**The hang-up** (`hang_up`, the ST's too): the ring empties first, so the
-quiet second counts from the last byte sent (a full ring takes 0.55 s at
-19,200 bps); then "+++", a second's quiet, ATH. Only OK or NO CARRIER ends
-the call; otherwise `in_call` stays set and the next dial hangs up again
-first, or fails. A dial with no answer in 20 s counts as a call too: it may
-still come up. `tools/modem_test.py pc` (or `st`) tests this with the driver
-alone, linked into a small program (`tests/modem_hangup.c`), in DOSBox-X (or
-Hatari) with `tools/st_modem.py` on the serial port: a call left with the
-send buffer full, a modem that misses the first "+++", a dial that connects
-after the driver gave it up. Until #164 the full ring made the PC's "+++",
-ATH and the next ATDT go into the old call. Hatari empties the ST's
-buffer faster than 19,200 bps (400 bytes in 0.08 s, not 0.21), so the full
-buffer case could not fail there before the fix either.
+**The hang-up** (`hang_up`, the ST's and the BBC Master's too): the ring
+empties first, so the quiet second counts from the last byte sent (a full
+ring takes 0.55 s at 19,200 bps); then "+++", a second's quiet, ATH. A NO
+CARRIER at any point ends it at once: the relay often closes the call first.
+The firmwares differ:
+
+| Firmware (its source read; none tried on hardware) | Its answers |
+|---|---|
+| Zimodem | ATH: always OK |
+| stardot's and jsalin's esp8266_modem | "+++" ends the call: NO CARRIER; no ATH command: ERROR |
+| TheOldNet | ATH: always NO CARRIER (00:01:23), with the call's time |
+| RetroWiFi | ATH: NO CARRIER (00:01:23) in a call, ERROR outside one |
+
+A modem still in its call answers nothing, so any answer to a clean ATH ends
+the call; a first ERROR is asked again (it may be for "+++ATH", the "+++"
+taken as a command). With no answer `in_call` stays set and the next dial
+hangs up again first, or fails. A dial with no answer in 20 s counts as a
+call too: it may still come up. Before every dial a bare CR (and 0.2 s for
+its answer): the game's last bytes can reach the modem after the far end
+closed the call, and it takes them for the start of a command.
+
+`tools/modem_test.py pc` (or `st`) tests this with the driver alone, linked
+into a small program (`tests/modem_hangup.c`), in DOSBox-X (or Hatari) with
+`tools/st_modem.py` on the serial port, which answers as each of these
+firmwares (`ST_MODEM_FW`); the BBC's in a match (`STALL=1
+ST_MODEM_FW=stardot tools/bbc_match.py`). Until #164 the full ring made the
+PC's "+++", ATH and the next ATDT go into the old call. Hatari empties the
+ST's buffer faster than 19,200 bps (400 bytes in 0.08 s, not 0.21), so the
+full buffer case could not fail there before the fix either.
 
 **The test bench.** DOSBox-X emulates the modem itself (`serial1=modem`:
 its ATDT host:port opens a TCP connection), so no emulator of ours is

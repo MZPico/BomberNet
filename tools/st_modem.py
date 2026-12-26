@@ -20,7 +20,12 @@ has every command and call, and the bytes counted each way (--trace: the
 bytes themselves). SIGUSR1 cuts the link silently, as a Wi-Fi gone dead: from then on
 nothing goes either way, the call left open (no NO CARRIER: the network tests' cut link).
 ST_MODEM_DEAF=n (the environment): the first n "+++" missed, passed on as data (tools/modem_test.py);
-ST_MODEM_DIAL_DELAY=s: the first dial takes s seconds to connect.
+ST_MODEM_DIAL_HOLD=file: the first dial connects only when the file is there.
+ST_MODEM_FW: the hang-up's answers of other firmwares (default: Zimodem's, ATH always OK; "+++ATH" ignored); all
+three answer ERROR to a line that is no AT command:
+  stardot   "+++" ends the call itself, NO CARRIER; no ATH command, ERROR (stardot's and jsalin's esp8266_modem)
+  oldnet    ATH: always NO CARRIER (00:00:07) (TheOldNet)
+  retro     ATH: NO CARRIER (00:00:07) in a call, ERROR outside one; the far end closing: with the time too (RetroWiFi)
 """
 import os, select, signal, socket, sys, termios, time, tty
 
@@ -30,7 +35,9 @@ logf = open(sys.argv[sys.argv.index('--log') + 1], 'a') if '--log' in sys.argv e
 baud = int(sys.argv[sys.argv.index('--baud') + 1]) if '--baud' in sys.argv else 19200
 GUARD = 1.0
 TRACE = '--trace' in sys.argv
-DIAL_DELAY = float(os.environ.get('ST_MODEM_DIAL_DELAY', 0))
+DIAL_HOLD = os.environ.get('ST_MODEM_DIAL_HOLD', '')
+FW = os.environ.get('ST_MODEM_FW', '')
+TIMED = ' (00:00:07)' if FW in ('oldnet', 'retro') else ''    # after NO CARRIER
 DEAF = int(os.environ.get('ST_MODEM_DEAF', 0))
 BURST = float(os.environ.get('ST_MODEM_BURST', 64))   # bytes written to the pty at once, at most
 
@@ -91,11 +98,12 @@ def hang_up(why):
 
 
 def dial(arg):
-    global sock, online, rx_count, tx_count, DIAL_DELAY
+    global sock, online, rx_count, tx_count, DIAL_HOLD
     arg = arg.strip().strip('"')
     host, _, port = arg.rpartition(':')
     if not host: host, port = arg, '23'
-    if DIAL_DELAY: time.sleep(DIAL_DELAY); DIAL_DELAY = 0
+    while DIAL_HOLD and not os.path.exists(DIAL_HOLD): time.sleep(0.02)
+    DIAL_HOLD = ''
     try:
         s = socket.create_connection((host, int(port)), timeout=10)
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -112,11 +120,16 @@ def command(line):
     global echo, online
     log(f'command {line!r}')
     u = line.upper()
-    if not u.startswith('AT'): return
+    if not u.startswith('AT'):
+        if FW: say('ERROR')
+        return
     body = line[2:]
     if body.upper().startswith('DT') or body.upper().startswith('DP'): dial(body[2:]); return
     if body.upper().startswith('D') and len(body) > 1: dial(body[1:]); return
-    if u.startswith('ATH'): hang_up('ATH'); say('OK'); return
+    if u.startswith('ATH') and FW == 'stardot': say('ERROR'); return
+    if u.startswith('ATH'):
+        had = sock is not None; hang_up('ATH')
+        say('ERROR' if FW == 'retro' and not had else 'NO CARRIER' + TIMED if FW else 'OK'); return
     if u.startswith('ATO'):
         if sock: online = True; log('back online'); say(f'CONNECT {baud}')
         else: say('NO CARRIER')
@@ -134,7 +147,8 @@ while True:
             sock.sendall(b'+++'); tx_count += 3
         else:
             log('escape: command mode'); plus, online, cmd = 0, False, b''
-            say('OK')
+            if FW == 'stardot': hang_up('+++'); say('NO CARRIER')
+            else: say('OK')
     budget = min(budget + (now - last_pace) * baud / 10, BURST); last_pace = now
     n = int(min(budget, len(to_st)))
     if n:
@@ -169,7 +183,7 @@ while True:
                         sock.sendall(b'+' * plus); tx_count += plus; plus = 0
                     sock.sendall(c); tx_count += 1
                 except OSError:           # the far end gone (reset): the call ends, as a modem says
-                    plus = 0; hang_up('the far end reset'); say('NO CARRIER'); continue
+                    plus = 0; hang_up('the far end reset'); say('NO CARRIER' + TIMED); continue
                 last_from_st = time.time()
             else:
                 last_from_st = time.time()
@@ -184,7 +198,7 @@ while True:
         except BlockingIOError: data = None
         except OSError: data = b''
         if data == b'':
-            hang_up('the far end closed'); say('NO CARRIER')
+            hang_up('the far end closed'); say('NO CARRIER' + TIMED)
         elif data and online:
             if TRACE: log(f'<ST {data!r}')
             to_st.extend(data); rx_count += len(data)

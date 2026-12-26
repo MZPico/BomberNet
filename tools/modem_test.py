@@ -13,7 +13,12 @@ TCP server here.
             the driver sees that the call is still up and hangs up again
             before it dials (the ATH lost to the old call; no ATDT in it)
     late    the first dial connects only after the driver gave it up (20 s;
-            ST_MODEM_DIAL_DELAY=20.5): hung up before the second one
+            ST_MODEM_DIAL_HOLD): hung up before the second one
+    stardot, oldnet, retro    other firmwares' answers to the hang-up (ST_MODEM_FW)
+    closed, closed_stardot, closed_retro    the far end closes the call while
+            the driver hangs up (as the relay does when a room is left)
+    tail, tail_stardot    the far end closes the call before the last bytes
+            sent: the modem takes them for a command begun
 
 No window: SDL's dummy display. Results and logs: build/modem_test/<machine>_<case>/."""
 import os, shutil, socket, subprocess, sys, threading, time
@@ -21,21 +26,23 @@ import os, shutil, socket, subprocess, sys, threading, time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 WATCOM = os.environ.get('WATCOM') or os.path.expanduser('~/src/openwatcom')
 TOS = os.path.join(ROOT, 'build', 'st', 'rom', 'etos192uk.img')
-CASES = ('full', 'deaf', 'late')
+CASES = ('late', 'full', 'deaf', 'stardot', 'oldnet', 'retro', 'closed', 'closed_stardot', 'closed_retro', 'tail', 'tail_stardot')
+AT_ONCE = 3                                          # emulators side by side: they run in real time
 
 
-def build(machine, out, port):
+def build(machine, out, port, tail):
+    tail = ['-dTEST_TAIL' if machine == 'pc' else '-DTEST_TAIL'] if tail else []
     src = os.path.join(ROOT, 'tests', 'modem_hangup.c')
     if machine == 'st':
         exe = f'{out}/hd/AUTO/TEST.PRG'
         os.makedirs(os.path.dirname(exe))
-        cmds = [['m68k-atari-mint-gcc', '-O2', '-std=gnu99', '-m68000', '-fomit-frame-pointer', '-Wall', '-s', f'-DTEST_PORT={port}',
+        cmds = [['m68k-atari-mint-gcc', '-O2', '-std=gnu99', '-m68000', '-fomit-frame-pointer', '-Wall', '-s', f'-DTEST_PORT={port}', *tail,
                  f'-I{ROOT}/c/common', f'-I{ROOT}/c/core', src, f'{ROOT}/c/platform/atarist/tcp_modem.c', '-o', exe]]
         env = None
     else:
         os.makedirs(f'{out}/hd')
         env = dict(os.environ, WATCOM=WATCOM, INCLUDE=f'{WATCOM}/h', PATH=f'{WATCOM}/binl64:' + os.environ['PATH'])
-        wcc = ['wcc', '-q', '-bt=dos', '-ms', '-0', '-ox', '-w3', f'-dTEST_PORT={port}']
+        wcc = ['wcc', '-q', '-bt=dos', '-ms', '-0', '-ox', '-w3', f'-dTEST_PORT={port}', *tail]
         cmds = [wcc + [f'-fo={out}/test.obj', src], wcc + [f'-fo={out}/modem.obj', f'{ROOT}/c/platform/pc/tcp_modem.c'],
                 ['wlink', 'option', 'quiet', 'system', 'dos', 'name', f'{out}/hd/TEST.EXE', 'file', f'{out}/test.obj,{out}/modem.obj']]
     for c in cmds:
@@ -52,11 +59,13 @@ def free_port():
 def run(machine, case):
     out = os.path.join(ROOT, 'build', 'modem_test', f'{machine}_{case}')
     shutil.rmtree(out, ignore_errors=True); os.makedirs(out)
+    size = 400 if machine == 'st' else 1400          # tests/modem_hangup.c's FILL
     srv = socket.create_server(('127.0.0.1', 0))
     calls = []                                       # each call's bytes, in the order they came in
 
-    def serve(s, got):
+    def serve(s, got, close):
         while True:
+            if close and len(got) >= size: time.sleep(0.3); return s.close()
             try: d = s.recv(4096)
             except OSError: return
             if not d: return s.close()
@@ -66,10 +75,11 @@ def run(machine, case):
         while True:
             try: s, _ = srv.accept()
             except OSError: return
-            calls.append(bytearray()); threading.Thread(target=serve, args=(s, calls[-1]), daemon=True).start()
+            calls.append(bytearray()); threading.Thread(target=serve, args=(s, calls[-1], case.startswith(('closed', 'tail')) and len(calls) == 1), daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
-    build(machine, out, srv.getsockname()[1])
-    menv = dict(os.environ, ST_MODEM_DEAF='1' if case == 'deaf' else '0', ST_MODEM_DIAL_DELAY='20.5' if case == 'late' else '0')
+    build(machine, out, srv.getsockname()[1], case.startswith('tail'))
+    menv = dict(os.environ, ST_MODEM_DEAF='1' if case == 'deaf' else '0', ST_MODEM_DIAL_HOLD=f'{out}/hd/GAVEUP.TXT' if case == 'late' else '',
+                ST_MODEM_FW=next((f for f in ('stardot', 'oldnet', 'retro') if case.endswith(f)), ''))
     env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
     for v in ('DISPLAY', 'WAYLAND_DISPLAY'): env.pop(v, None)
     mlog, tool = f'{out}/modem.log', [sys.executable, f'{ROOT}/tools/st_modem.py']
@@ -119,7 +129,7 @@ TEST.EXE
         for p in reversed(procs):
             p.kill(); p.wait()
         srv.close()
-    fill = bytes(97 + i % 26 for i in range(400 if machine == 'st' else 1400))
+    fill = bytes(97 + i % 26 for i in range(size))
     log = [l.split(' ', 1)[1] for l in open(mlog).read().splitlines()]
     ends = [l.split(':')[0].split(' (')[0] if l.startswith('dial') else 'hung up' for l in log if l.startswith(('dial', 'hung up'))]
     first, second = (bytes(c) for c in (calls + [b'', b''])[:2])
@@ -141,7 +151,9 @@ TEST.EXE
 if __name__ == '__main__':
     machine, cases = sys.argv[1], sys.argv[2:] or CASES
     ok = [None] * len(cases)
-    def one(i): ok[i] = run(machine, cases[i])
+    slots = threading.Semaphore(AT_ONCE)
+    def one(i):
+        with slots: ok[i] = run(machine, cases[i])
     ts = [threading.Thread(target=one, args=(i,)) for i in range(len(cases))]
     for t in ts: t.start()
     for t in ts: t.join()
