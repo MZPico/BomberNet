@@ -33,9 +33,9 @@ and the like), already joined to your Wi-Fi as its manual describes.
   game's messages), then `ATDT relay:port` to connect.
 - **The cable:** the Master's RS423 socket is a 5-pin "domino" DIN: A data
   in, B data out, C RTS out, D CTS in, E ground. The Master sends only
-  while its CTS input is held on: wire it to the modem's RTS, or, if the
-  modem has no handshake lines, link C to D at the Master's end (the
-  game holds RTS on all the time). Many ready-made BBC Wi-Fi modems plug
+  while its CTS input (D) is held on: wire it to the modem's CTS output,
+  or, if the modem has no handshake lines, link C to D at the Master's end
+  (the game holds RTS on all the time). Many ready-made BBC Wi-Fi modems plug
   straight in.
 - The game does not need hardware flow control: it keeps a buffer of its
   own for what comes in.

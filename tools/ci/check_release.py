@@ -107,6 +107,7 @@ def dfs(d):
     for cmd in files['!BOOT'][2].decode('ascii').split('\r'):
         w = cmd.split()
         if not w: continue
+        if len(w) < 2: raise Bad(f'!BOOT: {cmd!r}')
         if w[0] not in ('*SRLOAD', '*RUN'): raise Bad(f'!BOOT: {cmd!r}')
         if w[1] not in files: raise Bad(f'!BOOT names {w[1]}, not on the disc')
         if w[0] == '*RUN' and files[w[1]][1] & 0xffff != files[w[1]][0] & 0xffff: raise Bad(f'{w[1]}: it runs elsewhere than it loads')

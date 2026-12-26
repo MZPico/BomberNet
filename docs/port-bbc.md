@@ -211,20 +211,22 @@ lists in mz-catalog are to get the same, below).
   while CTS is high (a cable without handshake links CTS to RTS,
   `docs/setup/bbc-master.md`), and the ring is long enough for the game's
   longest stretches without a read (a whole screen drawn, a stage's map:
-  0.2-0.37 s, 400-700 bytes of a full line). Bytes lost (ring full, ACIA
+  0.2-0.37 s, 400-700 bytes of a full line). A ring that stays full for
+  2 s (CTS held off) is a lost link; the "+++" guard waits for the ring
+  to empty first. Bytes lost (ring full, ACIA
   overrun) are counted (`bbc_rs_lost`): none in any test.
 - **The interrupts:** the ACIA's part of the handler costs about 70 cycles
   a byte; the program masks the interrupts for 150 cycles at most (a
   tone's writes), the handler's longest path (a byte, a tone ending, the
   ADC) is a few hundred: well inside the 1,040 cycles a byte takes at
   19,200 baud (the 6850 holds one more in its shift register).
-- **Size** (`-Os`, the release build): code 39.2 KB; low memory 6.5 of 8.5 KB
+- **Size** (`-Os`, the release build): code 39.5 KB; low memory 6.5 of 8.5 KB
   (2.2 KB free, 1 KB kept by `check_sizes.py`), main 19.5 of 20 KB, sideways
-  RAM bank 4 15.4 of 16 KB, HAZEL 6.3 of 8 KB (the variables end at $D8AE:
+  RAM bank 4 15.7 of 16 KB, HAZEL 6.3 of 8 KB (the variables end at $D8AE:
   the soft stack has 850 bytes beyond the 1 KB kept); the file BOMBER 28 KB,
   S4 15 KB. The linker spills functions between main, bank 4 and low memory
   by itself (LTO keeps them in sections of their own). What is left: about
-  0.5 KB in main, 1 KB in bank 4, 1.2 KB in low memory beyond the 1 KB kept.
+  0.5 KB in main, 0.7 KB in bank 4, 1.2 KB in low memory beyond the 1 KB kept.
   Bank 4 is selected once at the start and never switched (but for the
   test's recording, interrupts masked), so code there runs like any other.
   bbc.s took two more bytes of zero page (`-mlto-zp=98`).

@@ -309,7 +309,9 @@ if __name__ == '__main__':
                   f'longest {t["longest"] * 0.256:.1f} ms, {t["late"]} of {t["n"]} over 60 ms; '
                   f'modem {m.r16("bbc_modem_tx")} bytes out, {m.r16("bbc_modem_rx")} in, lost {m.rd("bbc_rs_lost", 2)[0]} (ring full) {m.rd("bbc_rs_lost", 2)[1]} (overrun); abort {m.r8("net_abort")}', flush=True)
         print(f'{len(common)} hashed frames compared, {len(mism)} mismatches' + (f' (first at {mism[0]})' if mism else ''), flush=True)
-        ok = bool(common) and not mism and not any(m.r8('net_abort') for m in both) and len(common) >= SECS / 4   # (a quarter of full speed at least: a
+        lost = [m.rd('bbc_rs_lost', 2) for m in both]
+        if any(any(x) for x in lost): print(f'bytes lost on the line (ring full, overrun): host {tuple(lost[0])}, join {tuple(lost[1])}', flush=True)
+        ok = not any(any(x) for x in lost) and bool(common) and not mism and not any(m.r8('net_abort') for m in both) and len(common) >= SECS / 4   # (a quarter of full speed at least: a
                                                                            # starved emulator slows, it must not stop)
         if os.environ.get('FORFEIT') or os.environ.get('CUT'):
             def gone(m):                                        # the players m holds gone (core: input INPUT_NONE)
