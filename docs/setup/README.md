@@ -20,6 +20,7 @@ runs in the browser.
 | Atari ST | [atari-st.md](atari-st.md) |
 | IBM PC, DOS | [pc-dos.md](pc-dos.md) |
 | BBC Master 128 (untried on hardware) | [bbc-master.md](bbc-master.md) |
+| Picopad Wifi / Pro (untried on hardware) | [picopad.md](picopad.md) |
 | Browser | nothing to set up: [play](https://mzpico.com/bombernet/) |
 
 The rest of this page is about network play, which works the same on all of

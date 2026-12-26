@@ -101,6 +101,7 @@ jobs:
           put artifacts/pc/BOMBER.EXE          pc-dos.exe
           put artifacts/pc/bombernet.img       pc-dos.img
           put artifacts/bbc/bomber.ssd         bbc-master.ssd
+          put artifacts/picopad/picopad-dev/bombernet-picopad.zip picopad.zip   # (GAME/BOMBER.UF2, .TXT, .BMP: tools/build_picopad.py --zip)
           (cd artifacts/web && zip -q -9 "../../dist/bombernet-$v-web.zip" bombernet.html bombernet.js bombernet.wasm)
       - name: a pre-release's relay, the staging one
         if: needs.version.outputs.prerelease == 'true'
@@ -180,6 +181,7 @@ jobs:
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
           | BBC Master 128 (Wi-Fi modem on the RS423 port) | bombernet-$v-bbc-master.ssd |
           | Any browser (WebAssembly) | bombernet-$v-web.zip |
+          | Picopad Wifi / Pro (RP2040, Pico W): **never tested on a real Picopad** (built and tested on the desktop only) | bombernet-$v-picopad.zip |
 
           NOTES
           else
@@ -201,6 +203,7 @@ jobs:
           | IBM PC, DOS (WiFi modem, Ethernet with a packet driver) | bombernet-$v-pc-dos.exe, .img |
           | BBC Master 128 (Wi-Fi modem on the RS423 port) | bombernet-$v-bbc-master.ssd |
           | Any browser (WebAssembly) | bombernet-$v-web.zip |
+          | Picopad Wifi / Pro (RP2040, Pico W; the Wi-Fi from BOMBER/WIFI.TXT on its card): **never tested on a real Picopad** | bombernet-$v-picopad.zip |
 
           NOTES
           fi

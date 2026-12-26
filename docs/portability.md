@@ -127,7 +127,7 @@ and sim6502 are the test programs'.
 | `PLAT_NET_NO_ADAPT` | none | as the host, keeps the lobby's input delay (still reports and follows as a joiner): code saved | zx (48K and 128K) |
 | `PLAT_TONE_BUSY` | `0` | a tone now would cut one still sounding or not be heard: the prediction's step sound waits (`core/player.c`) | amiga, st, pc, apple2, host, picopad |
 | `PLAT_TONE_BUSY_VAR`, `PLAT_TONE_BUSY_AT` | none | the same as a variable and its assembly name, for `PLAT_ASM_PREDICT` (`c/cpu/z80/loops.c`) | mz, zx 48K |
-| `PLAT_TONES_DUE()` | empty | ends a tone whose time is up; called in the network's waits too, where tones end only in the frame's waits | mz, zx128, cpc, msx, atari, host |
+| `PLAT_TONES_DUE()` | empty | ends a tone whose time is up; called in the network's waits too, where tones end only in the frame's waits | mz, zx128, cpc, msx, atari, host; picopad (its desktop build's test hooks served there) |
 | `PLAT_ASM_COMPOSITE` | none | `composite_map`, `composite_frame` in assembly | mz, zx, cpc, msx, atari, c64, bbc, apple2 |
 | `PLAT_ASM_HASH` | none | `hash_run` in assembly (`c/cpu/6502/loops.s` too: with `CPU_POLL` it calls `cpu_poll` every 32 bytes) | mz, zx, cpc, msx, apple2 |
 | `PLAT_ASM_TEXT` | none | `print_string`, `hud_text`, `title_text*` in `c/cpu/z80/loops.c` | mz, zx, cpc, msx |

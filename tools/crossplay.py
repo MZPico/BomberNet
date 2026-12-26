@@ -495,6 +495,7 @@ class Picopad:
     pressed, its hashes and maps every 16th frame on its stdout; its SD card an image with a WIFI.TXT. A cut:
     the program stopped (SIGSTOP), its connection open."""
     kind = 'PICOPAD'
+    realtime = True                                  # (read at its own pace: the cut's frames compared within its lead)
     keys = {'fire': 'a', 'walk': 'right', 'up': 'up', 'down': 'down', 'left': 'left', 'right': 'right', 'break': 'b'}
     built = False
 
@@ -930,8 +931,11 @@ def play(end):
         frames_ = {gone_at[m][0] for m in rd if m in gone_at}
         # (read between TV frames: the deal is at a frame's start and frame_no counts at its end, so a read in
         # the frame shows F, one after it F + 1; the hashes after it, compared below, tell the frame exactly)
-        ok = cut is not None and all(m in gone_at for m in rd) and (not frames_ or max(frames_) - min(frames_) <= 1)
-        print(('ok:   ' if ok else 'FAIL: ') + f'{nm(cut) if cut else "the last joiner"}\'s players gone (seen within a frame) on '
+        # (a machine in real time, read at its own pace while it runs ahead of the agreed frame, is seen a few
+        # frames off: within its lead, at most the input delay; the hashes still tell the frame exactly)
+        tol = 1 + (max([3] + [m.r8('_net_delay') for m in rd]) if any(getattr(m, 'realtime', False) for m in rd) else 0)
+        ok = cut is not None and all(m in gone_at for m in rd) and (not frames_ or max(frames_) - min(frames_) <= tol)
+        print(('ok:   ' if ok else 'FAIL: ') + f'{nm(cut) if cut else "the last joiner"}\'s players gone (seen within {tol} frame{"s" if tol > 1 else ""}) on '
               + ', '.join(f'{nm(m)} {gone_at.get(m, ("never",))[0]}' for m in rd), flush=True)
         return ok
     return True

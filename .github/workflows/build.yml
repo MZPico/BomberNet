@@ -269,18 +269,19 @@ jobs:
         run: |
           python3 tools/build_picopad.py
           build/picopad/bombernet-picopad --headless --shot 40:build/picopad/title.ppm --exit 40
-      - name: the device builds and their budgets (Picopad, Pico 2 W, the Wi-Fi build)
+      - name: the device builds and their budgets (the Picopad with its Wi-Fi, a Pico 2 W, without the network)
         run: |
           export ARM_GNU=~/picopad-tc/arm-gnu PICO_SDK_PATH=~/picopad-tc/pico-sdk picotool_DIR=~/picopad-tc/picotool/picotool \
                  PICOPAD_LOADER=~/picopad-tc/LOADER.UF2
-          python3 tools/build_picopad.py --device --bmp build/picopad/title.ppm
+          python3 tools/build_picopad.py --device --bmp build/picopad/title.ppm --zip build/picopad-dev/bombernet-picopad.zip
           python3 tools/build_picopad.py --device --board pico2_w --out build/picopad-dev2
-          WIFI_SSID=ci python3 tools/build_picopad.py --device --wifi --out build/picopad-wifi
+          python3 tools/build_picopad.py --device --no-net --out build/picopad-nonet
       - uses: actions/upload-artifact@v4
         with:
           name: picopad
           path: |
             build/picopad-dev/GAME/
+            build/picopad-dev/bombernet-picopad.zip
             build/picopad-dev/bombernet.uf2
             build/picopad-dev2/bombernet.uf2
           retention-days: 14
