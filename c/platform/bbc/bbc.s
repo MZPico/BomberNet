@@ -15,6 +15,9 @@
         .set ACC_DRAW, 0x0d     ; ... and the CPU on it (X)
         .set SYSVIA, 0xfe40
         .set USRVIA, 0xfe60
+        .set ACIA, 0xfe08       ; the 6850: control/status, data (the RS423 port, tcp_modem.c)
+        .set BBC_RX, 0x0900     ; the RS423 receive ring, 1 KB: the MOS's buffers at $0900-$0CFF, free with the MOS
+        .set BBC_RX_END, 0x0d00 ; out ($0D00 is the filing system's NMI code: left alone)
 
 ; ---- the start: *RUN BOMBER (the MOS still in charge) ----
 ; Interrupts off until plat_init has its own; HAZEL paged in (the variables
@@ -95,14 +98,67 @@ bbc_irq:
         pha
         tya
         pha
-        lda SYSVIA+13           ; IFR
+        lda ACIA                ; the 6850 first: a byte every 520 us at 19200 baud, one register
+        bpl 9f                  ; (bit 7: its interrupt)
+        tax
+        and #0x20               ; an overrun: a byte lost before this one (counted)
+        beq 1f
+        inc bbc_rs_lost+1
+1:      txa
+        lsr a                   ; RDRF: a byte received (reading the data clears it, an overrun and DCD too)
+        bcc 2f
+        lda ACIA+1
+        ldy #0
+        sta (bbc_rs_rxp),y      ; at the head, a free place; the head moves on unless the ring is full
+        ldy bbc_rs_rxp
+        ldx bbc_rs_rxp+1
+        iny
+        bne 1f
+        inx
+        cpx #>BBC_RX_END
+        bne 1f
+        ldx #>BBC_RX
+1:      cpy bbc_rs_rx_tail
+        bne 1f
+        cpx bbc_rs_rx_tail+1
+        bne 1f
+        inc bbc_rs_lost         ; the ring full: the byte dropped (counted)
+        jmp 3f
+1:      sty bbc_rs_rxp
+        stx bbc_rs_rxp+1
+        jmp 3f
+2:      and #0x02               ; (status >> 1) bit 1: DCD lost (the cassette side's): data read to clear it
+        beq 3f
+        lda ACIA+1
+3:      lda bbc_rs_cr           ; the transmitter's interrupt on: TDRE, the next byte from the ring
+        and #0x20
+        beq 9f
+        lda ACIA
+        and #0x02
+        beq 9f
+        ldy bbc_rs_tx_tail
+        cpy bbc_rs_tx_head
+        beq 4f
+        lda bbc_rs_tx,y
+        sta ACIA+1
+        iny
+        sty bbc_rs_tx_tail
+        cpy bbc_rs_tx_head
+        bne 9f
+4:      lda bbc_rs_cr           ; the ring empty: the transmitter's interrupt off
+        and #0x9f
+        sta bbc_rs_cr
+        sta ACIA
+9:      lda SYSVIA+13           ; IFR
         and SYSVIA+14           ; enabled only
         sta irq_flags
         and #0x02
         beq 10f
         sta SYSVIA+13           ; CA1: a TV frame
         inc bbc_ticks
-        jsr bbc_us_fold
+        bne 1f
+        inc bbc_ticks_hi
+1:      jsr bbc_us_fold
 10:     lda irq_flags
         and #0x40
         beq 20f
@@ -372,8 +428,15 @@ bbc_rec_read:
 
 ; ---- variables the interrupt and the drawing use: low memory ----
         .section .data.bbc_low.vars,"aw",@progbits
-        .global bbc_ticks, bbc_tone_q, bbc_adc, bbc_us_acc, bbc_us_last, bbc_rec_buf, bbc_rec_bank, bbc_rec_off
+        .global bbc_ticks, bbc_ticks_hi, bbc_rs_cr, bbc_rs_rx_tail, bbc_rs_tx_head, bbc_rs_tx_tail, bbc_rs_lost
+        .global bbc_tone_q, bbc_adc, bbc_us_acc, bbc_us_last, bbc_rec_buf, bbc_rec_bank, bbc_rec_off
 bbc_ticks:      .byte 0
+bbc_ticks_hi:   .byte 0         ; (the high byte: tcp_modem.c's timeouts)
+bbc_rs_cr:      .byte 0x96      ; the ACIA's control register as written: RX interrupt, 8N1, /64 (bit 5: TX interrupt)
+bbc_rs_rx_tail: .short BBC_RX   ; the rings: head the next to write (bbc_rs_rxp), tail the next to read
+bbc_rs_lost:    .byte 0, 0      ; bytes received and lost: the ring full, the ACIA overrun (the network test reads them)
+bbc_rs_tx_head: .byte 0
+bbc_rs_tx_tail: .byte 0
 bbc_tone_q:     .byte 0, 0, 0   ; the tones' remaining 5 ms (voices 0-2)
 bbc_adc:        .byte 0x80, 0x80, 0x80, 0x80   ; the ADC's channels (high bytes): the sticks centred
 adc_ch:         .byte 0
@@ -403,3 +466,14 @@ fr_y:           .zero 1
 fr_m:           .zero 1
 fr_g:           .zero 2
 fr_s:           .zero 2
+
+; the RS423 transmit ring (tcp_modem.c): 256 bytes, a byte index; in HAZEL,
+; which the interrupt reaches whatever ACCCON's X bit says (the receive ring:
+; BBC_RX)
+        .section .bss.bbc_rs,"aw",@nobits
+        .global bbc_rs_tx
+bbc_rs_tx:      .zero 256
+
+        .section .zp.data.bbc,"aw",@progbits
+        .global bbc_rs_rxp
+bbc_rs_rxp:     .short BBC_RX   ; the receive ring's head (the interrupt's (zp),y)

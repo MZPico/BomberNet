@@ -70,7 +70,8 @@ extern uint16_t bbc_rec_off;
 static const uint8_t player_colours[MAX_PLAYERS] = {2, 3, 7, 4};   /* the MZ's: green, yellow, white, blue */
 
 /* ---- the microsecond clock: the user VIA's T2 (bbc.s) ---- */
-#ifdef BBC_TEST
+#if defined(BBC_TEST) || defined(BBC_NETTIME)
+#define BBC_TIMED 1
 static uint32_t bbc_us(void) {
   uint32_t v;
   SEI();
@@ -79,11 +80,20 @@ static uint32_t bbc_us(void) {
   CLI();
   return v;
 }
+static uint32_t t_start;
+#endif
+#ifdef BBC_TEST
 #include "rec_data.h"                     /* the recording's header and length (tools/build_bbc.py --test) */
 #define REC_PER_BANK 2730u                /* records of 6 bytes in a 16 KB sideways RAM bank (from bank 5 on) */
+#define TIMED_FRAMES REC_FRAMES
 static uint16_t rec_n, frames;
-static uint32_t t_start, t_flush_start;
-/* read by tools/bbc_test.py through MAME once done is 0x5a (the machine then stops) */
+static uint32_t t_flush_start;
+#else
+#define TIMED_FRAMES 0xffffu              /* BBC_NETTIME: every game frame (tools/bbc_match.py reads the figures) */
+#endif
+#ifdef BBC_TIMED
+/* read by tools/bbc_test.py through MAME once done is 0x5a (the machine then stops); BBC_NETTIME, a network
+ * build's frames timed: by tools/bbc_match.py at any time (done, bad and the mismatch unused) */
 __attribute__((used, section(".data.bbc_low.test"))) struct {
   uint8_t done;                           /* 0x5a: finished (a value the memory had not before the program loaded) */
   uint8_t bad;                            /* 1: a hash differed */
@@ -193,8 +203,8 @@ uint8_t plat_break(void) {
 static uint8_t last_tick;
 
 void plat_frame_sync(void) {                    /* 60 ms: 3 TV frames */
-#ifdef BBC_TEST
-  if (t_start && bbc_test.n < REC_FRAMES) {
+#ifdef BBC_TIMED
+  if (t_start && bbc_test.n < TIMED_FRAMES) {
     uint32_t w = bbc_us() - t_start;
     uint16_t q = (uint16_t)(w >> 8);            /* about 1/4 ms (256 us) */
     bbc_test.work += w;
@@ -208,7 +218,7 @@ void plat_frame_sync(void) {                    /* 60 ms: 3 TV frames */
   do input_hold();                              /* the keys pressed meanwhile (core/input.c), also after a late */
   while ((uint8_t)(bbc_ticks - last_tick) < 3); /* frame, which does not wait */
   last_tick = bbc_ticks;
-#ifdef BBC_TEST
+#ifdef BBC_TIMED
   if (!title_mode) t_start = bbc_us();         /* the frame's work: from here to the next sync, the next flush included */
 #endif
 }

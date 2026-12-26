@@ -1,0 +1,222 @@
+/* tcp.h over a Wi-Fi modem on the BBC Master's RS423 port (docs/port-bbc.md):
+ * an ESP8266 or ESP32 with Hayes firmware (Zimodem, stardot's esp8266_modem,
+ * FreeFi-232 and the like) that dials a TCP connection, ATDT host:port, and
+ * is then a plain byte stream both ways until "+++" and ATH; the commands of
+ * the Atari ST's and the PC's (c/platform/atarist/tcp_modem.c,
+ * c/platform/pc/tcp_modem.c). The port runs at 19200 bps, 8N1; the modem is
+ * to be set to the same speed, and telnet translation off (ATNET0 is sent: a
+ * telnet modem doubles every 0xff byte, which the binary messages are full
+ * of). RTS/CTS: the 6850 sends only while CTS is low (a cable without it
+ * ties it low, docs/setup/bbc-master.md); RTS is held low (ready) all along.
+ *
+ * The MOS is out (plat_bbc.c): the 6850 ACIA ($FE08) is driven by our own
+ * interrupt both ways (bbc.s): what comes in goes to a ring of 1 KB (the
+ * MOS's buffers at $0900-$0CFF, free with the MOS out: about half a second
+ * of the line, as long as the game's longest stretches without a read, a
+ * screen drawn anew or a stage's map), what goes out from a ring of 256, so
+ * the game neither loses bytes nor waits for the line. The serial ULA ($FE10) selects the RS423 side and
+ * 19200 baud both ways. Times: the vertical sync's 50 Hz ticks
+ * (bbc_ticks, bbc_ticks_hi). Where nothing answers AT there is no waiting,
+ * and the game plays locally. */
+#include <stdint.h>
+#include <string.h>
+#include "tcp.h"
+
+#define REG(a) (*(volatile uint8_t *)(a))
+#define ACIA_CR REG(0xfe08)
+#define SERPROC REG(0xfe10)
+#define CR_RX 0x96                /* RX interrupt, RTS low, TX interrupt off, 8N1, /64 */
+#define CR_TX 0x20                /* the TX interrupt on (bits 6-5 01: RTS low) */
+#define SEI() __asm__ volatile ("sei")
+#define CLI() __asm__ volatile ("cli")
+
+extern volatile uint8_t bbc_ticks, bbc_ticks_hi;
+extern volatile uint8_t bbc_rs_cr, bbc_rs_tx_head, bbc_rs_tx_tail, bbc_rs_tx[256];
+extern volatile uint8_t *volatile bbc_rs_rxp;       /* the receive ring's head (the interrupt's) */
+extern volatile uint8_t *volatile bbc_rs_rx_tail;   /* its tail: the next to read */
+extern volatile uint8_t bbc_rs_lost[2];             /* bytes lost: the ring full, the ACIA overrun */
+#define RX ((volatile uint8_t *)0x0900)
+#define RX_END ((volatile uint8_t *)0x0d00)
+uint16_t bbc_modem_tx, bbc_modem_rx;      /* bytes each way, for the network test (tools/bbc_match.py) */
+
+static uint8_t online, have_modem, heard;  /* heard: any byte at all came in (since it was cleared) */
+static uint8_t nc_at;                     /* online: how much of "\r\nNO CARRIER\r\n" the last bytes matched (it ends the call) */
+
+static uint16_t ticks(void) {             /* 50 Hz */
+  uint8_t lo, hi;
+  do { hi = bbc_ticks_hi; lo = bbc_ticks; } while (hi != bbc_ticks_hi);
+  return (uint16_t)(lo | hi << 8);
+}
+
+static volatile uint8_t *rx_head(void) {  /* the interrupt's head, read whole */
+  volatile uint8_t *h;
+  SEI(); h = bbc_rs_rxp; CLI();
+  return h;
+}
+static void rx_set_tail(volatile uint8_t *t) {   /* (whole: the interrupt compares it with its head) */
+  if (t == RX_END) t = RX;
+  SEI(); bbc_rs_rx_tail = t; CLI();
+}
+
+static int16_t rx_byte(void) {            /* a byte waiting, or -1 */
+  volatile uint8_t *t = bbc_rs_rx_tail;
+  uint8_t b;
+  if (t == rx_head()) return -1;
+  b = *t;
+  rx_set_tail(t + 1);
+  heard = 1;
+  return b;
+}
+
+static int16_t rx_peek(void) { return bbc_rs_rx_tail == rx_head() ? -1 : *bbc_rs_rx_tail; }
+
+static void tx(const uint8_t *s, uint16_t n) {   /* into the ring, the transmitter's interrupt on */
+  while (n) {
+    uint8_t h = bbc_rs_tx_head;
+    if ((uint8_t)(h + 1) == bbc_rs_tx_tail) continue;   /* the ring full: the interrupt is emptying it */
+    bbc_rs_tx[h] = *s++;
+    bbc_rs_tx_head = (uint8_t)(h + 1);
+    n--;
+    if (!(bbc_rs_cr & CR_TX)) {
+      SEI();
+      bbc_rs_cr = CR_RX | CR_TX;
+      ACIA_CR = CR_RX | CR_TX;            /* it interrupts at once, empty */
+      CLI();
+    }
+  }
+}
+static void tx_str(const char *s) { tx((const uint8_t *)s, (uint16_t)strlen(s)); }
+
+static void quiet(uint8_t t50) {          /* nothing sent for a while (the "+++" guard time), what comes in dropped */
+  uint16_t t = ticks();
+  while ((uint16_t)(ticks() - t) < t50) rx_byte();
+}
+
+/* a line from the modem within the timeout: 1 and the line (without its
+ * CR LF), or 0. Blank lines are skipped. */
+static uint8_t line(char *out, uint8_t max, uint16_t t50) {
+  uint16_t t = ticks();
+  uint8_t n = 0;
+  while ((uint16_t)(ticks() - t) < t50) {
+    int16_t c = rx_byte();
+    if (c < 0) continue;
+    if (c == '\r' || c == '\n') {
+      if (n) { out[n] = 0; return 1; }
+      continue;
+    }
+    if (n < max - 1) out[n++] = (char)c;
+  }
+  return 0;
+}
+
+/* a command, then its answer: 0 OK, 1 ERROR, 2 nothing (other lines, the
+ * command's echo among them, skipped) */
+static uint8_t command(const char *cmd, uint16_t t50) {
+  char l[24];
+  uint16_t t = ticks(), e;
+  tx_str(cmd); tx_str("\r");
+  while ((e = (uint16_t)(ticks() - t)) < t50) {
+    if (!line(l, sizeof(l), (uint16_t)(t50 - e))) break;
+    if (!strcmp(l, "OK")) return 0;
+    if (!strcmp(l, "ERROR")) return 1;
+  }
+  return 2;
+}
+
+static void escape(void) {                /* online -> command mode: a second's quiet, "+++", a second's quiet */
+  quiet(55);
+  tx_str("+++");
+  quiet(55);
+}
+
+uint8_t tcp_present(void) {
+  static uint8_t done;
+  if (done) return have_modem;
+  done = 1;
+  SEI();
+  SERPROC = 0x40;                         /* the RS423 side, 19200 baud both ways */
+  ACIA_CR = 0x03;                         /* a master reset */
+  bbc_rs_rxp = bbc_rs_rx_tail = RX;
+  bbc_rs_tx_head = bbc_rs_tx_tail = 0;
+  bbc_rs_cr = CR_RX;
+  ACIA_CR = CR_RX;
+  CLI();
+  tx_str("\r");
+  quiet(5);
+  heard = 0;
+  if (command("AT", 50) == 0) have_modem = 1;   /* 1 s: a modem answers in milliseconds, its emulation on a busy PC may not */
+  else if (heard) {                       /* something answered, not OK: perhaps a modem still online from before (its */
+    escape();                             /* far end got our AT): out of it, and again. Silence: no modem, no waiting */
+    command("ATH", 50);
+    have_modem = command("AT", 25) == 0;
+  }
+  if (have_modem) {
+    command("ATE0", 25);                  /* no echo */
+    command("ATNET0", 25);                /* no telnet (an ERROR where the firmware has no such setting) */
+  }
+  return have_modem;
+}
+
+uint8_t tcp_open(const char *host, uint16_t port) {
+  char cmd[64], l[24], *p;
+  uint16_t t;
+  uint8_t i;
+  if (!have_modem) return 1;
+  tcp_close();
+  strcpy(cmd, "ATDT");                    /* ATDThost:port (no printf: its code is 2 KB) */
+  p = cmd + 4;
+  for (i = 0; host[i] && i < 46; i++) *p++ = host[i];
+  *p++ = ':';
+  { char d[5]; uint8_t k = 0; do { d[k++] = (char)('0' + port % 10); port /= 10; } while (port); while (k) *p++ = d[--k]; }
+  *p++ = '\r'; *p = 0;
+  tx_str(cmd);
+  t = ticks();
+  while ((uint16_t)(ticks() - t) < 1000) {   /* 20 s */
+    if (!line(l, sizeof(l), 50)) continue;
+    if (!strncmp(l, "CONNECT", 7)) {   /* the line ends with CR LF, and line() stopped at the CR: */
+      uint16_t w = ticks();             /* the LF is no data (it would put the HTTP reply a byte out) */
+      while ((uint16_t)(ticks() - w) < 3 && rx_peek() < 0) ;
+      if (rx_peek() == '\n') rx_byte();
+      online = 1; nc_at = 0;
+      return 0;
+    }
+    if (!strcmp(l, "NO CARRIER") || !strcmp(l, "ERROR") || !strcmp(l, "BUSY") || !strcmp(l, "NO ANSWER")) return 4;
+  }
+  return 4;
+}
+
+uint8_t tcp_send(const uint8_t *buf, uint16_t n) {
+  if (!online) return 1;
+  bbc_modem_tx += n;
+  tx(buf, n);
+  return 0;
+}
+
+/* The bytes straight from the ring, each matched against "NO CARRIER" by one
+ * compare (a matcher's state, as the PC's) */
+int16_t tcp_recv(uint8_t *buf, uint16_t max) {
+  static const char nc[15] = "\r\nNO CARRIER\r\n";
+  uint16_t n = 0;
+  volatile uint8_t *t = bbc_rs_rx_tail, *h = rx_head();
+  uint8_t c, at = nc_at;
+  if (!online) return -1;
+  while (n < max && t != h) {
+    c = *t++;
+    if (t == RX_END) t = RX;
+    buf[n++] = c;
+    if (c == (uint8_t)nc[at]) {
+      if (++at == 14) { rx_set_tail(t); online = 0; return -1; }   /* the far end closed: the modem is back in command mode */
+    } else at = (uint8_t)(c == '\r');   /* the pattern's only repeat is its first byte */
+  }
+  rx_set_tail(t); nc_at = at;
+  if (n) heard = 1;
+  bbc_modem_rx += n;
+  return (int16_t)n;
+}
+
+void tcp_close(void) {
+  if (!online) return;
+  escape();
+  command("ATH", 100);
+  online = 0;
+}

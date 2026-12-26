@@ -79,8 +79,8 @@ def check_c64(d):
 
 
 BBC_STACK = 0xE000 - 1024   # the Master's variables in HAZEL ($C000-$DFFF), the soft stack down from $E000: 1 KB kept
-BBC_LOW_SPARE = 1024        # free in low memory ($0E00-$2FFF), where the interrupt's code must be: step 2's RS423
-                            # driver (docs/port-bbc.md)
+BBC_LOW_SPARE = 1024        # free in low memory ($0E00-$2FFF), where the interrupt's code must be (and what the shadow
+                            # screen's drawing reads): room kept for it to grow (step 2's RS423 driver is in, docs/port-bbc.md)
 
 
 def check_bbc(d):
