@@ -32,7 +32,7 @@ ROM = os.path.expanduser(os.environ.get('ESPUNAPI_ROM', '~/src/msx-roms/ESPUNAPI
 HP = 16
 # the keyboard matrix: (row, bit)
 KEYS = {'SPACE': (8, 0x01), 'RIGHT': (8, 0x80), 'LEFT': (8, 0x10), 'UP': (8, 0x20), 'DOWN': (8, 0x40),
-        'ESC': (7, 0x04), 'RETURN': (7, 0x80)}
+        'ESC': (7, 0x04), 'BREAK': (7, 0x04), 'RETURN': (7, 0x80)}
 NAMES = {'fire': 'SPACE', 'walk': 'RIGHT', 'right': 'RIGHT', 'left': 'LEFT', 'up': 'UP', 'down': 'DOWN', 'break': 'ESC'}
 VARS = {'title_mode': 1, 'state_hash': 2, 'frame_no': 2, 'menu_net': 1, 'menu_mode': 1, 'menu_players': 1, 'menu_local': 1,
         'net_code': 4, 'net_active': 1, 'net_abort': 1, 'net_slot': 1, 'net_delay': 1, 'net_table': 4, 'net_total': 1,

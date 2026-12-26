@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Different machines in one lasting room (docs/rooms-design.md): a Sharp
 MZ-800, a ZX Spectrum, an Amstrad CPC, a Commodore 64, an Amiga, an Atari ST, a BBC Master,
-a PC, the browser, any two to four of them.
+an MSX, a PC, the browser, any two to four of them.
 
 The MZ runs in mz800emu with its MZPico card emulated (JSON-lines TCP to the
 relay), the Spectrum in tools/zxemu.py with a Spectranet and the CPC in
@@ -11,7 +11,7 @@ by side, one TV frame each in turn, and compares their state hashes. The
 C64 runs in VICE with a WiC64 (tools/vice.py), in real time on its own: its
 TV frame is 20 ms of waiting, and it stands still while it is read.
 
-  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web, bbc, apple2, picopad; default mz zx
+  tools/crossplay.py [steps] [host] [joiner ...]   machines: mz, zx, cpc, esp, next, c64, amiga, st, pc, web, bbc, apple2, picopad, msx; default mz zx
                                                (esp: build/zx128, an eLeMeNt with its ESP-01;
                                                 next: the same build on a ZX Spectrum Next)
                                                (the second argument alone: mz or zx hosts the other)
@@ -489,6 +489,34 @@ class BBCMaster:
     def close(self): self.m.close()
 
 
+class MSXDos:
+    """openMSX (an MSX1 by default, headless) with the SM-X Wi-Fi and the ESPUNAPI ROM, BOMBER.COM on an MSX-DOS
+    disk (tools/msx_match.py's MSX), running in real time: its memory read and written through a Tcl script (a
+    dump every 5th TV frame; every game frame's hash logged), its keys openMSX's. A cut: openMSX stopped
+    (SIGSTOP), its connection open."""
+    kind = 'MSX'
+    realtime = True                                  # (read at its own pace: the cut's frames compared within its lead)
+    made = 0                                         # (each one its own folder, also with $TASK: msx msx, side by side)
+
+    def __init__(self):
+        import msx_match
+        n = MSXDos.made; MSXDos.made += 1
+        self.m = msx_match.MSX('host' if HOST == 'msx' and n == 0 else f'join{n}', relay=f'127.0.0.1:{WS_PORT}')
+        self.flushes = self.m.flushes
+        self.frozen = False
+
+    def rd(self, n, k=1): return self.m.rd(n, k)
+    def r8(self, n): return self.m.r8(n)
+    def r16(self, n): return self.m.r16(n)
+    def wr(self, n, bs): self.m.wr(n, bs)
+    def tv_frame(self):
+        if not self.frozen: self.m.tv_frame()
+    def press(self, k): self.m.press(k)
+    def release(self, k): self.m.release(k)
+    def freeze(self): self.m.cut(); self.frozen = True
+    def close(self): self.m.close()
+
+
 class Picopad:
     """The Picopad's desktop build (tools/build_picopad.py), headless in real time, driven through its test hooks
     (c/platform/picopad/ctl.c, tools/picopad_ctl.py): its variables read and written as in memory, its buttons
@@ -680,7 +708,7 @@ class AppleII:
 
 
 MACHINES = {'mz': MZ, 'zx': Spectrum, 'cpc': Amstrad, 'esp': Element, 'next': Next, 'c64': Commodore, 'amiga': Amiga, 'st': AtariST, 'pc': IBMPC, 'web': WebPage, 'bbc': BBCMaster, 'apple2': AppleII,
-            'picopad': Picopad}
+            'picopad': Picopad, 'msx': MSXDos}
 host = MACHINES[HOST]()
 joins = [MACHINES[j]() for j in JOINS]
 everyone = (host, *joins)
@@ -696,7 +724,7 @@ LEAVE = os.environ.get('LEAVE') == '1'
 LIST = os.environ.get('LIST', '')
 CUT_AT = int(os.environ.get('CUT_AT', 0))
 FORFEIT_AT = int(os.environ.get('FORFEIT_AT', 0))   # the last joiner leaves the match there (BREAK: a forfeit, its BYE)
-READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC', 'BBC', 'APPLE', 'PICOPAD')          # the lobby's lines read from memory
+READABLE = ('MZ', 'ZX', 'ESP', 'NEXT', 'CPC', 'BBC', 'APPLE', 'PICOPAD', 'MSX')          # the lobby's lines read from memory
 
 
 def code_of(m): return bytes(m.rd('_net_code', 4) or b'    ')
@@ -1017,6 +1045,8 @@ for m in everyone:
     elif m.kind == 'CPC': m.c.screenshot('build/cross_cpc.png')
     elif m.kind == 'WEB': m.t.screenshot('build/cross_web.png')
     elif m.kind == 'BBC': m.m.snap(); time.sleep(0.5)          # (MAME's: build/bbc/match_<role>/snap)
+    elif m.kind == 'MSX':
+        if not m.frozen: m.m.snap()                          # (build/msxnet/match_<task>_<role>/screen.png)
     elif m.kind == 'APPLE': m.a.screenshot(f'build/cross_apple2_{nm(m).split()[-1].lower()}.png')
     elif m.kind == 'PICOPAD':
         if not m.frozen:   # (named by the task too: tools/ci/test_picopad.sh runs matches side by side in one tree)
