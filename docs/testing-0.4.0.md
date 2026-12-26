@@ -23,14 +23,19 @@ report from a real one is worth a lot, even "it does not start":
 - **MSX** (64 KB, MSX-DOS): `bombernet-0.4.0-rc7-msx.com`, with a network
   interface that has TCP/IP UNAPI ([guide](setup/msx.md));
 - **Apple IIe, IIc, IIgs** (64 KB): `bombernet-0.4.0-rc7-apple2.po`, with a
-  FujiNet ([guide](setup/apple2.md));
+  FujiNet ([guide](setup/apple2.md)). It boots from the FujiNet or a hard
+  disk card, not from a 5.25" floppy. Only the IIe has been tested, in an
+  emulator; the IIc and the IIgs have not been tried at all, and the game
+  may not start there or may run at the wrong speed;
 - **BBC Master 128:** `bombernet-0.4.0-rc7-bbc-master.ssd`, with a Wi-Fi
   modem on the RS423 port ([guide](setup/bbc-master.md));
 - **Picopad Wifi or Pro:** `bombernet-0.4.0-rc7-picopad.zip`, with its own
-  Wi-Fi ([guide](setup/picopad.md)). It has never run on a real Picopad.
+  Wi-Fi, whose name and password go in the file `BOMBER/WIFI.TXT` on the SD
+  card ([guide](setup/picopad.md)). It has never run on a real Picopad.
 
-On the other machines, the lives count in your own entry of the status line
-no longer flickers in a network match.
+On the machines from before, the lives count in your own entry of the status
+line, which could flicker in a network match (Atari ST, Amiga, PC, MZ-800,
+Spectrum), is now steady.
 
 **rc7 plays with rc6 and rc5** (the same build): update when you like.
 
@@ -222,7 +227,10 @@ Please try:
     the NETWORK row find your network device, and does a match with another
     machine run at full speed to its end? Leave a match and join another:
     does the second one connect too? Please name the exact model and the
-    network device in your report.
+    network device in your report. BREAK is ESC on the MSX, the Apple II and
+    the BBC Master (its ESCAPE key), and B on the Picopad. On the MSX and the
+    BBC Master set the title's JOYSTICK row first, or the sticks do nothing.
+    A Picopad has one player, and without the network it plays co-op only.
 19. **The status line** (from rc7 on): in a network match, does the lives
     count in your own entry stay steady?
 
