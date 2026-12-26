@@ -221,7 +221,7 @@ groups (more hits), fewer bytes through the port.
 | 1 | Local play: `c/platform/msx/` (tables, the SCREEN 2 flush, keys, sticks, PSG, frame), the CMake target, the replays in openMSX, the CI's build and size check | done (section 6), PR #158 |
 | 1b | Speed: the flush, the interrupt routine; the replays in CI | done (section 6), the same PR |
 | 2a | **TCP/IP UNAPI**, its own PR, designed for the MSX1 64 KB from the start: discovery through EXTBIO (FFCAh, with ARG at F847h), ROM implementations through `CALSLT` with the call stub outside page 1, optionally the RAM-helper path; a `tcp.h` under `netdev_soft.c` and `ws.c`. Tested in openMSX 22.0 or later with `-ext smxwifi` (DucaSP's free ESPUNAPI ROM, the emulated ESP32 on the host's sockets) on an **MSX1** configuration (the extension in slot 1 or 2: the ESP ROM "doesn't always work on slot 0 on MSX1") and on an MSX2 one | done (section 9); the RAM-helper path not yet |
-| 2b | Only what the MSX1 still lacks after 2a, a second PR: if the UNAPI ROM cannot run on an MSX1 at all, e.g. an RS-232C interface with a Hayes Wi-Fi modem (as `c/platform/pc`'s and `c/platform/atarist`'s modem backends) | decided |
+| 2b | Only what the MSX1 still lacks after 2a, a second PR: if the UNAPI ROM cannot run on an MSX1 at all, e.g. an RS-232C interface with a Hayes Wi-Fi modem (as `c/platform/pc`'s and `c/platform/atarist`'s modem backends) | left out for now (the owner, 26 December 2026): 2a covers the MSX1 (the ESP UNAPI ROM in slot 1 or 2); taken up only if someone asks for it |
 | 3 | Cross-play with the other machines through the relay; SCREEN 5 for the MSX2; real hardware with a tester | |
 
 What step 2 must keep, and step 1 keeps already:
