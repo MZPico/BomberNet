@@ -32,7 +32,8 @@ c = os.path.join(ROOT, 'c')
 p = f'{c}/platform/apple2'
 HOT = os.environ.get('A2_HOT', '' if NET else 'game enemy bomb player').split()   # the game's busiest code at -O2 (time over room)
 src = [f'{c}/core/{n}.c' for n in ('bomber', 'netplay', 'data', 'map', 'game', 'input', 'video', 'enemy', 'bomb', 'player') if n not in HOT]
-if NET: flags += ['-DA2_COMPACT']           # the screen bytes in 2.5 KB (apple2.s, plat_apple2.c)
+COMPACT = NET or os.environ.get('A2_COMPACT') == '1'   # (A2_COMPACT=1: the network build's screen bytes in a plain build, to time it)
+if COMPACT: flags += ['-DA2_COMPACT']           # the screen bytes in 2.5 KB (apple2.s, plat_apple2.c)
 src += [f'{p}/plat_apple2.c', f'{p}/tables.c'] + ([] if NET else [f'{c}/common/netdev_none.c'])
 inc = [f'-I{c}/core', f'-I{c}/common', f'-I{p}']
 CC = f'{SDK}/bin/mos-apple2-clang'
@@ -42,12 +43,12 @@ r = subprocess.run([CC, '-c', '-Wa,--defsym,CPU_POLL=1', f'{c}/cpu/6502/loops.s'
 if r.returncode: sys.exit(r.stderr[-4000:])
 src.append(lo)
 ao = os.path.join(out, 'apple2.o')
-r = subprocess.run([CC, '-c', *(['-Wa,--defsym,A2_COMPACT=1'] if NET else []), f'{p}/apple2.s', '-o', ao], capture_output=True, text=True)
+r = subprocess.run([CC, '-c', *(['-Wa,--defsym,A2_COMPACT=1'] if COMPACT else []), f'{p}/apple2.s', '-o', ao], capture_output=True, text=True)
 if r.returncode: sys.exit(r.stderr[-4000:])
 src.append(ao)
 for n in HOT:                             # (LTO objects still: compiled at -O2, linked with the rest)
     ho = os.path.join(out, f'hot_{n}.o')
-    r = subprocess.run([CC, *[f for f in flags if not f.startswith('-O')], '-O2', *inc, '-c', f'{c}/core/{n}.c', '-o', ho], capture_output=True, text=True)
+    r = subprocess.run([CC, *[f for f in flags if not f.startswith('-O')], os.environ.get('A2_HOT_OPT', '-O2'), *inc, '-c', f'{c}/core/{n}.c', '-o', ho], capture_output=True, text=True)
     if r.returncode: sys.exit(r.stderr[-4000:])
     src.append(ho)
 if NET:                                   # plain objects, named for apple2.ld: the language card's RAM
@@ -64,7 +65,7 @@ src.append(mo)
 elf = os.path.join(out, name + '.elf'); binf = os.path.join(out, name + '.bin')
 lay = os.path.join(out, name + '_layout'); os.makedirs(lay, exist_ok=True)
 with open(os.path.join(lay, 'apple2_layout.ld'), 'w') as f:     # (apple2.ld INCLUDEs it)
-    f.write('    .lowfree (NOLOAD) : { *(.bss.map_layer) } >lowfree\n    __lowfree_used = 1;\n' if NET else '')
+    f.write('    .lowfree (NOLOAD) : { *(.bss.map_layer) } >lowfree\n    __lowfree_used = 1;\n' if COMPACT else '')
 r = subprocess.run([CC, *flags, *inc, *src, '-o', binf, '-Wl,--gc-sections', '-Wl,--wrap=composite_frame', '-Wl,--wrap=mark_tile', '-Wl,--wrap=mark_blast', '-Wl,--wrap=mark_rows', '-Wl,--no-check-sections', f'-Wl,-L,{lay}', '-T', f'{p}/apple2.ld', '-Wl,--Map=' + os.path.join(out, name + '.map')],
                    capture_output=True, text=True)
 if r.returncode: sys.exit(r.stderr[-4000:])
