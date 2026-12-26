@@ -42,7 +42,7 @@ def P(plats, aspects=ASPECTS):
     return {f'{p}/{a}' for p in ([plats] if isinstance(plats, str) else plats) for a in ([aspects] if isinstance(aspects, str) else aspects)}
 
 
-SOFTNET = ['zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'picopad', 'bbc', 'apple2', 'host']   # c/common/netdev_soft.c's (the MZ-800: its card)
+SOFTNET = ['zx', 'cpc', 'msx', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'picopad', 'bbc', 'apple2', 'host']   # c/common/netdev_soft.c's (the MZ-800: its card)
 WS = [p for p in SOFTNET if p != 'web']                                        # c/common/ws.c's (the browser: ws_web.c)
 TESTBUILD = ['atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc', 'picopad']   # their replay builds take c/common/netdev_none.c (--test)
 
@@ -60,8 +60,8 @@ RULES = [
      'the software network device: the builds and matches of the machines with it (not the MZ-800, not the replays)'),
     (r'^c/common/ws\.c$', P(WS, ['build', 'net']) | {'lint'}, 'WebSocket over TCP: the builds and matches of the machines with it (not the browser, the MZ-800)'),
     (r'^c/common/(netdev_card\.c|uc\.h)$', P('mz') | P('host', 'build') | {'lint'}, "the MZ-800's network card (and the host simulator's stub)"),
-    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['apple2', 'picopad', 'msx'], 'build') | P('msx', 'replay') | {'lint'},
-     'no network: the replay builds (and the Apple II\'s and the MSX\'s, until their step 2; the Picopad\'s --no-net)'),
+    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['apple2', 'picopad'], 'build') | {'lint'},
+     'no network: the replay builds (and the Apple II\'s, until its step 2; the Picopad\'s --no-net)'),
     # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
     (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web', 'picopad']), "the Amiga's tables: the ST, PC, browser and Picopad builds too"),
@@ -89,7 +89,7 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^make_st_disk\.py$', {'st', 'pc'}),         # the PC's disk image too (build_pc.py --img)
     (r'^(lockstep_zx|replay_zx|next_|zx128_|zx_|make_zx|fusex)|^ci/zesarux', {'zx'}),
     (r'^(cpcemu|lockstep_cpc|replay_cpc|make_cpc)', {'cpc'}),
-    (r'^(replay_msx|make_msx|openmsx)', {'msx'}),
+    (r'^(replay_msx|make_msx|openmsx|msx_)', {'msx'}),
     (r'^(replay\.py|lockstep_test\.py)$', {'mz'}),
     (r'^(c64|make_c64|build_c64)', {'c64'}),
     (r'^(atari|make_atari|build_atari)', {'atari'}),
@@ -160,7 +160,8 @@ JOBS = {
                                                                       # the matches (BBC_NETTIME: build/bbcnt, its size checked)
         'apple2': J('apple2', RN, ['recordings', 'tools/ci/applewin.sh', 'tools/ci/applewin_fn.sh', 'tools/apple2/', 'tools/ci/par.py',
                                     APT, RELAY, RETRY]),   # every recording, PAL and NTSC; matches over the fake FujiNet
-        'msx': J('msx', 'replay', ['recordings', 'tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh', 'tools/ci/par.py', APT, RETRY, *Z80B]),   # every recording, in openMSX
+        'msx': J('msx', RN, ['recordings', 'tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh', 'tools/ci/msx_roms.sh', 'tools/ci/par.py',
+                             'tools/ci/with_relay.sh', APT, RETRY, *Z80B]),   # every recording, in openMSX; the matches
         'cross': [(J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'web pc'}),   # each one hosting
                   (J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'pc web'}),
                   (J(['web', 'picopad', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'picopad web'}),

@@ -73,9 +73,9 @@ check('the Amiga tables: ST, PC, browser, Picopad too', touches('c/platform/amig
 check('an Amiga header: ST, PC, browser, Picopad too', touches('c/platform/amiga/tables.h'), P({'amiga', 'st', 'pc', 'web', 'picopad'}))
 check('the Amiga code alone', touches('c/platform/amiga/plat_amiga.c'), P({'amiga'}))
 check('the MZ tables: the host too', runs(['c/platform/mz/tables.c']) >= {'build.host', 'test.portable', 'build.z80:MZ-800'}, True)
-check('MSX', runs(['c/platform/msx/plat_msx.c', 'tools/replay_msx.py', 'tools/openmsx.py', 'tools/make_msx_tables.py']),
+check('MSX', runs(['c/platform/msx/plat_msx.c', 'c/platform/msx/tcp_unapi.c', 'tools/replay_msx.py', 'tools/openmsx.py', 'tools/make_msx_tables.py', 'tools/msx_match.py']),
       {'build.lint', 'build.z80:MSX', 'emulators.msx'})
-check('the openMSX and MSX-DOS scripts: the MSX replays', runs(['tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh']), {'emulators.msx'})
+check('the openMSX, MSX-DOS and ROM scripts: the MSX replays and matches', runs(['tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh', 'tools/ci/msx_roms.sh']), {'emulators.msx'})
 check('lint on Z80 platform code', 'build.lint' in runs(['c/platform/zx/plat_zx.c']), True)
 check('lint on the CPU code', 'build.lint' in runs(['c/cpu/z80/loops.c']), True)
 check('no lint for the Amiga', 'build.lint' in runs(['c/platform/amiga/plat_amiga.c']), False)
@@ -103,7 +103,7 @@ check('main after a docs pull request: everything', without(full, plan('emulator
 emu_matches = {'emulators.pc', 'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'} | cross_all | {
     'emulators.mz:replays and a match'}
 check('the relay: the jobs that start one, no build, no replay alone', runs(['relay/relay.py']),
-      {'test.relay', 'test.z80'} | emu_matches)
+      {'test.relay', 'test.z80', 'emulators.msx'} | emu_matches)
 check('the relay: its packages, its names alike', runs(['relay/requirements.txt']) == runs(['relay/names.json']) == runs(['relay/relay.py']), True)
 check("the relay's tests: the relay job", runs(['relay/test_relay.py', 'relay/test_rooms.py']), {'test.relay'})
 check('dm4.bnr: every replay, the emulators too, the BUILD_ID check', runs(['tests/recordings/dm4.bnr']), {
@@ -123,8 +123,8 @@ check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['
       == {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('test_relay.sh: the relay job', runs(['tools/ci/test_relay.sh', 'tools/ci/softnet.sh']), {'test.relay'})
 check('par.py: the BBC replays and matches too', 'emulators.bbc' in runs(['tools/ci/par.py']), True)
-check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.apple2', 'emulators.msx'} == runs(['tools/ci/with_relay.sh']) ==
-      {'test.relay', 'test.z80', 'emulators.bbc', 'test.picopad'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
+check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.apple2'} == runs(['tools/ci/with_relay.sh']) ==
+      {'test.relay', 'test.z80', 'emulators.bbc', 'test.picopad', 'emulators.msx'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('build_z80.sh: the tests that build Z80 code', runs(['tools/ci/build_z80.sh']),
       {'test.z80', 'emulators.msx'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']})
 check('the z88dk wrapper: the Z80 builds too', runs(['tools/ci/z88dk/z88dk.zcc']) >= runs(['tools/ci/build_z80.sh']) | {
@@ -152,7 +152,7 @@ check('netdev_soft.c: the soft-network builds and matches', softnet >= {
     'build.lint', 'build.z80:ZX Spectrum 48K', 'build.z80:Amstrad CPC', 'build.mos:Atari XL/XE', 'build.mos:Commodore 64',
     'build.amiga', 'build.st', 'build.pc', 'build.web', 'test.portable', 'test.relay', 'test.z80', 'emulators.pc',
     'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.mz:mz zx', 'emulators.mz:cpc zx',
-    'build.mos:BBC Master', 'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2'} | cross_all, True)
+    'build.mos:BBC Master', 'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.z80:MSX', 'emulators.msx'} | cross_all, True)
 check('ws.c: not the browser (ws_web.c)', runs(['c/common/ws.c']) & {'build.web', 'emulators.web', 'test.web'}, set())
 check('ws.h, tcp.h: as netdev_soft.c (ws_web.c includes them)', runs(['c/common/ws.h']) == runs(['c/common/tcp.h']) == softnet, True)
 check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev_card.c']), {
@@ -160,7 +160,7 @@ check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev
     f'emulators.mz:{e["test"]}' for m, e in JOBS['emulators']['mz'] if 'mz/net' in m})
 check('netdev_none.c: the replay builds and the lint', runs(['c/common/netdev_none.c']), {
     'build.lint', 'test.web', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
-    'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.picopad', 'test.picopad', 'build.z80:MSX', 'emulators.msx'})   # (the Apple II's, the Picopad's and the MSX's builds have no network yet)
+    'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.picopad', 'test.picopad'})   # (the Apple II's and the Picopad's builds have no network yet)
 check('every c/common file: the lint', all('build.lint' in runs([f'c/common/{f}']) for f in os.listdir(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'c', 'common'))), True)
 # the workflows' tools/ci scripts, and the ones those call, are the uses of the jobs that run them: a job that runs a
