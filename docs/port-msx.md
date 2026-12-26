@@ -50,7 +50,7 @@ area) and the stack.
 
 | Range | What |
 |---|---|
-| 0000h-00FFh | MSX-DOS: at 38h the game's interrupt routine (section 4), the slot entries (`RDSLT` at 000Ch, `CALSLT` at 001Ch), the BDOS entry at 0005h |
+| 0000h-00FFh | MSX-DOS: the interrupt handler at 38h (it calls the BIOS's), the slot entries (`RDSLT` at 000Ch, `CALSLT` at 001Ch), the BDOS entry at 0005h |
 | 0100h-9CDDh | the program: code, tables, data, variables |
 | 9CDEh-the stack | free (14 KB) |
 | below the BDOS | the stack (MSX-DOS's: z88dk's start-up keeps SP) |
@@ -105,20 +105,21 @@ are rendered from VRAM dumps, `tools/openmsx.py`.)
 ## 4. Time and sound
 
 - **Clock**: `PLAT_CLOCK16` is the BIOS's `JIFFY` (FC9Eh, +1 every VDP
-  interrupt, counted by the game's interrupt routine); `PLAT_CLOCK16_10S` 500 or 600 by the BIOS's frequency bit,
+  interrupt, counted by the BIOS's interrupt routine, which MSX-DOS calls
+  from 38h); `PLAT_CLOCK16_10S` 500 or 600 by the BIOS's frequency bit,
   read with `RDSLT` (page 0 is RAM under MSX-DOS).
 - **Frame**: three TV frames at 50 Hz; at 60 Hz the 256ths of a TV frame
   carried as on the Next (153 a game frame): 4,3,4,3,4. Measured in
   openMSX: 59.9 ms a frame at 50 Hz, 60.1 ms on average at 60 Hz.
-- **An interrupt routine of its own** at 38h (RAM under MSX-DOS), since
-  step 1b, instead of MSX-DOS's, which calls the BIOS's through the slots:
-  that one scans the whole keyboard, runs the PLAY queue and more. Ours
-  keeps what the BIOS's does for others: H.KEYI at every interrupt, H.TIMI
-  (the VDP status in A) at the VDP's (the disk ROM's motor timer, a
-  network ROM's timeout in step 2), then JIFFY. On C-BIOS, whose routine
-  is short, it saved 1-2 late frames of 498; a real BIOS's KEYINT is
-  longer (not measured: no real BIOS here). The disk ROM's H.TIMI, called
-  through the slots, is still about 0.8 ms an interrupt.
+- **The BIOS's interrupt routine stays**, called by MSX-DOS's handler at
+  38h with the BIOS in page 0, as every hook expects. Step 1b had an own
+  routine at 38h (H.KEYI, H.TIMI and JIFFY kept): it saved 1-2 late frames
+  of 498 on C-BIOS, but called the hooks with RAM in page 0, so that a hook
+  calling a BIOS entry directly (a network ROM's H.TIMI, a cartridge's)
+  would have jumped into the game; dropped (review of #158). A real BIOS's
+  KEYINT is longer than C-BIOS's (not measured: no real BIOS here); the
+  disk ROM's H.TIMI, called through the slots, is about 0.8 ms an
+  interrupt.
 - Every two-step port access (a VRAM address, a PSG register, a keyboard
   row) runs with interrupts off; the wipe's 12 KB stream with them on (the
   status read does not move the VRAM address), which a hook writing to the
@@ -153,9 +154,12 @@ state hash compared every frame:
 Each replay also fails on a too fast VRAM access (openMSX's callback: it
 found two at the start of the display-off wipe, fixed) and checks the
 screen against its cells: at the title and every 100th game frame the
-VRAM's patterns as the tables render the codes `shadow_vram` says are
-shown (it found glyphs from 32 on drawn wrong in the title by a step 1b
-change, fixed). Step 1b's pictures were also compared with step 1's:
+VRAM's patterns and colours as the tables render the codes `shadow_vram`
+says are shown (not the colours of a group with a player's colour, nor the
+bar's row in a game), and fails when nothing was checked (it found glyphs
+from 32 on drawn wrong in the title by a step 1b change, fixed; a colour
+rule broken on purpose fails it). A replay must compare every frame of its
+recording, or end where the recording's match ends (coop2-score: 397). Step 1b's pictures were also compared with step 1's:
 patterns and colours equal at every 10th frame of coop4, dm4, coop2s, dm2
 and coop1.
 
@@ -181,9 +185,24 @@ Spectrum 48K in zxemu, local: coop4 24.3 / 46.9 / 62.0 and 2.6 % late, dm4
 1.0 %. Step 1b's changes, each measured: the composition column by column
 from parts shifted in advance and 64 cached groups (the most: coop4 63 ->
 43), the display off for a screen drawn anew (the longest frames), the
-4-byte tables (43 -> 38), the unrolled line-by-line colours (-> 36), the
-interrupt routine (1-2). Tried and dropped: a faster pass over the rows
-without marks (no change).
+4-byte tables (43 -> 38), the unrolled line-by-line colours (-> 36).
+Tried and dropped (coop4 / dm4 at 50 Hz, local, against 36 / 24):
+
+| Idea | Result |
+|---|---|
+| a faster pass over the rows without marks | no change |
+| a cache of columns (3 x 64 entries by their two cells) instead of groups | 43 / 31: three lookups and three runs to the port a group cost more than the hits save |
+| colours not sent when the screen has them (a group's three one-colour columns kept per screen position, 690 bytes) | 44 / 27: few groups keep their colours when they change, and the bookkeeping costs every group |
+| sending only the bytes that changed | would need the screen's 11 KB of patterns and colours in RAM (the network needs about 8 of the 14.6 KB free); reading VRAM back costs as much as writing it; a checksum could leave a wrong byte on screen |
+| the own interrupt routine | 1-2 late frames; dropped for the hooks (section 4) |
+
+With the interrupt routine dropped, the final step 1b figures (local
+play; then hashed every 16 frames, as a network match):
+
+| | 50 Hz | 60 Hz | hashed, 50 Hz | hashed, 60 Hz |
+|---|---|---|---|---|
+| dm4: median / 90th / 99th, over 60 ms | 24.0 / 44.7 / 87.7, 26 | 24.0 / 44.7 / 89.2, 26 | 26.9 / 47.9 / 92.1, 30 | 27.2 / 47.9 / 92.3, 33 |
+| coop4 | 27.7 / 57.5 / 108.2, 39 | 28.0 / 57.9 / 109.9, 40 | 30.8 / 61.1 / 110.6, 54 | 30.8 / 61.6 / 112.1, 55 |
 
 What is left in the late frames (`SAMPLE=1 SAMPLE_LATE=1`): they are the
 explosions, 12-16 groups redrawn, about half of them composed anew (2.2 ms
@@ -211,7 +230,7 @@ What step 2 must keep, and step 1 keeps already:
   discovery), H.TIMI (the ESP ROM keeps its timeout there; the disk ROM
   its motor timer), H.KEYI, the slot work area, and the RAM just below
   HIMEM (the ESP ROM takes 30 bytes there): the game's interrupt routine
-  calls H.KEYI and H.TIMI as the BIOS's does.
+  is the BIOS's, with the BIOS in page 0.
 - **Nothing the network calls from in page 1.** `CALSLT` to a ROM
   implementation swaps page 1 (4000h-7FFFh) to its slot, and the TPA's
   page 1 holds part of the game: the call stub runs from page 3 (or
