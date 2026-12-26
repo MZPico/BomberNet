@@ -1,8 +1,9 @@
 # BomberNet on the BBC Master 128: plan and progress
 
 The third 6502 port (#53), after the Atari XL/XE and the C64, on the same
-work: llvm-mos, the 6502 helpers in `c/cpu/6502/`, later `netdev_soft.c` and
-`ws.c` with binary input lines.
+work: llvm-mos, the 6502 helpers in `c/cpu/6502/`, `netdev_soft.c` and
+`ws.c` with binary input lines. First released, as experimental, in
+0.4.0-rc7; not yet tried on a real Master.
 
 The owner's decisions (December 2026):
 

@@ -103,12 +103,16 @@ body:
       options:
         - None, all fine
         - NO CONNECTION
-        - ROOM NOT FOUND
+        - ROOM NOT FOUND OR FULL
         - BUILD MISMATCH
         - NETWORK ERROR nn (give the number below)
-        - DESYNC
-        - CONNECTION LOST
-        - Stuck in the lobby (WAITING FOR ...)
+        - RELAY TOO OLD
+        - DESYNC - MATCH VOID
+        - RESULTS DIFFER - NO SCORE
+        - Another MATCH VOID message (say below)
+        - CONNECTION LOST (during a match)
+        - ROOM CLOSED OR CONNECTION LOST (in the lobby)
+        - Stuck in the lobby
         - The game froze or crashed
         - Something else (say below)
     validations:
