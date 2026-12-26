@@ -19,7 +19,8 @@ The title screen shows `0.4.0-RC8` at the bottom right.
 (with a modem, not Ethernet) and the BBC Master. The game now makes sure that
 the modem has ended the old call before it dials again, so leaving one room
 and joining the next should always work. With some modem firmware an rc7 BBC
-Master could join no second room until it was restarted. We have tried this
+Master could not host or join a second room (NO CONNECTION) until the game
+was loaded again. We have tried this
 with emulated modems only, so if you have a real one, please try step 20
 below. Nothing changes in the game on the other machines. The setup guides
 are corrected too: how the input delay works, what every lobby message
@@ -249,10 +250,12 @@ Please try:
 19. **The status line** (from rc7 on): in a network match, does the lives
     count in your own entry stay steady?
 20. **A Wi-Fi modem, room after room** (from rc8 on; Atari ST, PC, BBC
-    Master). Join a room, play or just wait a moment, leave it with ESC, and
-    join or host another one at once. Do that five times or so, also with
-    BREAK (ESC) in the middle of a match and then leaving the lobby. Does
-    every room open, with no NO CONNECTION and no restart? Please name the
+    Master). Join a room, play or just wait a moment, leave it with ESC (the
+    ESCAPE key on the BBC Master; its BREAK key restarts the machine), and
+    join or host another one at once. Do that five times or so, also with ESC
+    in the middle of a match and then ESC again in the lobby. A pause of a
+    few seconds before the next room opens is normal. Does every room open,
+    without NO CONNECTION and without loading the game again? Please name the
     modem and its firmware with the version (most show it after `ATI` in a
     terminal), also when all went well.
 
