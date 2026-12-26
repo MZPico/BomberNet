@@ -3,13 +3,16 @@
 hash checked against it; --shots: also the title and a deathmatch as PNGs in build/picopad/shots.
 --arm: the replays by the device's compiler for its CPU instead (build_picopad.py --semi, in qemu-arm
 -cpu cortex-m0, $QEMU_ARM or qemu-arm-static / qemu-arm from the PATH).
+--unit: instead, the Wi-Fi file: its parser (c/platform/picopad/wifi_cfg_test.c: awkward names, CRLF, a BOM,
+too long, missing) and the desktop build with SD card images (mtools): no card, no file, a bad file, a failed
+join leave the NETWORK row NONE; a good file (CRLF, a BOM) gives the network.
 
-  tools/picopad_test.py [--shots | --arm] [recordings ...]   default tests/recordings/*.bnr"""
+  tools/picopad_test.py [--shots | --arm | --unit] [recordings ...]   default tests/recordings/*.bnr"""
 import glob, os, subprocess, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 EXE = os.path.join(ROOT, 'build', 'picopad', 'bombernet-picopad')
-args = [a for a in sys.argv[1:] if a not in ('--shots', '--arm')]
+args = [a for a in sys.argv[1:] if a not in ('--shots', '--arm', '--unit')]
 arm = '--arm' in sys.argv
 if arm:
     import shutil
@@ -17,10 +20,40 @@ if arm:
     if not qemu: sys.exit('no qemu-arm: sudo apt install qemu-user-static')
     cmd = lambda r: [qemu, '-cpu', 'cortex-m0', os.path.join(ROOT, 'build', 'picopad-semi', 'bombernet-semi.elf'), r]
 else: cmd = lambda r: [EXE, '--headless', '--replay', r]
-b = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build_picopad.py')] + (['--semi'] if arm else []), capture_output=True, text=True)
-if b.returncode: sys.exit('build failed: ' + b.stdout[-1500:] + b.stderr[-1500:])
+if os.environ.get('PICOPAD_PREBUILT') != '1':              # (tools/ci/test_picopad.sh: built once, before its tasks run)
+    b = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'build_picopad.py')] + (['--semi'] if arm else []), capture_output=True, text=True)
+    if b.returncode: sys.exit('build failed: ' + b.stdout[-1500:] + b.stderr[-1500:])
 env = {k: v for k, v in os.environ.items() if k not in ('DISPLAY', 'WAYLAND_DISPLAY')}   # never a window
 fails = 0
+if '--unit' in sys.argv:
+    import tempfile, time
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import picopad_ctl
+    pp = os.path.join(ROOT, 'c', 'platform', 'picopad')
+    d = tempfile.mkdtemp(prefix='picopad_unit_', dir=os.path.join(ROOT, 'build'))
+    exe = os.path.join(d, 'wifi_cfg_test')
+    c = subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', f'-I{pp}', f'{pp}/wifi_cfg.c', f'{pp}/wifi_cfg_test.c', '-o', exe],
+                       capture_output=True, text=True)
+    if c.returncode: sys.exit('wifi_cfg_test: ' + c.stderr[-1500:])
+    t = subprocess.run([exe], capture_output=True, text=True)
+    print(t.stdout.strip()); fails += t.returncode != 0
+    cases = [('no card', None, 0), ('no file', 'none', 0), ('an empty file', b'', 0), ('a 7-character password', b'Net\nshort12'[:11], 0),
+             ('a failed join', b'NOJOIN here\nsecret123\n', 0), ('a good file, a BOM, CRLF', b'\xef\xbb\xbfMy Net \r\n pass word \r\n', 1),
+             ('an open network', b'Cafe\n', 1)]
+    for what, text, want in cases:
+        img = None if text is None else picopad_ctl.card(os.path.join(d, 'card.img'), None if text == 'none' else text)
+        m = picopad_ctl.Picopad(card=img, relay='127.0.0.1:1')
+        try:
+            for _ in range(50):                      # (net_detect is before the title: wait until the title runs)
+                if m.rd('title_mode')[0] == 1: break
+                time.sleep(0.1)
+            got = m.rd('net_device')[0]
+        finally: m.close()
+        ok = (got != 0) == bool(want)
+        print(f'{"ok:  " if ok else "FAIL:"} the card: {what}: the network {"there" if got else "NONE"}')
+        fails += not ok
+    import shutil; shutil.rmtree(d, ignore_errors=True)
+    sys.exit(1 if fails else 0)
 recs = args or sorted(glob.glob(os.path.join(ROOT, 'tests', 'recordings', '*.bnr')))
 if not recs: sys.exit('no recordings to replay')
 for r in recs:

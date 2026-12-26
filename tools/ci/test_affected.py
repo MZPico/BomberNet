@@ -26,7 +26,8 @@ def runs(files):
 
 every = runs(['c/core/game.c'])
 cross_all = {'emulators.cross:web pc', 'emulators.cross:pc web', 'emulators.mz:mz zx', 'emulators.mz:zx mz',
-             'emulators.mz:mz cpc', 'emulators.mz:cpc zx'}
+             'emulators.mz:mz cpc', 'emulators.mz:cpc zx', 'emulators.cross:picopad web', 'emulators.cross:web picopad',
+             'test.picopad'}   # (the Picopad's matches: crossplay.py picopad ...)
 check('docs touch nothing', touched_by(['docs/roadmap.md', 'README.md', '.github/ISSUE_TEMPLATE/x.yml', 'LICENSE']), set())
 check('docs run nothing', runs(['docs/setup/README.md']), set())
 for shared in ['c/core/game.c', 'c/common/new.c', 'c/CMakeLists.txt', 'relay/new.py', 'tests/new.txt', '.github/new.yml',
@@ -53,11 +54,14 @@ check('Apple II', runs(['c/platform/apple2/plat_apple2.c', 'tools/build_apple2.p
 check('applewin.sh, the patch: the Apple II replays', runs(['tools/ci/applewin.sh', 'tools/apple2/applewin-akd.patch']), {'emulators.apple2'})
 check('applewin_fn.sh, its patch, the fake FujiNet: the Apple II tests', runs(['tools/ci/applewin_fn.sh', 'tools/apple2/applewin-fn.patch', 'tools/apple2/fakefn.py']), {'emulators.apple2'})
 check('par.py: the Apple II replays too (no relay)', 'emulators.apple2' in runs(['tools/ci/par.py']), True)
-check('Picopad', runs(['c/platform/picopad/plat_picopad.c', 'tools/build_picopad.py', 'tools/picopad_test.py']), {'build.picopad', 'test.picopad'})
+check('Picopad', runs(['c/platform/picopad/plat_picopad.c', 'tools/build_picopad.py', 'tools/picopad_test.py']), {'build.picopad', 'test.picopad', 'emulators.cross:picopad web', 'emulators.cross:web picopad'})
+check('test_picopad.sh: the Picopad tests', runs(['tools/ci/test_picopad.sh']), {'test.picopad'})
+check('the Picopad: the cross-play with the browser too', {'emulators.cross:picopad web', 'emulators.cross:web picopad'} <= runs(['c/platform/picopad/ctl.c']), True)
 check('picopad_toolchain.sh: the Picopad jobs', runs(['tools/ci/picopad_toolchain.sh']), {'build.picopad', 'test.picopad'})
 check('tcp_posix.c: the host programs and the Picopad desktop build', {'build.picopad', 'test.picopad', 'build.host'} <= runs(['c/platform/host/tcp_posix.c']), True)
 check('browser', runs(['c/platform/web/plat_web.c']), {
-    'build.web', 'test.web', 'emulators.web', 'emulators.cross:web pc', 'emulators.cross:pc web'})
+    'build.web', 'test.web', 'emulators.web', 'emulators.cross:web pc', 'emulators.cross:pc web', 'emulators.cross:picopad web',
+    'emulators.cross:web picopad'})
 check('a Spectrum tool', touches('tools/lockstep_zx.py'), P({'zx'}))
 check('the Spectrum timing tools', touches('tools/zx_frametime.py') | touches('tools/zx_keylag.py') | touches('tools/fusex-bombernet.patch'), P({'zx'}))
 check('the Next bench patch', touches('tools/ci/zesarux-uartbridge.patch'), P({'zx'}))
@@ -120,7 +124,7 @@ check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['
 check('test_relay.sh: the relay job', runs(['tools/ci/test_relay.sh', 'tools/ci/softnet.sh']), {'test.relay'})
 check('par.py: the BBC replays and matches too', 'emulators.bbc' in runs(['tools/ci/par.py']), True)
 check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.apple2', 'emulators.msx'} == runs(['tools/ci/with_relay.sh']) ==
-      {'test.relay', 'test.z80', 'emulators.bbc'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
+      {'test.relay', 'test.z80', 'emulators.bbc', 'test.picopad'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('build_z80.sh: the tests that build Z80 code', runs(['tools/ci/build_z80.sh']),
       {'test.z80', 'emulators.msx'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']})
 check('the z88dk wrapper: the Z80 builds too', runs(['tools/ci/z88dk/z88dk.zcc']) >= runs(['tools/ci/build_z80.sh']) | {

@@ -501,7 +501,9 @@ class Picopad:
     def __init__(self):
         import picopad_ctl, tempfile
         if not Picopad.built: picopad_ctl.build(); Picopad.built = True
+        import atexit, shutil
         self.dir = tempfile.mkdtemp(prefix='picopad_', dir=os.path.join(HERE, '..', 'build'))
+        atexit.register(shutil.rmtree, self.dir, True)   # (also when the test fails before close)
         self.m = picopad_ctl.Picopad(card=picopad_ctl.card(os.path.join(self.dir, 'card.img'), 'BomberNet test\n\n'),
                                      relay=f'127.0.0.1:{WS_PORT}')
         self.cache, self.flushes, self.maps, self.frozen = {}, [], {}, False
