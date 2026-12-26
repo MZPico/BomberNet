@@ -66,8 +66,10 @@ lobby keeps the score.
    list. If nobody is in it, you are its host; the others join you there.
    Its host cannot hide it from the list, and a host that starts no match
    for two minutes while somebody else is there passes the host's role to
-   the next machine (the lobby says who is host now). Only the latest
-   version of BomberNet can join PLAY and CZSK.
+   the next machine (the lobby says who is host now). A machine on which
+   nobody presses a key for ten minutes in their lobby is sent out, with a
+   warning a minute before. Only the latest version of BomberNet can join
+   PLAY and CZSK.
 3. **The lobby** lists the machines in the room (up to four), each with its
    score: matches won in a deathmatch, the best score in co-op. The first
    machine in the room is the host (when it leaves, the next one is). Its
@@ -102,7 +104,13 @@ still for about five seconds; then the missing players die on every
 screen at the same moment, and the rest play on. In a deathmatch the
 player left alone wins the round and, at the next round, the match. A
 machine that lost its link shows CONNECTION LOST and can join the room
-again for the next match.
+again for the next match. A machine so slow that it holds all the others at
+a crawl for 20 seconds is dropped from the match in the same way.
+
+**In the browser, keep the game's tab in view.** A tab hidden for five
+seconds during a network match gives the match up, as BREAK does, so that
+the others need not wait for it. Left hidden in a lobby for longer, it may be
+removed from the room.
 
 A machine that sent no key through a whole match is shown as **AWAY**: it
 sits the next matches out by itself, until somebody presses a key on it.
@@ -118,8 +126,8 @@ wins the match.
 menu is **NAME**. Move to it and press SPACE. The cursor waits after the
 name you have, so typing adds to it and DELETE takes characters off the
 end. Type letters and digits, up to eight characters in all, and press
-SPACE or ENTER. On the ZX Spectrum the digit keys are not typed (0 is
-DELETE there): choose digits with UP and DOWN, which step through the
+SPACE or ENTER. On the ZX Spectrum and the MSX the digit keys do nothing
+here (0 is DELETE on the Spectrum): choose digits with UP and DOWN, which step through the
 letters and the digits 0 to 9 on every machine. LEFT and RIGHT move along
 the name. BREAK leaves the entry and puts back the name you had. The
 lobby shows your name next to your machine, `1 ANNA     MZ800`, and the
@@ -147,16 +155,22 @@ has time to spare and raises it when everybody keeps waiting, never above
 the lobby's figure. On a home network the delay is one or two frames (60 to 120 ms);
 through the internet usually two or three.
 
-The browser, the PC (from a 286 up), the Amiga, the Atari ST and the Picopad
-show your own player without that delay: they run a few frames ahead with your keys, which
-are already known. The other players are shown where their keys last put
-them, as late as without it: a player who starts moving or turns catches up
-when the real keys arrive (a cell of a jump at most), and nobody is ever
-shown walking past where they stopped. So
-do the ZX Spectrum Next and the eLeMeNt ZX, which the game switches to their
-turbo speeds (28 and 20 MHz; not yet tried on real ones). The
-other platforms have no time for that and show everything after the delay.
-`/NOROLLBACK` on the PC and `?runahead=0` on the browser page switch it off.
+**Your own figure moves at once.** Every machine draws its own players where
+their keys will take them, without waiting for the delay. The other players,
+the monsters and all bombs, your own too, come after the delay. When
+your figure dies, or a round ends while you walk, it may jump back a cell or
+two.
+
+The fast machines also keep the game moving when the others' keys are late,
+where a slower machine waits for them: the browser, the PC (from a 286 up),
+the Amiga, the Atari ST, the Picopad, and the ZX Spectrum Next and the
+eLeMeNt ZX, which the game switches to their turbo speeds (28 and 20 MHz; not
+yet tried on real ones). They run a few frames ahead and show the other
+players where their keys last put them: one who starts moving or turns
+catches up when the real keys arrive (a cell of a jump at most), and nobody
+is ever shown walking past where they stopped. `/NOROLLBACK` on the PC and
+`?runahead=0` on the browser page switch this running ahead off; your own
+figure still moves at once.
 
 ## The relay
 
@@ -197,12 +211,20 @@ Then point each machine at that PC (say 192.168.1.10):
 | ROOM CLOSED OR CONNECTION LOST | the room closed (nobody started a match or pressed a key for ten minutes; the lobby warns a minute before), the host removed your machine (the lobby said THE HOST REMOVED THIS MACHINE just before), or the link to the relay was lost |
 | NETWORK ERROR nn | the device refused a command; nn is its code |
 | WAITING FOR PLAYERS | the room needs two players to start |
+| NOT ENOUGH PLAYERS | the countdown ended with fewer than two players left to play (the others sat out or are AWAY) |
+| START CANCELLED, HOST LEFT | the host pressed BREAK in the countdown, or left the room |
+| MATCH STARTING - YOU PLAY NEXT | you joined during the countdown: you play in the next match |
+| ... IS HOST NOW | in PLAY and CZSK: the host started nothing for two minutes, so the next machine is the host |
+| ROOM CLOSES IN 1 MIN | nobody pressed a key for nine minutes: press one to stay (in PLAY and CZSK only your own machine leaves) |
 | MATCH RUNNING - YOU PLAY NEXT | you joined while a match runs, or gave it up: you play in the next one |
 | YOU SIT OUT THIS MATCH | you pressed BREAK in the countdown (BREAK again to play after all) |
 | AWAY - PRESS ANY KEY | this machine sent no key through the last match: it sits the matches out until a key is pressed |
 | DESYNC - MATCH VOID | the machines disagreed about the game, which they check every sixteen frames: the match ends without a score. It should not happen: please [report it](https://github.com/MZPico/BomberNet/issues/new?template=test-report.yml) with the platforms involved |
 | RESULTS DIFFER - NO SCORE | the machines ended the match differently: no score. Please report it, as for DESYNC |
-| CONNECTION LOST | this machine lost the link: nothing came from the others for 10 seconds; it leaves the room. The others play the match on without it |
+| TIME LIMIT - MATCH VOID | the match ran for about 65 minutes, the longest there is: no score |
+| NO INPUT - MATCH VOID | nothing came from any machine for a minute: no score |
+| NOBODY LEFT - MATCH VOID | every player dropped out of the match: no score |
+| CONNECTION LOST | this machine lost the link, or was too slow for the others and was dropped; it leaves the room. The others play the match on without it |
 
 ## Tell us how it went
 

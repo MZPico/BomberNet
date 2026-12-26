@@ -22,6 +22,10 @@ characters (`0.4.0-RC1` then, without the V): `release.yml` and a check in
 `c/core/version.h` refuse a longer one.
 Pinned tool versions: `tools/ci/toolchains.env`.
 
+The drafted notes hold only the files and the merged pull requests. A
+release's "What's new" is written by hand and pasted above them before the
+draft is published (0.4.0's: `whats-new-0.4.0.md`).
+
 **A release whose `BUILD_ID` changed** (`c/core/game.h`) needs on mzpico.com,
 in mz-catalog, besides the new files: `titles/bombernet/meta.yaml`'s
 `rooms.build` and `RELAY_PERMANENT_BUILD` in `wrangler.jsonc` and
@@ -78,6 +82,11 @@ tools/build_amiga.py --adf                                                 # -> 
 tools/build_st.py --st                                                     # -> build/st/BOMBER.PRG, bombernet.st (m68k-atari-mint-gcc)
 tools/build_pc.py --img                                                    # -> build/pc/BOMBER.EXE, bombernet.img (OpenWatcom v2)
 tools/build_web.py                                                         # -> build/web/bombernet.html, .js, .wasm (Emscripten)
+mkdir -p build/msx && cd build/msx && cmake -DPLATFORM=msx ../../c && make  # -> build/msx/bomber.com
+tools/build_apple2.py --net                                                # -> build/apple2/bomber_net.po (llvm-mos)
+tools/build_bbc.py                                                         # -> build/bbc/bomber.ssd (llvm-mos)
+tools/build_picopad.py                                                     # -> build/picopad/bombernet-picopad, the desktop build (SDL2)
+tools/build_picopad.py --device                                            # -> build/picopad-dev/GAME/BOMBER.UF2 (Pico SDK, Arm GNU toolchain)
 ```
 
 The MZ build uses the environment of the MZPico-800-Manager (`+mz` target,
@@ -90,7 +99,8 @@ The MZ build uses the environment of the MZPico-800-Manager (`+mz` target,
 c/core/       the game, identical everywhere: no hardware addresses, no assembly
 c/common/     shared building blocks: the network devices, the WebSocket client
 c/cpu/        faster versions of shared C for one processor: z80, 6502
-c/platform/   one directory per machine: mz, zx (48K and 128K), cpc, atari, c64, amiga, atarist, pc, web;
+c/platform/   one directory per machine: mz, zx (48K and 128K), cpc, msx, atari, c64, apple2, bbc, amiga, atarist, pc,
+              web, picopad;
               host (the PC simulator and the test programs), sim6502 (the 6502 measurement platform)
 ```
 
@@ -115,7 +125,7 @@ c/platform/   one directory per machine: mz, zx (48K and 128K), cpc, atari, c64,
 | `c/platform/cpc/` | Amstrad CPC (`port-amstrad-cpc.md`): Mode 1 in four inks, cells rendered in advance from the MZ characters (`tools/make_cpc_tables.py`), keyboard and joysticks through the PPI, AY tones |
 | `c/platform/host/` | the PC: `sim.c` (the whole game with a key bot, recording, replay and a stub network card), `tcp_posix.c` and `softnet_test.c` (the software network device on a PC), `fresh_test.c` (a match as on a fresh machine after other matches: `tools/fresh_test.sh`) |
 | `c/platform/*/tables.c/.h` | generated: logical cell codes to the machine's characters and colours (`tools/make_zx_tables.py` for the Spectrum) |
-| `c/platform/atari/`, `c64/`, `amiga/`, `atarist/`, `pc/`, `web/`, `bbc/`, `picopad/` | the other machines: `port-atari-xl.md`, `port-c64.md`, `port-amiga.md`, `port-atari-st.md`, `port-pc.md`, `port-web.md`, `port-bbc.md`, `port-picopad.md` |
+| `c/platform/msx/`, `atari/`, `c64/`, `apple2/`, `bbc/`, `amiga/`, `atarist/`, `pc/`, `web/`, `picopad/` | the other machines: `port-msx.md`, `port-atari-xl.md`, `port-c64.md`, `port-apple2.md`, `port-bbc.md`, `port-amiga.md`, `port-atari-st.md`, `port-pc.md`, `port-web.md`, `port-picopad.md` |
 | `c/platform/*/plat_config.h` | the platform's constants: text rows, joystick kinds, its clock, which assembly versions exist (every macro: `portability.md`) |
 
 **Adding a machine** means a new `c/platform/<name>/` with `platform.h`
@@ -160,7 +170,11 @@ status line has one colour, the player's lives on the bar in its colour.
 | FujiNet | Atari XL/XE | the same, over FujiNet's N: device on SIO |
 | WiC64, or an Ultimate's own network | Commodore 64 | the same, over the WiC64's TCP commands or the Ultimate Command Interface (Ultimate 64, Ultimate-II+; enabled in its menu) |
 | any TCP/IP stack (Roadshow, AmiTCP, Miami, ...) | Amiga | the same, over `bsdsocket.library`; WinUAE and FS-UAE bring their own |
-| WiFi modem on the serial port (ESP8266, Hayes commands) | Atari ST | the same, over `ATDT host:port` at 19200 bps (in progress) |
+| WiFi modem on the serial port (ESP8266, Hayes commands) | Atari ST | the same, over `ATDT host:port` at 19200 bps |
+| the same modem on the RS423 port | BBC Master 128 | the same, over `ATDT host:port` at 19200 bps |
+| FujiNet | Apple II | the same, over FujiNet's N: device on SmartPort |
+| TCP/IP UNAPI in ROM (the SM-X's Wi-Fi, an ESP8266 cartridge) | MSX | the same, over the UNAPI calls |
+| its own Wi-Fi (Pico W) | Picopad | the same, over lwIP |
 | Ethernet with a DOS packet driver, or a WiFi modem on COM1/COM2 | IBM PC (DOS) | the same, over our own small TCP/IP (DHCP, DNS) or `ATDT host:port` |
 | Unicard, NET firmware | Sharp MZ-800 | JSON lines over TCP: a self-hosted `relay/relay.py` (LAN), not the production relay |
 
@@ -187,7 +201,7 @@ Then point each machine at that PC (192.168.1.10 here):
 | Machine | Where the relay is set |
 |---|---|
 | IBM PC (DOS) | `BOMBER /RELAY=192.168.1.10` (the port 8765 unless given as `host:port`) |
-| ZX Spectrum, CPC, Atari, C64, Amiga, Atari ST (and the PC's built-in one) | `tools/set_relay.py bomber.tap 192.168.1.10` rewrites the release file (`.tap`, `.dsk`, `.cpc`, `.xex`, `.prg`, `.d64`, the Amiga's executable or `.adf`, the ST's `.PRG` or `.st`, the PC's `.EXE` or `.img`; the port is 8765 unless given as `host:port`); without an address it shows the file's relay; `api.mzpico.com:80` sets production again |
+| ZX Spectrum, CPC, MSX, Atari, C64, Apple II, Amiga, Atari ST, BBC Master, Picopad (and the PC's built-in one) | `tools/set_relay.py bomber.tap 192.168.1.10` rewrites the release file (`.tap`, `.dsk`, `.cpc`, the MSX's `.com`, `.xex`, `.prg`, `.d64`, the Apple II's `.po`, the Amiga's executable or `.adf`, the ST's `.PRG` or `.st`, the BBC's `.ssd`, the Picopad's `.uf2` or `.zip`, the PC's `.EXE` or `.img`; the port is 8765 unless given as `host:port`); without an address it shows the file's relay; `api.mzpico.com:80` sets production again |
 | MZ-800 with an MZPico | `mzpico.ini`: `[cloud]` `net_relay = 192.168.1.10`, `net_port = 8765` |
 | MZ-800 with a Unicard | `/unicard/network.cfg`: `NETRELAYADDR`, `NETRELAYPORT` (8766, the TCP port) |
 
@@ -215,16 +229,20 @@ measurements and the reasoning behind the delay rule: `net-timing.md`.
 | `tools/lockstep_test.py`, `tools/nettest.py` | two MZ-800s (mz800emu, MZPico card emulated) through the local relay |
 | `tools/lockstep_zx.py` | two Spectrums (`tools/zxemu.py`, Spectranet emulated at its programming interface) through the local relay or production |
 | `tools/replay_cpc.py`, `tools/lockstep_cpc.py` | the same recordings on the Amstrad CPC build; two CPCs with M4 boards (`tools/cpcemu.py`) through the local relay or production |
-| `tools/crossplay.py` | two different machines in one match: MZ-800, Spectrum, CPC, the 128K with its ESP-01 (`esp`), C64, Amiga, Atari ST, PC (`PC_NET=pkt`: over Ethernet), the browser build (`web`) |
+| `tools/crossplay.py` | two different machines in one match: MZ-800, Spectrum, CPC, the 128K with its ESP-01 (`esp`), C64, Amiga, Atari ST, PC (`PC_NET=pkt`: over Ethernet), the browser build (`web`), BBC Master, Apple II, Picopad, MSX |
 | `tools/st_test.py`, `tools/st_play.py`, `tools/st_match.py`, `tools/st_modem.py`, `tools/st_netplay.py` | the Atari ST build in Hatari: a recording replayed, the inputs and the sound, two STs in a match; a WiFi modem emulated on Hatari's serial port; the networked game in a window to play by hand |
 | `tools/pc_test.py`, `tools/pc_play.py`, `tools/pc_match.py` | the PC build in DOSBox-X: a recording replayed and timed, the inputs and the sound (speaker or FM), two PCs in a match (the modem, or `PC_NET=pkt` Ethernet) |
+| `tools/replay_msx.py`, `tools/msx_match.py` | the MSX build in openMSX (`tools/openmsx.py`): a recording replayed, two MSXs with the SM-X Wi-Fi in a match |
+| `tools/apple2_test.py`, `tools/apple2_profile.py` | the Apple II build in AppleWin (`tools/applewin.py`): a recording replayed and timed, where the time goes; its matches (`tools/crossplay.py`) run on a stand-in FujiNet (`tools/apple2/fakefn.py`) |
+| `tools/bbc_test.py`, `tools/bbc_play.py`, `tools/bbc_match.py` | the BBC Master build in MAME: recordings replayed, the inputs played, two Masters with Wi-Fi modems in a match |
+| `tools/picopad_test.py` | the Picopad's desktop build: every recording replayed (`--arm`: the device's compiler, in qemu-arm), the Wi-Fi file (`--unit`) |
 | `tools/web_test.py`, `tools/web_match.py`, `tools/webpage.py` | the browser build: every recording replayed in Node.js, two browser tabs in a match (Chromium over its DevTools port), the tab driver |
 | `tools/fusex_match.py` | two FuseX with the real Spectranet firmware (`tools/fusex.py` drives FuseX through its GDB server) |
 | `tools/softnet_test.sh` | the software network device on a PC: two processes in one room |
 | `tools/fresh_test.sh` | a match does not depend on what the machine played before (`c/platform/host/fresh_test.c`; in CI's host job): each match fresh, then after other matches (deaths, later stages, rounds, a machine gone), with the same hashes; `tools/host_sources.sh` is the core's file list it shares with `tools/build_host.sh` |
 | `tools/modem_test.py` | the ST's and the PC's modem driver alone (`tests/modem_hangup.c`) in Hatari or DOSBox-X with `tools/st_modem.py`: a call is over before the next dial |
 | `tools/lobby_test.py` | lasting rooms with networked machines on the PC (`c/platform/host/netsim.c`; `netsim_ra` runs ahead as the browser does) through a relay of its own: the lobby, and the gone marker (a machine killed, stopped or forfeiting; a co-op stage clear at different speeds, or with a delay switch in flight, marks nobody; a run-ahead and a lockstep survivor; CONNECTION LOST with player 1 gone), and the run-ahead's guess of a machine 90 ms further away (`guess_ra`: never off the agreed path) |
-| `tools/set_relay.py` | not a test: points a release file (Spectrum, CPC, Atari, C64, Amiga, ST, PC) at another relay; `release.yml` sets a pre-release's to staging |
+| `tools/set_relay.py` | not a test: points a release file (every machine's but the MZ-800's and the browser's) at another relay; `release.yml` sets a pre-release's to staging |
 | `tools/ci/check_release.py` | the release's files (`release.yml`, with the public relay and with staging's): each container read by a tool of its own, not `set_relay.py` (`xdftool`, `c1541`, `fsck.fat` and mtools, a TAP, XEX and CP/M reader), the program in it the same as the plain file, the relay it names |
 | `tools/amiga_test.py`, `tools/amiga_play.py`, `tools/amiga_match.py`, `tools/amiga_icon_test.py` | the Amiga build in FS-UAE: a recording replayed (from `DH0:` or the ADF), the inputs played, two Amigas in a match, the icons and a start from Workbench |
 | `tools/test_portable.sh` | the PC simulator natively and on big-endian PowerPC (qemu), replaying `tests/recordings`: the core's byte-order check; and `SIM_OWN=mask` (`c/platform/host/sim.c`): a recording's players taken as this machine's, the blink and the status-line bars checked cell by cell |
@@ -283,12 +301,17 @@ changed on purpose and how fast it runs: `original.md`.
 |---|---|
 | `original.md` | the 1983 original: memory map, rendering, data structures, quirks; the C port's deliberate changes and performance |
 | `net-protocol.md` | the network device (card commands, ten calls) and the relay protocol |
-| `net-timing.md` | network timing measurements and the 0.2.0 fixes |
+| `rooms-design.md` | lasting rooms, the lobby, the lists and the permanent rooms: the design and its reasons |
+| `net-timing.md` | network timing measurements, the delay rule, the own figure ahead of the delay |
+| `rollback-plan.md` | the run-ahead of the fast machines |
+| `testing-0.4.0.md`, `whats-new-0.4.0.md` | 0.4.0: the testers' notes, the release notes' text |
 | `port-zx-spectrum.md` | the ZX Spectrum port: feasibility, plan, measurements, FuseX |
 | `port-amstrad-cpc.md` | the Amstrad CPC port with the M4 board: feasibility and plan |
 | `port-atari-xl.md` | the Atari XL/XE port, the first 6502 one: plan and progress |
 | `port-c64.md` | the Commodore 64 port (WiC64 or an Ultimate's network): plan, measurements, VICE as the test bench |
-| `port-bbc.md` | the BBC Master 128 port (Mode 2 in shadow RAM; a Wi-Fi modem on the RS423 port later): plan, measurements, MAME as the test bench |
+| `port-msx.md` | the MSX port (MSX-DOS, SCREEN 2, TCP/IP UNAPI): plan, measurements, openMSX as the test bench |
+| `port-apple2.md` | the Apple II port (FujiNet over SmartPort): plan, measurements, AppleWin as the test bench |
+| `port-bbc.md` | the BBC Master 128 port (Mode 2 in shadow RAM; a Wi-Fi modem on the RS423 port): plan, measurements, MAME as the test bench |
 | `port-picopad.md` | the Picopad port (an RP2040 handheld, the Pico W's Wi-Fi): plan, decisions, a desktop build (SDL2) and qemu-arm as the test bench |
 | `port-amiga.md` | the Amiga port (any 68000 Amiga, `bsdsocket.library`): plan, measurements, FS-UAE with a free AROS ROM as the test bench |
 | `port-atari-st.md` | the Atari ST port (a WiFi modem on the serial port): plan, measurements, Hatari with EmuTOS as the test bench |

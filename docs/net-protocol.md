@@ -141,7 +141,7 @@ One socket per device. JSON frames:
 **Which machine** (`&pf=<id>` in the URL, optional): the machine's name for
 the production relay's statistics, the id of its port in the catalog (`c64`,
 `amiga`, `atari-xl`, `atari-st`, `amstrad-cpc`, `pc-dos`, `zx-spectrum-48k`,
-`element-zx-128k`, `zx-spectrum-next`, `browser`, `picopad`, `bbc-master`, `msx`). It changes nothing in a game; the production
+`element-zx-128k`, `zx-spectrum-next`, `browser`, `picopad`, `bbc-master`, `apple2`, `msx`). It changes nothing in a game; the production
 relay counts an unknown id as if there were none, and `relay/relay.py` ignores
 it. `NET_PLATFORM` in a platform's `plat_config.h` sets it. The 128K build
 sets `NET_PLATFORM_AT` instead, which takes precedence: the game reads the
@@ -170,8 +170,8 @@ Both relays (`relay/relay.py`, mz-catalog `workers/site/net.js`) translate
 between the two; `relay/test_relay.py` checks a mixed room. In BomberNet every
 machine with the software network device (`c/common/netdev_soft.c`,
 `c/common/ws.c` or the browser's `ws_web.c`) asks for it, and has no JSON input
-lines since 0.4.0 (#130): the Spectrums, the CPC, the Atari, the C64, the PC, the
-Amiga, the ST and the browser. The MZ-800 (`netdev_card.c`: the
+lines since 0.4.0 (#130): the Spectrums, the CPC, the MSX, the Atari, the C64, the
+Apple II, the BBC Master, the PC, the Amiga, the ST, the Picopad and the browser. The MZ-800 (`netdev_card.c`: the
 card holds the WebSocket and its input-line rule) stays on JSON lines; the two kinds play in one room.
 
 ### Measured: JSON against binary lines (2026-10-19)
@@ -225,8 +225,8 @@ A room that plays several matches in a row: the relay drives the lobby
 starts each match with a countdown, deals the slots anew for each match,
 and marks a machine lost in a match **gone** so that the others play on.
 The design and its reasons: `docs/rooms-design.md`. The reference relay
-implements it (`relay/relay.py`, tested by `relay/test_rooms.py`); the
-production relay follows. Nothing changes on the devices: everything goes
+implements it (`relay/relay.py`, tested by `relay/test_rooms.py`), and so
+does the production relay (mz-catalog's `workers/site/net-rooms.js`). Nothing changes on the devices: everything goes
 over the commands above, the `room`/`msg`/`input` ops and the existing
 card firmware.
 
@@ -368,17 +368,14 @@ later, and takes only a BYE from it meanwhile: the relay's `dropped` reaches
 a machine that was merely slow, and its BYE (`dropped`, with `at` and `err`)
 comes back; closed at once, it would arrive nowhere.
 
-**For the production relay (net-rooms.js, net-list.js; not done yet).** In
-`up(m, b, now)`: `0x85` beside the other kinds, a FORFEIT of 5 bytes or
-more also as a BYE; parse as above (`b.length >= 5`), never trust a value,
-use it for nothing but the record. Keep the last BYE on the member's data
-with the room's match number; tally `net-bye` by why's name and platform
-(as `net-problem`); at a match's end (and in the desync report, when it came
-before it) store the per-slot summary as relay.py logs it, e.g. in
-`net_rooms` or a table of its own; a BYE after the match's end: logged with
-the last match's number. In the list room: a BYE logged (no room to attach
-it to). The stall rule's `drop()`: close the WebSocket a moment later
-(relay.py: 2 s), so the BYE still comes.
+**The production relay** (mz-catalog's `net-rooms.js`, `net-list.js`) does
+the same: a BYE, or a FORFEIT of 5 bytes or more, is checked, logged and
+never acted on. It is tallied (`net-bye`: the why's name and the platform)
+and kept in the match's record (`net_matches`), and in a stall's row
+(`net_stalls`) when it comes before the socket closes. A match's record
+waits 3 s for the BYEs that follow its end; a later one is only logged, as
+is one in the list room. A member lost to the stall rule has its socket
+closed `RELAY_BYE_WAIT_S` (2 s) later, so its BYE still comes.
 
 Members are keyed by connection, not by slot: two members can hold the same
 slot number (one sitting out with its lobby slot, one dealt that slot for
@@ -590,7 +587,7 @@ ROOMS - HOST ONE` when there are none). A room's first line: its code (the
 alias if one was chosen), DM or CO, the players, WAIT or PLAY. Its second:
 its members, each by its player's name and its machine, or the machine
 alone, the machines abbreviated (MZ800, ZX48, ZX128, NEXT, CPC, ATARI, C64,
-AMIGA, ST, PC, WEB), as many whole members as fit in 30 columns, then
+AMIGA, ST, PC, WEB, PPAD, BBC, APPLE, MSX), as many whole members as fit in 30 columns, then
 `n MORE` for the rest:
 
 ```

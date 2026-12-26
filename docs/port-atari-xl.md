@@ -25,7 +25,8 @@ The first port to a processor other than the Z80, chosen before the C64
    then screenshots and play in atari800. Done, see below.
 4. **The network**: `tcp.h` over FujiNet `N:TCP`, emulated in a test harness;
    its cost per frame (the serial bus), lockstep and cross-play tests,
-   production relay, FujiNet-PC. In progress, see below.
+   production relay, FujiNet-PC. Done, see below; not yet tried on a real
+   FujiNet.
 5. **Hardware test, release.** Then the C64 on the same 6502 work. The
    network build ships with 0.3.0 untested on a real FujiNet (the emulated
    chain is ten times slower than real time): the measured SIO cost makes a
@@ -217,7 +218,7 @@ The flush is 14 ms of it. Late frames: only the round and stage starts
 for FujiNet in step 4. (The recordings that hash every frame, coop1, coop2s
 and dm2s, take 75-90 ms: a test setting, not a game.)
 
-## Step 4: the network over FujiNet (in progress)
+## Step 4: the network over FujiNet
 
 `tools/build_atari.py --net` builds the network version: the software
 network device and WebSocket client of the other machines

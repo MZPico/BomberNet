@@ -2,7 +2,8 @@
 
 Status 2026-12-26: steps 1 (local play) and 1b (its speed-ups) are in main
 (#158); step 2a, network play over TCP/IP UNAPI, plays matches in openMSX
-against the relay and the other machines, also in CI (issue #154). The network comes in step 2.
+against the relay and the other machines, also in CI (#163, issue #154). First released, as experimental, in
+0.4.0-rc7; not yet tried on a real MSX.
 
 Target: an MSX1 with 64 KB RAM and a disk drive (every MSX2 runs it
 too); local play for 1 to 4, then network play in the same rooms as every

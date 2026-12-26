@@ -3,7 +3,8 @@ BomberNet for DOS
 
 Bomberman for up to four players, on one PC or over the network with
 the other BomberNet machines (Sharp MZ-800, ZX Spectrum, Amstrad CPC,
-Atari XL/XE, Commodore 64, Amiga, Atari ST and the browser player).
+MSX, Atari XL/XE, Commodore 64, Apple II, Amiga, Atari ST, BBC Master,
+Picopad and the browser player).
 
 Needs: an 8088 PC or better, DOS 3 or later, 256 KB of memory, a CGA,
 EGA or VGA card. An XT should keep up on a CGA or an EGA (measured in
@@ -28,8 +29,9 @@ Options
   /COM1 /COM2          the WiFi modem's port (else both are tried)
   /BAUD=n              the modem's speed (else 19200, then 115200)
   /NOSOUND             no sound
-  /NOROLLBACK          no run-ahead in a network match: the keys act after
-                       the input delay, as on the other machines
+  /NOROLLBACK          no run-ahead in a network match: the game waits
+                       when the others' keys are late, as on the slower
+                       machines (your figure still moves at once)
   /SPEAKER             the PC speaker (else an AdLib or Sound
                        Blaster's FM, when one is found)
   /NET=PKT /NET=MODEM  Ethernet or the modem only
@@ -61,9 +63,14 @@ freezes when it first sends. (backend=pcap needs Npcap installed.)
 When nothing answers (no DHCP, no relay), NO CONNECTION shows after a
 few seconds.
 
-Choose NETWORK in the menu, then HOST to open a room (its four letters
-appear) or JOIN to enter one. Everybody presses SPACE when ready, the
-host last. A relay of your own: relay/relay.py from the sources, then
+Set NETWORK in the menu to HOST to open a room (SPACE; its four letters
+appear in the lobby) or to JOIN to enter one: type its code, or press
+SPACE alone for the list of open rooms. The room PLAY is always open.
+The host's SPACE starts the match; nobody else has to do anything.
+Afterwards everybody is back in the lobby for the next one. ESC in a
+match gives it up, in the lobby it leaves the room.
+
+A relay of your own: relay/relay.py from the sources, then
 BOMBER /RELAY=its address.
 
 Sources and more: https://github.com/MZPico/BomberNet

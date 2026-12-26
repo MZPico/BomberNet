@@ -45,7 +45,7 @@ For a relay of your own, rewrite the `.com` file's relay address with
 | Player 1 | cursor keys, SPACE fires (GRAPH when a second keyboard player is set) |
 | Player 2 on the keyboard | W A S D, Q fires |
 | Joysticks | two, on the joystick ports: set the title's JOYSTICK row to MSX first |
-| Room code, name | letters, BS deletes, RETURN ends |
+| Room code, name | letters, BS deletes, RETURN ends; digits in a name with UP and DOWN |
 | Leave a match, cancel an entry | ESC |
 
 ## In an emulator
