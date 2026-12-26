@@ -10,6 +10,7 @@ Converting an 8 x 8 MZ character to 4 x 8:
 - letters, digits and the punctuation the screens use: a hand-drawn
   3 x 7 font (with a column of space), legible where halved letters are not;
 - MZ dot graphics (dots of 3 x 3 pixels): one pixel per dot, the grid kept;
+- the title's arrows: drawn by hand too (the MZ's are inverse boxes);
 - the two checkers (outer wall, pillars) stay checkers;
 - the brick: its own pattern (as the Atari's);
 - anything else: two pixels become one (set if either is).
@@ -78,6 +79,11 @@ FONT = {
 DISPLAY = {0x2a: '-', 0x2e: '.', 0x4f: ':', 0x49: '?', 0x68: '(', 0x69: ')'}
 DISPLAY.update({0x01 + i: chr(ord('A') + i) for i in range(26)})
 DISPLAY.update({0x20 + i: chr(ord('0') + i) for i in range(10)})
+# the title's arrows (its logical codes): on the MZ inverse boxes, which halved are white blocks; plain ones here
+ARROWS = {
+    0x21: '.#. .#. .#. .#. ### ### .#.', 0x22: '.#. ### ### .#. .#. .#. .#.',      # down, up
+    0x23: '... #.. ##. ### ##. #.. ...', 0x24: '... ..# .## ### .## ..# ...',      # right, left
+}
 BRICK = ['.#.#', '.#.#', '####', '.#.#', '####', '.#.#', '.#.#', '....']
 BRICK_CODE = 0x80                          # the logical code of the brick (as tools/make_atari_tables.py)
 
@@ -95,8 +101,8 @@ def four(display, code=None, game=True):
     g = cg[display * 8: display * 8 + 8]
     if not HALVED:
         if game and code == BRICK_CODE: return [[c == '#' for c in r] for r in BRICK]
-        if display in DISPLAY:
-            rows = FONT[DISPLAY[display]].split() + ['...']
+        if not game and code in ARROWS or display in DISPLAY:
+            rows = (ARROWS[code] if not game and code in ARROWS else FONT[DISPLAY[display]]).split() + ['...']
             return [[c == '#' for c in r] + [False] for r in rows]
         if set(g) <= {0x55, 0xaa}: return [[(x + y) % 2 == 0 for x in range(4)] for y in range(8)]
         if is_dots(g): return [[0, (b & 0x0e) != 0, 0, (b & 0xe0) != 0] for b in g]
