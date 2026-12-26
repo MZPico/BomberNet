@@ -42,7 +42,7 @@ def P(plats, aspects=ASPECTS):
     return {f'{p}/{a}' for p in ([plats] if isinstance(plats, str) else plats) for a in ([aspects] if isinstance(aspects, str) else aspects)}
 
 
-SOFTNET = ['zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'picopad', 'host']   # c/common/netdev_soft.c's (the MZ-800: its card)
+SOFTNET = ['zx', 'cpc', 'atari', 'c64', 'amiga', 'st', 'pc', 'web', 'picopad', 'bbc', 'host']   # c/common/netdev_soft.c's (the MZ-800: its card)
 WS = [p for p in SOFTNET if p != 'web']                                        # c/common/ws.c's (the browser: ws_web.c)
 TESTBUILD = ['atari', 'c64', 'apple2', 'amiga', 'st', 'pc', 'web', 'bbc', 'picopad']   # their replay builds take c/common/netdev_none.c (--test)
 
@@ -60,8 +60,8 @@ RULES = [
      'the software network device: the builds and matches of the machines with it (not the MZ-800, not the replays)'),
     (r'^c/common/ws\.c$', P(WS, ['build', 'net']) | {'lint'}, 'WebSocket over TCP: the builds and matches of the machines with it (not the browser, the MZ-800)'),
     (r'^c/common/(netdev_card\.c|uc\.h)$', P('mz') | P('host', 'build') | {'lint'}, "the MZ-800's network card (and the host simulator's stub)"),
-    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['bbc', 'apple2', 'picopad', 'msx'], 'build') | P('msx', 'replay') | {'lint'},
-     'no network: the replay builds (and the BBC Master\'s, the Apple II\'s and the Picopad\'s device builds and the MSX\'s, until their step 2)'),
+    (r'^c/common/netdev_none\.c$', P(TESTBUILD, 'replay') | P(['apple2', 'picopad', 'msx'], 'build') | P('msx', 'replay') | {'lint'},
+     'no network: the replay builds (and the Apple II\'s and the Picopad\'s device builds and the MSX\'s, until their step 2)'),
     # files other platforms' builds use: the Amiga's glyph tables (and any header: its folder is on their
     # include path) in the ST, PC and browser builds; the MZ-800's tables in the host simulator's
     (r'^c/platform/amiga/(tables\.c|[^/]*\.h)$', P(['amiga', 'st', 'pc', 'web', 'picopad']), "the Amiga's tables: the ST, PC, browser and Picopad builds too"),
@@ -76,7 +76,7 @@ RULES = [
     (r'^relay/(relay\.py|names\.json|requirements\.txt)$', P(PLATFORMS, 'net'), 'the relay: every job that starts one'),
     (r'^tests/recordings/dm4\.bnr$', P(PLATFORMS, 'replay') | {'build_id'}, 'the recording every replay plays (the emulators too)'),
     (r'^tests/recordings/[^/]*\.bnr$', {'recordings', 'build_id'}, 'a recording: the jobs that replay all of them'),
-    (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'cross'], 'net') | {'wf:release'},
+    (r'^tools/set_relay\.py$', P(['pc', 'st', 'amiga', 'c64', 'bbc', 'cross'], 'net') | {'wf:release'},
      "the relay a file names: the matches whose tools import it, the release (its dry run: release.yml's paths)"),
 ]
 TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool not listed touches everything
@@ -93,6 +93,7 @@ TOOLS = [    # tools/: (name pattern, platforms); the first that matches; a tool
     (r'^(c64|make_c64|build_c64)', {'c64'}),
     (r'^(atari|make_atari|build_atari)', {'atari'}),
     (r'^(bbc_|make_bbc|build_bbc)', {'bbc'}),
+    (r'^st_modem\.py$', {'st', 'bbc'}),           # the BBC Master's modem too (bbc_match.py: --listen)
     (r'^(apple2|make_apple2|build_apple2|applewin)', {'apple2'}),
     (r'^(picopad_|build_picopad)', {'picopad'}),
     (r'^(amiga|make_amiga|build_amiga)', {'amiga'}),
@@ -130,7 +131,7 @@ JOBS = {
                 ('msx', {'name': 'MSX', 'platform': 'msx', 'dir': 'msx', 'files': 'bomber.com'})]],
         'mos': [(J('atari', B, [SIZES]), {'name': 'Atari XL/XE', 'script': 'build_atari.py --net', 'dir': 'atari'}),   # the FujiNet build is the release
                 (J('c64', B, [SIZES, APT]), {'name': 'Commodore 64', 'script': 'build_c64.py', 'dir': 'c64'}),
-                (J('bbc', B, [SIZES]), {'name': 'BBC Master', 'script': 'build_bbc.py', 'dir': 'bbc'}),   # (no network yet: step 1)
+                (J('bbc', B, [SIZES]), {'name': 'BBC Master', 'script': 'build_bbc.py', 'dir': 'bbc'}),   # the modem build is the release
                 (J('apple2', B, [SIZES]), {'name': 'Apple II', 'script': 'build_apple2.py', 'dir': 'apple2'})],   # (the build checks its size)
         'amiga': J('amiga', B), 'st': J('st', B, [APT]), 'pc': J('pc', B, [SIZES]), 'web': J('web', B),
         'picopad': J('picopad', B, [APT, 'tools/ci/picopad_toolchain.sh']),   # the desktop build, the device builds (Pico SDK) and their budgets
@@ -151,7 +152,8 @@ JOBS = {
         'c64': J('c64', ['build', *RN], [APT, RELAY, RETRY, SIZES]),   # build too: the size check of its network build
                                                                       # (build/c64nt, the biggest C64 build: a longer GAME_VERSION)
         'atari': J('atari', 'replay', [APT, DISP, RETRY]),                  # a replay only
-        'bbc': J('bbc', 'replay', ['recordings', 'tools/ci/bbc_roms.sh', 'tools/ci/par.py', APT, RETRY]),   # every recording, in MAME
+        'bbc': J('bbc', ['build', *RN], ['recordings', 'tools/ci/bbc_roms.sh', *PAR, APT, RETRY, SIZES]),   # every recording, in MAME;
+                                                                      # the matches (BBC_NETTIME: build/bbcnt, its size checked)
         'apple2': J('apple2', 'replay', ['recordings', 'tools/ci/applewin.sh', 'tools/apple2/', 'tools/ci/par.py', APT, RETRY]),   # every recording, PAL and NTSC, in AppleWin
         'msx': J('msx', 'replay', ['recordings', 'tools/ci/openmsx.sh', 'tools/ci/msxdos_files.sh', 'tools/ci/par.py', APT, RETRY, *Z80B]),   # every recording, in openMSX
         'cross': [(J(['web', 'pc', 'cross'], 'net', [APT, DISP, RELAY, RETRY]), {'pair': 'web pc'}),   # each one hosting

@@ -44,7 +44,9 @@ check('Z80 shared code', runs(['c/cpu/z80/loops.c']), {
     'emulators.mz:replays and a match', 'emulators.mz:mz zx', 'emulators.mz:zx mz', 'emulators.mz:mz cpc', 'emulators.mz:cpc zx'})
 check('6502 shared code', runs(['c/cpu/6502/loops.s']), {
     'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.mos:Apple II', 'emulators.atari', 'emulators.c64', 'emulators.bbc', 'emulators.apple2'})
-check('netdev_none.c: the BBC Master build (no network yet)', 'build.mos:BBC Master' in runs(['c/common/netdev_none.c']), True)
+check('netdev_none.c: not the BBC Master build (its modem since step 2), its replays', ('build.mos:BBC Master' in runs(['c/common/netdev_none.c']),
+      'emulators.bbc' in runs(['c/common/netdev_none.c'])), (False, True))
+check('st_modem.py: the ST and the BBC Master (its --listen)', runs(['tools/st_modem.py']), {'build.st', 'emulators.st', 'build.mos:BBC Master', 'emulators.bbc'})
 check('BBC Master', runs(['c/platform/bbc/plat_bbc.c', 'tools/build_bbc.py', 'tools/bbc_test.py', 'tools/make_bbc_tables.py']), {'build.mos:BBC Master', 'emulators.bbc'})
 check('bbc_roms.sh: the BBC replays', runs(['tools/ci/bbc_roms.sh']), {'emulators.bbc'})
 check('Apple II', runs(['c/platform/apple2/plat_apple2.c', 'tools/build_apple2.py', 'tools/applewin.py', 'tools/apple2_test.py']), {'build.mos:Apple II', 'emulators.apple2'})
@@ -79,7 +81,8 @@ check('vice.py: the C64 too', 'emulators.c64' in runs(['tools/vice.py']), True)
 # a version bump (c/core/version.h): every build, its size check and the host tests; no test of a network or an emulator
 builds = {f'build.{j}' for j, v in JOBS['build'].items() if not isinstance(v, list)} | {
     f'build.{j}:{list(e.values())[0]}' for j, v in JOBS['build'].items() if isinstance(v, list) for _, e in v}
-check('the version alone', runs(['c/core/version.h']), builds | {'test.portable', 'emulators.c64'})   # (its build/c64nt size check)
+check('the version alone', runs(['c/core/version.h']), builds | {'test.portable', 'emulators.c64', 'emulators.bbc'})   # (the size
+                                                                    # checks of their network test builds: build/c64nt, build/bbcnt)
 check('the version: the C64 network build checked for size', 'emulators.c64' in runs(['c/core/version.h']), True)
 check('the version: every build', builds <= runs(['c/core/version.h']) and len(builds) == 16, True)
 check('the version with the game code: everything', runs(['c/core/version.h', 'c/core/game.h']), every)
@@ -92,7 +95,7 @@ check('main after a Spectrum pull request: the rest stays', {k for k, v in rest.
 check('main after a full pull request: nothing', {k for k, v in without(full, full).items() if v}, set())
 check('main after a docs pull request: everything', without(full, plan('emulators', set())), full)
 # finer rules for shared files (#134)
-emu_matches = {'emulators.pc', 'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64'} | cross_all | {
+emu_matches = {'emulators.pc', 'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc'} | cross_all | {
     'emulators.mz:replays and a match'}
 check('the relay: the jobs that start one, no build, no replay alone', runs(['relay/relay.py']),
       {'test.relay', 'test.z80'} | emu_matches)
@@ -109,14 +112,14 @@ for wf in JOBS:
 check('release.yml: none of the three (its own dry run)', runs(['.github/workflows/release.yml']), set())
 check('check_release.py: none of the three (the release dry run)', runs(['tools/ci/check_release.py']), set())
 check('set_relay.py: the matches whose tools import it (and the release dry run)', runs(['tools/set_relay.py']), {
-    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64'} | cross_all)
+    'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.bbc'} | cross_all)
 check('test_z80.sh: the Z80 tests', runs(['tools/ci/test_z80.sh']), {'test.z80'})
 check('test_mz.sh: the MZ-800 entries', runs(['tools/ci/test_mz.sh']) == runs(['tools/ci/mz_cfg.sh']) == runs(['tools/ci/emucfg_net/mz800emu.ini'])
       == {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('test_relay.sh: the relay job', runs(['tools/ci/test_relay.sh', 'tools/ci/softnet.sh']), {'test.relay'})
-check('par.py: the BBC replays too (no relay)', 'emulators.bbc' in runs(['tools/ci/par.py']), True)
-check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.bbc', 'emulators.apple2', 'emulators.msx'} == runs(['tools/ci/with_relay.sh']) ==
-      {'test.relay', 'test.z80'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
+check('par.py: the BBC replays and matches too', 'emulators.bbc' in runs(['tools/ci/par.py']), True)
+check('par.py, with_relay.sh: the long lists', runs(['tools/ci/par.py']) - {'emulators.apple2', 'emulators.msx'} == runs(['tools/ci/with_relay.sh']) ==
+      {'test.relay', 'test.z80', 'emulators.bbc'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']}, True)
 check('build_z80.sh: the tests that build Z80 code', runs(['tools/ci/build_z80.sh']),
       {'test.z80', 'emulators.msx'} | {f'emulators.mz:{e["test"]}' for _, e in JOBS['emulators']['mz']})
 check('the z88dk wrapper: the Z80 builds too', runs(['tools/ci/z88dk/z88dk.zcc']) >= runs(['tools/ci/build_z80.sh']) | {
@@ -135,14 +138,16 @@ check('lint_core.py: the lint', runs(['tools/lint_core.py']), {'build.lint'})
 check('build_id.py: the lint job (its BUILD_ID check)', runs(['tools/ci/build_id.py']), {'build.lint'})
 check('check_sizes.py: the jobs that check sizes', runs(['tools/check_sizes.py']), {
     'build.z80:MZ-800', 'build.z80:ZX Spectrum 48K', 'build.z80:ZX Spectrum 128K', 'build.z80:Amstrad CPC', 'build.z80:MSX',
-    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.mos:Apple II', 'build.pc', 'emulators.c64'})
+    'build.mos:Atari XL/XE', 'build.mos:Commodore 64', 'build.mos:BBC Master', 'build.mos:Apple II', 'build.pc', 'emulators.c64',
+    'emulators.bbc'})
 softnet = runs(['c/common/netdev_soft.c'])
 check('netdev_soft.c: no MZ-800 build, no replay alone', softnet & {
     'build.z80:MZ-800', 'test.web', 'emulators.atari', 'emulators.mz:replays and a match'}, set())
 check('netdev_soft.c: the soft-network builds and matches', softnet >= {
     'build.lint', 'build.z80:ZX Spectrum 48K', 'build.z80:Amstrad CPC', 'build.mos:Atari XL/XE', 'build.mos:Commodore 64',
     'build.amiga', 'build.st', 'build.pc', 'build.web', 'test.portable', 'test.relay', 'test.z80', 'emulators.pc',
-    'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.mz:mz zx', 'emulators.mz:cpc zx'} | cross_all, True)
+    'emulators.web', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.mz:mz zx', 'emulators.mz:cpc zx',
+    'build.mos:BBC Master', 'emulators.bbc'} | cross_all, True)
 check('ws.c: not the browser (ws_web.c)', runs(['c/common/ws.c']) & {'build.web', 'emulators.web', 'test.web'}, set())
 check('ws.h, tcp.h: as netdev_soft.c (ws_web.c includes them)', runs(['c/common/ws.h']) == runs(['c/common/tcp.h']) == softnet, True)
 check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev_card.c']), {
@@ -150,7 +155,7 @@ check('netdev_card.c: the MZ-800 and the host simulator', runs(['c/common/netdev
     f'emulators.mz:{e["test"]}' for m, e in JOBS['emulators']['mz'] if 'mz/net' in m})
 check('netdev_none.c: the replay builds and the lint', runs(['c/common/netdev_none.c']), {
     'build.lint', 'test.web', 'emulators.pc', 'emulators.st', 'emulators.amiga', 'emulators.c64', 'emulators.atari',
-    'build.mos:BBC Master', 'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.picopad', 'test.picopad', 'build.z80:MSX', 'emulators.msx'})   # (their builds have no network yet)
+    'emulators.bbc', 'build.mos:Apple II', 'emulators.apple2', 'build.picopad', 'test.picopad', 'build.z80:MSX', 'emulators.msx'})   # (the Apple II's, the Picopad's and the MSX's builds have no network yet)
 check('every c/common file: the lint', all('build.lint' in runs([f'c/common/{f}']) for f in os.listdir(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'c', 'common'))), True)
 # the workflows' tools/ci scripts, and the ones those call, are the uses of the jobs that run them: a job that runs a
