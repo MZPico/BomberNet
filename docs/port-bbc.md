@@ -25,7 +25,9 @@ The owner's decisions (December 2026):
 1. **Local play**: the platform layer, the title, 1-4 local players,
    tones, the 60 ms frame; every recording replays with its hashes in MAME;
    sizes and frame time measured. Done, see below.
-2. **The network** over a Wi-Fi modem on the RS423 port. See below.
+2. **The network** over a Wi-Fi modem on the RS423 port: the driver, the
+   lobby and matches, BBC against BBC and against other machines, CI, the
+   release file. Done, see below.
 3. **Hardware test, release.**
 
 ## Why the Master, and its memory
@@ -54,6 +56,7 @@ writable, bank 4 writable.)
 | | |
 |---|---|
 | $00-$1F | llvm-mos's imaginary registers |
+| $0900-$0CFF | the RS423 receive ring (1 KB): the MOS's buffers, free with the MOS out ($0D00, the filing system's NMI code, left alone) |
 | $20-$9F | the zero page: the language's and the Econet's (the MOS is out) |
 | $0E00-$2FFF | low: the start-up, the code that runs with the shadow screen paged in (`bbc.s`: the flush, a cell's drawing, the interrupt), the glyphs and the flush's tables, the constants |
 | $3000-$7FFF | main: code |
@@ -177,27 +180,114 @@ C64 43 ms, the Atari 41): about 40 ms of the 60 are left for the network.
 Size (local play, `-Os`): 20.8 KB of code; low memory 5.4 of 8.5 KB, main
 16.5 of 20 KB, HAZEL 4.4 of 8 KB (the C stack in the rest), sideways RAM
 unused; the file BOMBER 25 KB. `tools/check_sizes.py` checks the variables'
-end against 1 KB of soft stack and 1 KB kept free in low memory for the
-RS423 driver (its interrupt code must be there).
+end against 1 KB of soft stack and 1 KB kept free in low memory (the RS423
+driver's interrupt code must be there; step 2's is in, the 1 KB still kept).
 
-## Step 2: the network (plan)
+## Step 2: the network
 
 The owner's decision: a Hayes Wi-Fi modem (an ESP8266 or ESP32 with
 Zimodem, stardot's esp8266_modem, FreeFi-232 and the like) on the Master's
-built-in RS423 port at 19,200 baud 8N1, a near-copy of
-`c/platform/atarist/tcp_modem.c` behind `tcp.h` (AT, ATE0, ATNET0,
-ATDT host:port), with `netdev_soft.c` and `ws.c`.
+built-in RS423 port at 19,200 baud 8N1; a Sprow Master Ethernet module
+(OSWORD &C0 sockets) is a possible later second backend. The platform id
+is `bbc-master` (`NET_PLATFORM`), the lobby's name BBC MASTER, the list's
+BBC (`relay/relay.py`'s `MACHINES` and `PLATFORMS`; the production relay's
+lists in mz-catalog are to get the same, below).
 
-- The driver: the 6850 ACIA at $FE08 by our own IRQ1V handler (received
-  bytes into a ring buffer, in low memory), or the MOS's interrupt-driven
-  RS423 buffers (OSBYTE 2/7/8/&91/&8A/&80) if the MOS stays in for it.
-  RTS/CTS where the cable and the firmware have them, not required.
-- A Sprow Master Ethernet module (OSWORD &C0 sockets) is a possible later
-  second backend.
-- CI: MAME `bbcm -rs423 null_modem -bitb socket.127.0.0.1:PORT` (a TCP
-  client: the fake modem listens first) with a `-cfg_directory` setting the
-  null modem to 19,200; `tools/st_modem.py` gets a TCP-listener mode.
-- Memory: the network build is about 50 KB: main RAM, HAZEL and bank 4.
+- **The driver** (`c/platform/bbc/tcp_modem.c`, behind `tcp.h`, with
+  `netdev_soft.c` and `ws.c`): the commands of the ST's and the PC's
+  (`AT`, `ATE0`, `ATNET0` with ERROR tolerated, `ATDThost:port`, CONNECT
+  and its LF, the "+++" guard of a second each side, ATH, NO CARRIER
+  matched in the stream; a modem still online from before is hung up
+  first). The MOS is out (step 1), so the MOS's RS423 buffers (OSBYTE 2/7/8)
+  are too: the 6850 ACIA is driven by our own interrupt, first in
+  `bbc_irq` (`bbc.s`). Received bytes go into a 1 KB ring at $0900 (a
+  zero page head pointer, `bbc_rs_rxp`), sent ones come from a 256-byte
+  ring in HAZEL through the transmitter's interrupt (on while the ring
+  holds bytes), so `tcp_send` never waits for the line. The serial ULA
+  ($FE10 = $40) selects RS423 and 19,200 both ways; the ACIA is set to
+  8N1, divide by 64, RTS low (`$96`; `$B6` with the TX interrupt). The
+  timeouts count the vertical sync's ticks, now 16 bits
+  (`bbc_ticks_hi`). No RTS/CTS flow control: the 6850 itself stops sending
+  while CTS is high (a cable without handshake links CTS to RTS,
+  `docs/setup/bbc-master.md`), and the ring is long enough for the game's
+  longest stretches without a read (a whole screen drawn, a stage's map:
+  0.2-0.37 s, 400-700 bytes of a full line). Bytes lost (ring full, ACIA
+  overrun) are counted (`bbc_rs_lost`): none in any test.
+- **The interrupts:** the ACIA's part of the handler costs about 70 cycles
+  a byte; the program masks the interrupts for 150 cycles at most (a
+  tone's writes), the handler's longest path (a byte, a tone ending, the
+  ADC) is a few hundred: well inside the 1,040 cycles a byte takes at
+  19,200 baud (the 6850 holds one more in its shift register).
+- **Size** (`-Os`, the release build): code 39.2 KB; low memory 6.5 of 8.5 KB
+  (2.2 KB free, 1 KB kept by `check_sizes.py`), main 19.5 of 20 KB, sideways
+  RAM bank 4 15.4 of 16 KB, HAZEL 6.3 of 8 KB (the variables end at $D8AE:
+  the soft stack has 850 bytes beyond the 1 KB kept); the file BOMBER 28 KB,
+  S4 15 KB. The linker spills functions between main, bank 4 and low memory
+  by itself (LTO keeps them in sections of their own). What is left: about
+  0.5 KB in main, 1 KB in bank 4, 1.2 KB in low memory beyond the 1 KB kept.
+  Bank 4 is selected once at the start and never switched (but for the
+  test's recording, interrupts masked), so code there runs like any other.
+  bbc.s took two more bytes of zero page (`-mlto-zp=98`).
+- **Frame time with the network** (`CFLAGS_BBC=-DBBC_NETTIME`: each game
+  frame's work, from one frame sync to the next, the network's waits for
+  the other machine included, emulated microseconds; MAME in real time on
+  a busy desktop, so the waits are long ones at times):
+
+  | Match | Median | 90th percentile | 99th | Mean | Over 60 ms |
+  |---|---|---|---|---|---|
+  | 2 players (BBC + BBC), 30 s | 20.1 ms | 23.2 ms | 28.3 ms | 20.1-20.6 ms | 0 of 501 |
+  | 4 players (2 + 2), 60 s | 23.4 ms | 31.6 ms | 60.0 ms | 26.7 ms | 0 of 963 |
+
+  Against step 1's replays (dm2 15.7 ms median, dm4 16.0) the network costs
+  about 4-7 ms a frame (the polling, the WebSocket and the input lines, the
+  ring's bytes): about 35 ms of the 60 are still left. Both machines ran
+  at 16.7 game frames a second, full speed, when the desktop was quiet.
+- **Tests** (`tools/bbc_match.py`): two MAMEs (`bbcm`, `-video none`, in
+  real time), each with the modem of `tools/st_modem.py --listen` (its
+  new TCP-listener mode: MAME's bitbanger socket is a TCP client, so the
+  modem listens first) on `-rs423 null_modem -bitb
+  socket.127.0.0.1:PORT`, the null modem at 19,200 in its own
+  `-cfg_directory`'s `bbcm.cfg` (`:rs423:null_modem:RS232_TXBAUD` and
+  `RXBAUD`, value 9). A Lua script dumps the game's variables every fifth
+  TV frame and logs every game frame's number and hash, and takes keys and
+  pokes from a command file; the harness pokes the menu, presses keys,
+  compares every 16-frame bucket's hash. Results, every hash equal:
+  - BBC against BBC, 2 players (30 s, 32 buckets) and 4 players, two on
+    each (60 s, 61 buckets);
+  - **a forfeit** (`FORFEIT=1`): the joiner's ESCAPE held, its FORFEIT seen
+    by the relay; the joiner in its lobby, in the room; the host sees its
+    player gone 1.2 s later, plays on, wins the round and the match (its
+    fire through the boxes), back in its lobby;
+  - **a cut link** (`CUT=1`: the joiner's modem passes nothing more,
+    silently, the call open, as a dead Wi-Fi; SIGUSR1 to `st_modem.py`):
+    the joiner shows CONNECTION LOST after its 10 s and leaves the room;
+    the relay's stall rule marks it gone, the host wins the match;
+  - **cross-play** (`tools/crossplay.py`, machine `bbc`): a ZX Spectrum
+    48K (zxemu, Spectranet) hosting the BBC, 300 frames, and the BBC
+    hosting the Spectrum, two matches played out (`MATCHES=2`): every
+    hash and the fields equal, the lobby listing `1 BBC MASTER` and
+    `2 ZX SPECTRUM 48K` with their scores.
+  - Killing the modem instead stalls MAME (its bitbanger socket closed),
+    hence the silent cut.
+- **CI**: the emulators job "BBC Master in MAME" builds `build/bbcnt`,
+  checks its size, and runs the four matches (2 and 4 players, the forfeit,
+  the cut link) two at a time through `tools/ci/par.py`, each with a relay
+  of its own (`tools/ci/with_relay.sh`) and a second chance
+  (`tools/ci/retry.sh`); `tools/ci/affected.py`: the BBC is a soft-network
+  machine now (`netdev_soft.c`, `ws.c`), `tools/st_modem.py` and
+  `tools/set_relay.py` run its job.
+- **The release**: `bombernet-<version>-bbc-master.ssd` (`release.yml`'s
+  files and notes); `tools/set_relay.py` patches the relay in the disc's
+  BOMBER (found in the DFS catalogue), `tools/ci/check_release.py` reads the
+  catalogue on its own (the files apart, `!BOOT`'s commands, boot option 3)
+  and checks BOMBER's relay field; the disc is compared with its build byte
+  for byte as every file is.
+- **For the production relay** (mz-catalog, not changed here):
+  `workers/site/net.js` `PLATFORMS` gets `'bbc-master'`;
+  `workers/site/net-modules.js` the lobby name `'bbc-master': 'BBC MASTER'`
+  and the list's abbreviation `'bbc-master': 'BBC'`; not in `RUNAHEAD`
+  (`net-rooms.js`): the BBC runs in lockstep. Until then the production
+  relay counts the BBC as an unknown platform (it plays the same).
 
 ## The test bench
 
