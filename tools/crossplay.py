@@ -583,7 +583,7 @@ class AppleII:
         out = f'{build}/net{n}'; os.makedirs(out, exist_ok=True)
         shutil.copy(f'{build}/bomber_net.po', f'{out}/bomber.po')
         set_relay.main([f'{out}/bomber.po', f'127.0.0.1:{WS_PORT}'])
-        core = os.environ.get('APPLEWIN_FN_CORE', os.path.expanduser('~/src/applewin-fn/build/source/frontends/libretro/applewin_libretro.so'))
+        core = os.environ.get('APPLEWIN_FN_CORE', os.path.expanduser('~/src/applewin-fn-core/applewin_libretro.so'))
         shutil.copy(core, f'{out}/core.so')
         port = int(os.environ.get('APPLE2_SP_PORT', WS_PORT + 40)) + n
         os.environ['APPLEWIN_SP_PORT'] = str(port)
