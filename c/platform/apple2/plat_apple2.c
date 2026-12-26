@@ -39,7 +39,12 @@ void a2_auxmove(uint8_t to_aux);                   /* the firmware's AUXMOVE ($C
 extern const uint8_t a2_row_lo[24], a2_row_hi[24];
 
 /* the screen bytes of every code: plane l (line l) of the even columns at l * 256, the odd ones 2 KB on */
+#ifdef A2_COMPACT                                   /* the network build: line l's byte at l * 256, the even and odd */
+__attribute__((section(".lowbss.a2_planes"), aligned(256))) uint8_t a2_planes[2048];   /* columns' masks apart */
+__attribute__((section(".lowbss.a2_masks"), aligned(256))) uint8_t a2_masks[512];
+#else
 __attribute__((section(".lowbss.a2_planes"), aligned(256))) uint8_t a2_planes[4096];
+#endif
 
 uint8_t a2_ntsc;
 uint16_t a2_field;                                  /* a2_wait's loops in a TV field (plat_init) */
@@ -255,18 +260,25 @@ static uint8_t expand(uint8_t g, uint8_t colour, uint8_t odd) {
 }
 
 /* expand() as tables, by colour (A2_WHITE..A2_BLUE, from 1), column parity and glyph row (plat_init) */
-__attribute__((section(".lcbss"))) static uint8_t exp_tab[5][2][128];
+__attribute__((section(".lc1bss"))) static uint8_t exp_tab[5][2][128];   /* (bank 1) */
 /* the colour each cell was drawn in by plat_player_colour and the status line's (1-5, | 0x40 inverse),
  * 0: as the flush draws it, which clears it (apple2.s): a cell already in its colour is not drawn again */
 __attribute__((section(".lcbss"))) uint8_t a2_col[SCREEN_CELLS];
 
+/* The language card's bank 1 (the glyphs and code tables, exp_tab: apple2.ld) in, and bank 2 (the
+ * network code) back: two reads of a soft switch each, a compiler barrier (no table read moved across) */
+#define BANK1() __asm__ volatile ("bit 0xc08b\n bit 0xc08b" ::: "memory")
+#define BANK2() __asm__ volatile ("bit 0xc083\n bit 0xc083" ::: "memory")
+
 static void make_exp(void) {
   uint8_t c, o, g;
+  BANK1();
   for (c = 0; c < 5; c++)
     for (o = 0; o < 2; o++) {
       for (g = 0; g < 128; g++) exp_tab[c][o][g] = expand(g, (uint8_t)(c + 1), o);
       a2_poll();
     }
+  BANK2();
 }
 
 static uint8_t row_of(const uint8_t *rows, uint8_t l, uint8_t colour) {
@@ -279,16 +291,31 @@ static void make_planes(uint8_t title) {
   uint16_t c;
   uint8_t l;
   const uint8_t *gt = title ? a2_title_glyph : a2_game_glyph, *ct = title ? a2_title_colour : a2_game_colour;
+  BANK1();
   for (c = 0; c < 256; c++) {
     uint8_t col = ct[c];
     const uint8_t *rows = a2_glyphs + (uint16_t)gt[c] * 8, *e0 = exp_tab[(col & 7) - 1][0], *e1 = exp_tab[(col & 7) - 1][1];
+#ifdef A2_COMPACT
+    {                                               /* a colour's byte is its pixels of both phases masked to one */
+      uint8_t ph = (uint8_t)((col & 7) == A2_GREEN || (col & 7) == A2_ORANGE);
+      uint8_t white = (uint8_t)((col & 7) == A2_WHITE);
+      a2_masks[c] = white ? 0xff : (uint8_t)(ph ? 0xaa : 0xd5);           /* even columns: (odd ^ ph) ? 0x2a : 0x55 */
+      a2_masks[256 + c] = white ? 0xff : (uint8_t)(ph ? 0xd5 : 0xaa);
+      for (l = 0; l < 8; l++) {
+        uint8_t v = row_of(rows, l, col);
+        a2_planes[(uint16_t)l * 256 + c] = (uint8_t)(e0[v] | e1[v]);   /* (the two masks are complements: both phases) */
+      }
+    }
+#else
     for (l = 0; l < 8; l++) {
       uint8_t v = row_of(rows, l, col);
       a2_planes[(uint16_t)l * 256 + c] = e0[v];
       a2_planes[2048 + (uint16_t)l * 256 + c] = e1[v];
     }
+#endif
     a2_poll();
   }
+  BANK2();
 }
 
 static void set_mode(uint8_t title) {               /* everything is drawn again */
@@ -308,7 +335,8 @@ static void draw_cell(uint8_t x, uint8_t y, uint8_t r, uint8_t colour, uint8_t i
   const uint8_t *rows, *e;
   uint8_t *p;
   if (a2_col[i] == mark) return;
-  if (!a2_col[i] && !inverse && (mode ? a2_title_colour : a2_game_colour)[code] == colour) { a2_col[i] = mark; return; }
+  BANK1();
+  if (!a2_col[i] && !inverse && (mode ? a2_title_colour : a2_game_colour)[code] == colour) { a2_col[i] = mark; BANK2(); return; }
   a2_col[i] = mark;
   rows = a2_glyphs + (uint16_t)(mode ? a2_title_glyph : a2_game_glyph)[code] * 8;
   e = exp_tab[(colour & 7) - 1][x & 1];
@@ -318,6 +346,7 @@ static void draw_cell(uint8_t x, uint8_t y, uint8_t r, uint8_t colour, uint8_t i
     if (inverse) v = (uint8_t)(~v & 0x7f);
     *p = e[v];
   }
+  BANK2();
 }
 
 static const uint8_t player_colours[MAX_PLAYERS] = {A2_GREEN, A2_ORANGE, A2_BLUE | A2_HOLLOW, A2_VIOLET | A2_HOLLOW};
@@ -356,9 +385,19 @@ void plat_hud_own(uint8_t x, uint8_t n, uint8_t player) {
   for (; n; n--, x++) draw_cell(x, HUD_ROW, HUD_ROW - 1, (uint8_t)(player_colours[player] & 7), 0x40);
 }
 
+/* the variables out of main RAM (apple2.ld, by their sections): the C runtime zeroes .bss only */
+extern uint8_t __low2bss_start[], __low2bss_size[], __page2bss_start[], __page2bss_size[], __bootbss_start[],
+  __bootbss_size[], __lcebss_start[], __lcebss_size[], __lowfree_start[], __lowfree_size[], __text1bss_start[],
+  __text1bss_size[], __text2bss_start[], __text2bss_size[], __text3bss_start[], __text3bss_size[],
+  __text4bss_start[], __text4bss_size[];
+#define ZERO(n) memset(__##n##_start, 0, (uint16_t)__##n##_size)
+
 void plat_init(void) {
   uint16_t a, b;
   __asm__ volatile ("sei");
+  ZERO(low2bss); ZERO(page2bss); ZERO(bootbss); ZERO(lcebss); ZERO(text1bss); ZERO(text2bss); ZERO(text3bss);
+  ZERO(text4bss);
+  if ((uint16_t)__lowfree_size) ZERO(lowfree);
   REG(0xc000) = 0;                                  /* 80STORE off */
   REG(0xc00c) = 0;                                  /* 80 columns off */
   REG(0xc05f) = 0;                                  /* AN3 on: no double hi-res */

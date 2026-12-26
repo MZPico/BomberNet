@@ -26,22 +26,39 @@
         .set vbl_in, 0x32       ; 1: in a blank already counted
 
 ; Before the C runtime zeroes .bss (.init.200; after the soft stack, .init.100): the language
-; card's RAM on (bank 2, read and write: $C083 read twice), the tables that load where .bss
-; comes copied up to it (apple2.ld). The init sections run one after the other: no RTS.
+; card's RAM on, the tables (bank 1), the network code (bank 2, $E000) copied up from where
+; the boot block loaded them (apple2.ld). The init sections run one after the other: their
+; own code jumps over its subroutine.
         .section .init.150,"ax",@progbits
         lda #0
         sta vbl_in              ; (the monitor's INVFLG before)
+        lda 0xc08b              ; bank 1, read and write: the tables
+        lda 0xc08b
+        lda #>__lc1_load
+        ldx #>(__lc1_size + 255)
+        ldy #0xd0
+        jsr lc_copy
+        lda 0xc083              ; bank 2, read and write: the network code
         lda 0xc083
-        lda 0xc083
-        lda #<__lcdata_load
-        sta __rc2
-        lda #>__lcdata_load
+        lda #>__lc2_load
+        ldx #>(__lc2_size + 255)
+        ldy #0xd0
+        jsr lc_copy
+        lda #>__lce_load
+        ldx #>(__lce_size + 255)
+        ldy #0xe0
+        jsr lc_copy
+        jmp 3f
+; X pages from page A (or from __rc2/3: lc_copy_ptr) to page Y
+lc_copy:
         sta __rc3
-        lda #0x00
+        lda #0
+        sta __rc2
+lc_copy_ptr:
+        sty __rc5
+        lda #0
         sta __rc4
-        lda #0xd0
-        sta __rc5
-        ldx #>(__lcdata_size + 255)
+        txa
         beq 2f
         ldy #0
 1:      lda (__rc2),y
@@ -52,7 +69,8 @@
         inc __rc5
         dex
         bne 1b
-2:
+2:      rts
+3:
 
         .section .bss.a2_clock,"aw",@nobits
         .global a2_ticks
@@ -80,7 +98,18 @@ a2_poll:
 ; ---- the flush ----
         .section .text.a2_flush,"ax",@progbits
         .global a2_flush_game, a2_flush_title
-        .macro  cell planes
+; a code's byte on line l of a cell in an even (odd 0) or odd column, into A (X: the code). The network
+; build (A2_COMPACT: no room for the 4 KB) keeps the lines' bytes once with each code's two column
+; masks (plat_apple2.c), 4 cycles more a line.
+        .macro  plane l, odd
+.ifdef A2_COMPACT
+        lda a2_planes + 256 * \l,x
+        and a2_masks + 256 * \odd,x
+.else
+        lda a2_planes + 2048 * \odd + 256 * \l,x
+.endif
+        .endm
+        .macro  cell odd
         lda (fl_d),y
         cmp (fl_s),y
         beq 7f
@@ -89,7 +118,7 @@ a2_poll:
         lda #0
         sta (fl_c),y
         .irp l, 0,1,2,3,4,5,6,7
-        lda \planes + 256 * \l,x
+        plane \l, \odd
         sta (hgr_l + 2 * \l),y
         .endr
 7:      iny
@@ -158,10 +187,10 @@ a2_flush_game:
         bmi 11f                 ; full in a blank only; the row's poll ends it)
         jsr a2_poll
 11:
-        cell a2_planes
-        cell a2_planes + 2048
-        cell a2_planes
-        cell a2_planes + 2048
+        cell 0
+        cell 1
+        cell 0
+        cell 1
         jmp 4f
 3:      tya                     ; (carry clear)
         adc #4
@@ -212,8 +241,9 @@ status: jsr lines
         sta (fl_d),y
         txa
         cmp (fl_s),y
-        beq 8f
-        sta (fl_s),y
+        bne 7f
+        jmp 8f
+7:      sta (fl_s),y
         lda #0
         sta (fl_c),y
         tya
@@ -222,13 +252,13 @@ status: jsr lines
         bcs 2f
         tax
         .irp l, 0,1,2,3,4,5,6,7
-        lda a2_planes + 256 * \l,x
+        plane \l, 0
         sta (hgr_l + 2 * \l),y
         .endr
         jmp 8f
 2:      tax
         .irp l, 0,1,2,3,4,5,6,7
-        lda a2_planes + 2048 + 256 * \l,x
+        plane \l, 1
         sta (hgr_l + 2 * \l),y
         .endr
 8:      iny
@@ -239,8 +269,9 @@ status: jsr lines
         bmi 9f
         jsr a2_poll
 9:      cpy #40
-        bne 1b
-        rts
+        beq 6f
+        jmp 1b
+6:      rts
 
 ; A title frame: rows 0-23 of draw_buf, every cell, compared and cleared
 ; (row 24 is empty: the title moves up a row, core/bomber.c TITLE_UP).
@@ -519,3 +550,41 @@ __memset:
         dex
         bne 4b
 5:      rts
+
+; ---- a2_sp_call(command): a SmartPort call (the FujiNet, tcp_fujinet.c) ----
+; The dispatch address (a2_sp_entry: $Cn00 + the byte at $CnFF + 3) is patched into the JSR;
+; the parameter list is a2_sp_params. The ROM is switched in for the call ($C082: a firmware
+; may call the monitor's routines), then the language card's RAM again (bank 2, $C083 twice);
+; $40-$4F, which firmware may use, kept. A: the error (0: none), a2_sp_count: the bytes moved.
+        .section .text.a2_sp_call,"ax",@progbits
+        .global a2_sp_call, a2_sp_entry, a2_sp_count
+a2_sp_call:
+        sta 3f
+        ldx #15
+0:      lda 0x40,x
+        sta zsave,x
+        dex
+        bpl 0b
+        lda 0xc082              ; the ROM
+a2_sp_entry = . + 1
+        jsr 0xc000
+3:      .byte 0
+        .word a2_sp_params
+        stx a2_sp_count
+        sty a2_sp_count+1
+        tay                     ; (the error)
+        lda 0xc083              ; the language card's RAM, bank 2, read and write
+        lda 0xc083
+        ldx #15
+0:      lda zsave,x
+        sta 0x40,x
+        dex
+        bpl 0b
+        jsr a2_poll
+        tya
+        rts
+        .section .bss.a2_sp,"aw",@nobits
+        .global a2_sp_params
+zsave:  .zero 16
+a2_sp_count: .zero 2
+a2_sp_params: .zero 8
