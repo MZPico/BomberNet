@@ -15,7 +15,8 @@ first program, whose sector chain the field may cross), an AmigaOS
 executable and .adf (an OFS disk with the file bomber; the port's bytes in
 the 68000's order), the Atari ST's .PRG and .st (a FAT12 floppy image with
 BOMBER.PRG in its root or a folder, AUTO; big-endian too), the PC's BOMBER.EXE and
-.img (its FAT12 floppy, the program in the root; the PC also takes /RELAY=). The MZ-800 takes its relay from its card: mzpico.ini
+.img (its FAT12 floppy, the program in the root; the PC also takes /RELAY=), the BBC Master's .ssd (an Acorn DFS
+disc: the file BOMBER, found in its catalogue). The MZ-800 takes its relay from its card: mzpico.ini
 ([cloud] net_relay, net_port) on an MZPico, /unicard/network.cfg on a Unicard.
 """
 import os, struct, sys
@@ -178,6 +179,23 @@ def st_disk(d):
     return sec == 512 and 9 <= spt <= 11 and len(d) % (512 * spt) == 0 and len(d) <= 2 * 84 * 11 * 512
 
 
+def ssd_map(d, name=b'BOMBER'):
+    """the data bytes of an Acorn DFS disc's (.ssd: one side, the catalogue in sectors 0 and 1) file
+    called name, in directory $: a DFS file lies in consecutive sectors from its start sector"""
+    if len(d) < 512 or len(d) % 256: raise ValueError('not a DFS disc image')
+    n = d[0x105] // 8
+    if d[0x105] % 8 or n > 31: raise ValueError('not a DFS disc image (its catalogue)')
+    sectors = (d[0x106] & 3) << 8 | d[0x107]
+    for i in range(n):
+        e, a = d[8 + 8 * i:16 + 8 * i], d[0x108 + 8 * i:0x110 + 8 * i]
+        if bytes(e[:7]).rstrip(b' ') == name and e[7] & 0x7f == ord('$'):
+            length = a[4] | a[5] << 8 | (a[6] >> 4 & 3) << 16
+            start = (a[6] & 3) << 8 | a[7]
+            if start < 2 or start * 256 + length > min(len(d), sectors * 256): raise ValueError(f'{name.decode()} runs past the disc')
+            return list(range(start * 256, start * 256 + length)), None
+    raise ValueError(f'no {name.decode()} on the disc')
+
+
 def big_endian(d, path=''):
     """a 68000's file, which reads the port's two bytes high first: an AmigaOS executable (a hunk file,
     000003F3 first) or an Amiga disk (DOS), a TOS program (601A first: a C64 .prg begins with its load address)"""
@@ -196,6 +214,7 @@ def load(path):
     elif low.endswith('.st'): offs, fix = st_map(d)
     elif low.endswith('.img'): offs, fix = st_map(d, (b'BOMBER  EXE',))
     elif low.endswith('.xex'): offs, addrs = xex_map(d)
+    elif low.endswith('.ssd'): offs, fix = ssd_map(d)
     else: offs = list(range(len(d)))                 # .cpc and anything plain
     stream = bytes(d[o] for o in offs)
     k = stream.find(MARK)

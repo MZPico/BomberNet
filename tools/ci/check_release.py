@@ -13,6 +13,8 @@ VICE's c1541; mtools and fsck.fat from PATH) or by a reader written here, separa
   .d64        c1541 reads BOMBERNET; it is the .prg
   .st, .img   fsck.fat -n finds nothing wrong (but the volume label, which make_st_disk.py keeps in the root only);
               mtools copies AUTO/BOMBER.PRG, BOMBER.EXE out; it is the .prg, the .exe
+  .ssd        the DFS catalogue (a reader here): the files apart, !BOOT's commands naming files on the disc; its
+              BOMBER holds the relay (the disc itself is checked byte for byte against its build by release.yml)
   .dsk        the CP/M directory (an AMSDOS disk, a reader here) gives the file; its AMSDOS header's checksum and
               length hold; it is the .cpc (but the name in the header: the disk's BOMBER, the .cpc's BOMBER.CPC)
   web.zip     its CRCs (zipfile), the three files in it
@@ -75,6 +77,40 @@ def xex(d):
         i += 5 + e - a
     if not d.startswith(b'\xff\xff'): raise Bad('no FFFF at the start')
     return segs
+
+
+def dfs(d):
+    """an Acorn DFS disc (.ssd, one side), read on its own: the catalogue in sectors 0 and 1 (the title, the
+    entries' names in $, their load, exec and length, their start sectors), the files lying apart in the disc's
+    sectors, after the catalogue, in the order the catalogue lists them (the last file first); !BOOT *EXEC'd
+    (option 3), every file it names there. Returns {name: (load, exec, data)}"""
+    if len(d) % 256 or len(d) < 512: raise Bad(f'{len(d)} bytes: not whole sectors')
+    c0, c1 = d[:256], d[256:512]
+    if c1[5] % 8 or c1[5] > 31 * 8: raise Bad(f'the catalogue says {c1[5]} bytes of entries')
+    sectors = (c1[6] & 3) << 8 | c1[7]
+    if sectors * 256 != len(d): raise Bad(f'the catalogue says {sectors} sectors, the image has {len(d) // 256}')
+    if c1[6] >> 4 & 3 != 3: raise Bad(f'boot option {c1[6] >> 4 & 3}, not 3 (*EXEC !BOOT)')
+    files, below = {}, sectors
+    for i in range(c1[5] // 8):
+        e, a = c0[8 + 8 * i:16 + 8 * i], c1[8 + 8 * i:16 + 8 * i]
+        name, dirc = bytes(e[:7]).rstrip(b' ').decode('ascii'), chr(e[7] & 0x7f)
+        if dirc != '$' or not name.isprintable(): raise Bad(f'entry {i}: {dirc}.{name!r}')
+        hi = lambda sh: (a[6] >> sh) & 3
+        load, exe = a[0] | a[1] << 8 | hi(2) << 16, a[2] | a[3] << 8 | hi(6) << 16
+        length, start = a[4] | a[5] << 8 | hi(4) << 16, (a[6] & 3) << 8 | a[7]
+        end = start + (length + 255) // 256
+        if start < 2 or end > below: raise Bad(f'{name}: sectors {start}-{end - 1} overlap the next file or the catalogue')
+        below = start
+        if name in files: raise Bad(f'{name} twice')
+        files[name] = (load, exe, d[start * 256:start * 256 + length])
+    if '!BOOT' not in files: raise Bad('no !BOOT')
+    for cmd in files['!BOOT'][2].decode('ascii').split('\r'):
+        w = cmd.split()
+        if not w: continue
+        if w[0] not in ('*SRLOAD', '*RUN'): raise Bad(f'!BOOT: {cmd!r}')
+        if w[1] not in files: raise Bad(f'!BOOT names {w[1]}, not on the disc')
+        if w[0] == '*RUN' and files[w[1]][1] & 0xffff != files[w[1]][0] & 0xffff: raise Bad(f'{w[1]}: it runs elsewhere than it loads')
+    return files
 
 
 def amsdos(d):
@@ -149,7 +185,7 @@ def main(dirname, want):
     files = sorted(f for f in os.listdir(dirname) if f.startswith('bombernet-'))
     expect = ['-mz800.mzf', '-zx-spectrum-48k.tap', '-zx-spectrum-128k-esp01.tap', '-amstrad-cpc.dsk',
               '-amstrad-cpc.cpc', '-atari-xl.xex', '-c64.prg', '-c64.d64', '-amiga', '-amiga.adf', '-atari-st.prg',
-              '-atari-st.st', '-pc-dos.exe', '-pc-dos.img', '-web.zip']
+              '-atari-st.st', '-pc-dos.exe', '-pc-dos.img', '-bbc-master.ssd', '-web.zip']
     by, extra = {}, []                                         # '-c64.prg': its file
     for f in files:
         s = [s for s in expect if f.endswith(s)]
@@ -203,6 +239,12 @@ def main(dirname, want):
     checks['-atari-xl.xex'] = lambda: f'{len(xex(rd("-atari-xl.xex")))} segments; ' + field('-atari-xl.xex', b'\1'.join(xex(rd('-atari-xl.xex'))), want)
     for s in ('-amstrad-cpc.cpc', '-c64.prg', '-amiga', '-atari-st.prg', '-pc-dos.exe'):
         checks[s] = (lambda s: lambda: field(s, rd(s), want))(s)
+    def ssd():
+        files = dfs(rd('-bbc-master.ssd'))
+        load, _, data = files.get('BOMBER', (0, 0, b''))
+        if not data: raise Bad('no BOMBER on the disc')
+        return f'its catalogue ({", ".join(files)}), !BOOT; BOMBER at {load & 0xffff:04X}h, ' + field('-bbc-master.ssd', data, want)
+    checks['-bbc-master.ssd'] = ssd
     checks.update({'-amiga.adf': adf, '-c64.d64': d64, '-amstrad-cpc.dsk': dsk,
                    '-atari-st.st': lambda: fat12('-atari-st.st', 'AUTO/BOMBER.PRG', '-atari-st.prg'),
                    '-pc-dos.img': lambda: fat12('-pc-dos.img', 'BOMBER.EXE', '-pc-dos.exe')})
