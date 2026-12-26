@@ -444,7 +444,7 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).msx
     name: MSX in openMSX
     runs-on: ubuntu-24.04
-    timeout-minutes: 60                 # (openMSX built when its cache misses: about 30 min; the replays about 2)
+    timeout-minutes: 60                 # (openMSX built when its cache misses: about 8 min; the replays about 1)
     env:
       JOB_MINUTES: 60                   # its timeout-minutes, again (tools/ci/test_affected.py: the same)
     steps:
@@ -468,7 +468,13 @@ jobs:
           tools/ci/apt.sh --no-install-recommends cmake libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev \
             libxrandr-dev libxss-dev libxtst-dev libgl-dev libglu1-mesa-dev libasound2-dev
           tools/ci/openmsx.sh ~/openmsx ~/src/openmsx
+      - uses: actions/cache@v4
+        id: msxdos
+        with:
+          path: ~/msxdos
+          key: msxdos-${{ env.NEXTOR_TOOLS_SHA256 }}
       - name: the MSX-DOS 1 files (tools/ci/msxdos_files.sh, Nextor's tools, checked)
+        if: steps.msxdos.outputs.cache-hit != 'true'
         run: tools/ci/msxdos_files.sh ~/msxdos
       # every recording at 50 Hz, dm4 and coop4 at 60 Hz too, side by side (tools/ci/par.py), each with a second chance
       # (tools/ci/retry.sh): every hash checked, no too fast VRAM access (tools/replay_msx.py: a few seconds each)
