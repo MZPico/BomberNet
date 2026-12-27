@@ -152,6 +152,13 @@ has one, else on the clipboard, else in a box to copy by hand. It works for
 a private room (LISTED NO) too, so the button says that anyone with the link
 can join. Not in a match: a page left for a chat would forfeit it after 5 s.
 Not on a page opened from a file, which has no address to give.
+A host leaves the tab to send the link, and a browser slows a hidden tab's
+timers to one a second, later one a minute; the relay drops a machine silent
+for 30 s. So in a room the game's waits go through a Web Worker's timers
+while the tab is hidden (`setTimeout` in shell.html). A phone may suspend
+the whole page: nothing on the page can help there.
+The code is the chosen one (ANNA) where there is one: once that room is
+closed, an old link leads to whoever hosts ANNA next.
 A room gone or full by the time the link is used: the game says ROOM NOT
 FOUND OR FULL, and the page offers PLAY, the room that is always open
 (`web_state`'s `gone`). The link's preview in a chat (the `og:` tags) names
@@ -191,8 +198,7 @@ there) and no BREAK: now BOMB (Space), and BREAK (Escape, which mz800emu
 maps to the MZ's BREAK) as an extra button, which that page puts in the
 top-left corner, away from BOMB.
 
-**Not done**: the game does not show the delay it settles on. A hidden tab
-is throttled by the browser (its timers once a second); in a network match a
+**Not done**: the game does not show the delay it settles on. In a network match a
 tab hidden for 5 s gives up as BREAK does (`plat_break`, #118): a forfeit, the
 others play on (not in the lobby or a local game; `tools/web_match.py` with
 `HIDE=1` tests it).

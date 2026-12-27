@@ -33,6 +33,7 @@
 #define K_BACKSPACE 8
 #define K_DELETE 9                        /* '0'..'9', 'A'..'Z': the digits and the letters */
 static uint8_t keydown[128];
+static uint8_t lobby_asked, lobby_shown;   /* a typed key asked for: only the lobby and its entries do (lobby_frame), not the menu */
 static uint8_t pad[2];                    /* the gamepads' key masks */
 
 /* The events arrive while the game sleeps (plat_frame_sync, plat_delay): a
@@ -140,24 +141,29 @@ void flush_screen(void) {
  * the other machines' test logs give it, and the hashed frames' hashes; and for
  * the page (shell.html): room, the code of the room whose lobby is on (as its
  * row 0 names it: a chosen code, else the random one), ---- else; gone 1, the
- * last join refused, ROOM NOT FOUND OR FULL (until the next code entry) ---- */
+ * last join refused, ROOM NOT FOUND OR FULL (until the next code entry); at,
+ * what is on: game, menu (the title), code (a joiner's code entry), lobby
+ * (all else of the lobby: a room, the list, another entry, a message) ---- */
 extern char lobby_lines[8][31];             /* the lobby's rows (core/bomber.c) */
 EMSCRIPTEN_KEEPALIVE const char *web_state(void) {
-  static char s[240];
-  const char *room = "----";
+  static char s[260];
+  const char *room = "----", *at = !title_mode ? "game" : !lobby_shown ? "menu" : strstr(lobby_lines[1], "TYPE THE ROOM CODE") ? "code" : "lobby";
   uint8_t i, nb = 0, result = 0;              /* the lobby's row 5: 1 a result (a win, game over), 2 a void or differing ends */
   if (strstr(lobby_lines[5], "WINS") || strstr(lobby_lines[5], "GAME OVER")) result = 1;
   if (strstr(lobby_lines[5], "VOID") || strstr(lobby_lines[5], "DIFFER")) result = 2;
 #ifndef WEB_TEST
-  if (title_mode && ws_open_now && !strncmp(lobby_lines[0], "ROOM ", 5)) room = lobby_lines[0] + 5;
+  if (title_mode && ws_open_now) {            /* "ROOM CODE    CO-OP", or "ANNA TAKEN - ROOM CODE" (a chosen code in use) */
+    const char *r = strstr(lobby_lines[0], "ROOM ");   /* (not the list's OPEN ROOMS) */
+    if (r && strlen(r) >= 9) room = r + 5;
+  }
 #endif
   for (i = 0; i < BOMB_SLOTS; i++) if (bombs[i].state) nb++;
   snprintf(s, sizeof(s), "frame %u title %u code %.4s active %u abort %u slot %u delay %u table %02x%02x%02x%02x hash %04x"
-           " p1x %u p1y %u p1s %u bombs %u alt %u keys %02x lead %u result %u room %.4s gone %u",
+           " p1x %u p1y %u p1s %u bombs %u alt %u keys %02x lead %u result %u room %.4s gone %u at %s",
            frame_no, title_mode, net_code[0] ? net_code : "    ", net_active, net_abort, net_slot, net_delay,
            net_table[0], net_table[1], net_table[2], net_table[3], state_hash,
            players[0].x, players[0].y, players[0].state, nb, kbd_alt_fire, plat_keys_a(), net_active ? net_runahead_lead() : 0, result,
-           room, title_mode && strstr(lobby_lines[3], "ROOM NOT FOUND") != 0);
+           room, title_mode && strstr(lobby_lines[3], "ROOM NOT FOUND") != 0, at);
   return s;
 }
 
@@ -236,6 +242,7 @@ uint8_t plat_joy(uint8_t n) {
 }
 
 uint8_t plat_key_char(void) {             /* text entry: letters and digits, RETURN = 13, BACKSPACE or DELETE */
+  lobby_asked = 1;
   uint8_t c;                              /* deletes, ESC cancels */
   if (keydown[K_ESC]) return 0x1b;
   if (keydown[K_BACKSPACE] || keydown[K_DELETE]) return 8;
@@ -244,10 +251,9 @@ uint8_t plat_key_char(void) {             /* text entry: letters and digits, RET
   return 0;
 }
 
-/* A hidden tab runs about a frame a second (the browser throttles its timers), and in a network match
- * each of its frames lets the others play one more: never silent long enough to be gone, it would hold
- * the match at a crawl. Hidden for 5 s in a network match, it gives up as BREAK does: a forfeit (#118).
- * Not in the lobby or a local game (net_active). */
+/* A hidden tab's player is not playing, and where its timers are slowed to a frame a second (no worker's
+ * timers, shell.html) it would hold the others at a crawl. Hidden for 5 s in a network match, it gives
+ * up as BREAK does: a forfeit (#118). Not in the lobby or a local game (net_active). */
 EM_JS(int, js_hidden, (void), { return typeof document !== 'undefined' && document.hidden ? 1 : 0; });
 #define HIDDEN_FORFEIT_MS 5000
 static double hidden_at;                  /* when the tab was first seen hidden in this match; 0: shown */
@@ -271,6 +277,7 @@ void plat_frame_sync(void) {              /* FRAME_MS of the browser's clock; th
   return;
 #endif
   js_present(rgba);
+  lobby_shown = lobby_asked; lobby_asked = 0;
   now = emscripten_get_now();
   if (next_frame == 0 || now - next_frame > FRAME_MS) next_frame = now;   /* the start, or far behind (a hidden tab): no rush */
   next_frame += FRAME_MS;
