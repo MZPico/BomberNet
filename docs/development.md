@@ -238,7 +238,7 @@ measurements and the reasoning behind the delay rule: `net-timing.md`.
 | `tools/apple2_test.py`, `tools/apple2_profile.py` | the Apple II build in AppleWin (`tools/applewin.py`): a recording replayed and timed, where the time goes; its matches (`tools/crossplay.py`) run on a stand-in FujiNet (`tools/apple2/fakefn.py`) |
 | `tools/bbc_test.py`, `tools/bbc_play.py`, `tools/bbc_match.py` | the BBC Master build in MAME: recordings replayed, the inputs played, two Masters with Wi-Fi modems in a match |
 | `tools/picopad_test.py` | the Picopad's desktop build: every recording replayed (`--arm`: the device's compiler, in qemu-arm), the Wi-Fi file (`--unit`) |
-| `tools/web_test.py`, `tools/web_match.py`, `tools/webpage.py` | the browser build: every recording replayed in Node.js, two browser tabs in a match (Chromium over its DevTools port), the tab driver |
+| `tools/web_test.py`, `tools/web_match.py`, `tools/web_invite.py`, `tools/webpage.py` | the browser build: every recording replayed in Node.js, two browser tabs in a match, and one joining by the other's invite link (Chromium over its DevTools port), the tab driver |
 | `tools/fusex_match.py` | two FuseX with the real Spectranet firmware (`tools/fusex.py` drives FuseX through its GDB server) |
 | `tools/softnet_test.sh` | the software network device on a PC: two processes in one room |
 | `tools/fresh_test.sh` | a match does not depend on what the machine played before (`c/platform/host/fresh_test.c`; in CI's host job): each match fresh, then after other matches (deaths, later stages, rounds, a machine gone), with the same hashes; `tools/host_sources.sh` is the core's file list it shares with `tools/build_host.sh` |
