@@ -252,6 +252,7 @@ static void own_first(void) {
   if (!own_ok) return;                            /* (no picture of net_predict's in draw_buf: a round's start, a box) */
   own_again = 1; net_predict(); own_again = 0; own_ok = 0;
   if (!pred_moved) return;                        /* nobody moved */
+  pred_moved |= pred_was;                         /* (another figure of ours, not moved now: still at its pred_at) */
   memcpy(draw_at(0, HUD_ROW), hud_line, SCREEN_W);   /* (a flush clears the status line's row: as it is shown) */
   flush_again = 1; flush_screen(); flush_again = 0;
   if (own_blink) own_blink++;                     /* (players_colours counts it a frame) */

@@ -351,6 +351,7 @@ void predict_players(void);                   /* the local figures after pred_n 
  * waits (own_first, netplay.c): the last picture is still in draw_buf, and only our figures move in it. */
 #if !defined(PLAT_FULL_FRAME) && defined(OWN_SHOWN) && !defined(PLAT_NO_OWN_FIRST)
 #define OWN_FIRST 1
+extern uint8_t pred_was;                      /* pred_moved of the picture shown (players_colours) */
 extern uint8_t own_ok;                        /* draw_buf holds the picture net_predict finished: own_first may move our figures in it */
 extern uint8_t own_again;                     /* predict_players: 1 from own_first, from where the figures are shown */
 typedef struct { uint8_t x, y, code, over[4], pad; } own_rec_t;   /* (8 bytes: the assembly's too) */
