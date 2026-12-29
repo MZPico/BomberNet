@@ -129,12 +129,16 @@ uint8_t plat_keys_b(void) {               /* 6 left, 7 right, 8 down, 9 up, 0 fi
 /* Kempston (1Fh) and Fuller (7Fh): without an interface the port floats and
  * returns what the ULA fetches from the screen, which would be random fire and
  * directions. The ULA fetches in four of eight T-states and in the border not at
- * all; the rest of the time a floating port reads FFh. So eight readings, 39
- * T-states apart (odd: at 3.5 MHz every place in the eight), all alike: a
- * stick, wherever the beam is, or FFh, which neither stick reads as a key.
+ * all; the rest of the time a floating port reads FFh. So nine readings, 39
+ * T-states apart (odd: at 3.5 MHz every place in the eight, and longer than a
+ * line), all alike: a stick, wherever the beam is, or FFh, which neither stick
+ * reads as a key. When they differ, the last nine alike count: a stick that
+ * moved meanwhile (FFh there would let fire go for a moment: a second bomb),
+ * and FFh with an empty port.
  * (Up to 0.4.0 the ports were read in the border only, and the stick stood
  * still in every frame that ran late: in a network match with a slower
  * machine nearly all of them do.) */
+static uint8_t joy_last = 0xff;
 static uint8_t joy_in(uint8_t port) __z88dk_fastcall __naked {
   __asm
     ld   c,l
@@ -147,9 +151,11 @@ ji_next:
     jr   nz,ji_none                ; 7
     dec  e                         ; 4
     jr   nz,ji_next                ; 12
+    ld   (_joy_last),a
     ret
 ji_none:
-    ld   l,0xff
+    ld   a,(_joy_last)
+    ld   l,a
     ret
   __endasm;
 }
