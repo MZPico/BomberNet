@@ -241,6 +241,24 @@ static void deal(const uint8_t *keys, uint8_t agreed) {
 #endif
 }
 
+#ifdef OWN_FIRST
+uint8_t flush_again;
+/* The others' keys are not here: before the wait, our figures' step for the
+ * key just sent, in the last picture (net_predict's again, a frame more). The
+ * wait was between reading a key and showing it: in a match with a slower
+ * machine every key of the faster ones took a frame longer to the screen
+ * than the slow one's (docs/net-timing.md). Once a frame (own_ok). */
+static void own_first(void) {
+  if (!own_ok) return;                            /* (no picture of net_predict's in draw_buf: a round's start, a box) */
+  own_again = 1; net_predict(); own_again = 0; own_ok = 0;
+  if (!pred_moved) return;                        /* nobody moved */
+  memcpy(draw_at(0, HUD_ROW), hud_line, SCREEN_W);   /* (a flush clears the status line's row: as it is shown) */
+  flush_again = 1; flush_screen(); flush_again = 0;
+  if (own_blink) own_blink++;                     /* (players_colours counts it a frame) */
+  players_colours();
+}
+#endif
+
 /* Send the local players' keys for step N+net_delay (one byte per local
  * player; the last byte the delay's, above), wait for the vector of step N
  * and deal it out by the seat table. */
@@ -275,7 +293,12 @@ void net_lockstep_poll(void) {
       }
       break;
     }
-    if (!tries) { w_min2 = w_min; w_min = 0; w_waits++; }   /* it waits */
+    if (!tries) {                                 /* it waits */
+      w_min2 = w_min; w_min = 0; w_waits++;
+#ifdef OWN_FIRST
+      own_first();                                /* (once a frame: own_ok) */
+#endif
+    }
     if (++tries > 4) {
       net_waiting = 1;
       if ((tries & 15) == 0) wait_check();
@@ -376,7 +399,10 @@ uint8_t net_runahead_lead(void) { return (uint8_t)(shown + 1 - net_frame); }
 uint8_t net_runahead_step(void) {
   static uint8_t keys[NET_SLOTS * NET_BYTES], local[NET_BYTES];
   uint16_t avail, target, f;
-  uint8_t i, tries, noted, cap;
+  uint8_t i, r, tries, noted, cap;
+#ifdef OWN_FIRST
+  uint8_t looked;
+#endif
   if (net_abort) {                                /* the match is over: the agreed state on the screen */
     if (sim_guessed) { snap_restore(); sim_guessed = 0; }
     for (i = 0; i < MAX_PLAYERS; i++) players[i].keys = 0;
@@ -389,14 +415,24 @@ uint8_t net_runahead_step(void) {
   local[ADAPT_BYTE] = report;
   ra_send(local);
   target = (uint16_t)(shown + 1);
+  cap = lead_max < net_runahead_cap ? lead_max : net_runahead_cap;
+  if (cap > net_delay) cap = net_delay;
+#ifdef OWN_FIRST
+  /* the first look before the state shown goes: own_first needs it when the frame is not here and no guess may stand in.
+   * The loop takes this look's answer (the device gives a frame once). */
+  looked = 1; r = net_poll(net_frame, &avail, keys);
+  if (r == 0 && (avail == 0xffff || avail < net_frame) && (uint16_t)(target - net_frame + 1) > cap) own_first();
+#endif
   if (sim_guessed) { snap_restore(); sim_guessed = 0; }
   tries = 0; noted = 0;
   WAIT_START();
-  cap = lead_max < net_runahead_cap ? lead_max : net_runahead_cap;
-  if (cap > net_delay) cap = net_delay;
   while (!net_abort && net_frame <= target) {           /* the agreed frames */
     PLAT_TONES_DUE();                             /* (as the lockstep's wait) */
-    if ((i = net_poll(net_frame, &avail, keys)) != 0) { net_fail(i); break; }
+#ifdef OWN_FIRST
+    if (looked) looked = 0; else
+#endif
+    r = net_poll(net_frame, &avail, keys);
+    if (r) { net_fail(r); break; }
     if (avail != 0xffff && avail >= net_frame) {
       if (!noted) {                               /* in time: frames early + 1, for the delay's adjustment */
         noted = 1;
@@ -509,12 +545,18 @@ void net_predict(void) {                          /* past the frame shown, what 
   uint8_t d = ra_dropped;
   ra_dropped = 0;
   if (net_abort || d) return;
+#ifdef OWN_FIRST
+  own_ok = 1;
+#endif
   pred_from = (uint8_t)(shown + 1); pred_n = pred_span(sent_to, shown);
   predict_players();
 }
 #else
 void net_predict(void) {                          /* net_frame .. net_frame + ahead: sent, not agreed */
   if (net_abort) return;
+#ifdef OWN_FIRST
+  own_ok = 1;
+#endif
   pred_from = (uint8_t)net_frame; pred_n = (uint8_t)(ahead + 1);
   predict_players();
 }

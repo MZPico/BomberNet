@@ -455,6 +455,35 @@ about 3.5 ms with one at d = 3 (the frame's work in VICE with the WiC64 44.5
 two. Program size: MZ-800 and ZX 48K +537 bytes, ZX 128K +401, CPC +470 (the
 file), C64 +844 (NETTIME +1100: the variables a page further), Atari XL +968.
 
+### Before the wait, not after it (after 0.4.0, #179)
+
+A frame reads the keys, sends them, waits for the others' keys and then
+shows the picture. The prediction came after the wait, so a machine faster
+than the slowest one in the room showed each step a wait later than it
+could: at the 0.4.0 network party the Next and the eLeMeNt felt sluggish,
+the slower MZ-800 and C64 did not.
+
+Now, when the first look finds the agreed frame missing, `own_first`
+(core/netplay.c) shows the step of the key just sent before it waits:
+`predict_players` once more, one frame further, in the last picture, which
+is still in `draw_buf`. The figure goes from where it is shown (`own_rec`:
+its place, its code and the cells under it) to the new guess, and a second
+`flush_screen` (with `flush_again` set) writes those cells. A run-ahead
+machine does it when no guess may stand in for the frame. In a frame whose
+keys are there in time nothing of this runs.
+
+Key down to the step on the screen, against a machine 8 ms a frame slower,
+delay 2, 18 moves (`KEYLAG=18 B_SLOW=8 tools/lockstep_zx.py`, median):
+
+| | 0.4.0 | now | from the key's reading: 0.4.0 | now |
+|---|---|---|---|---|
+| ZX Spectrum Next | 98 ms | 34 ms | 61 ms | 2 ms |
+| ZX 48K | 93 ms | 45 ms | 61 ms | 8 ms |
+
+Not on the Atari XL: its figures are sprites and its picture is drawn anew
+every frame, so there are no cells to move (#181). The tests that count a
+machine's flushes as its frames leave out those with `flush_again` set.
+
 ## Not changed
 
 - Mixed versions still play (the delay is announced by the host), but 0.1.1

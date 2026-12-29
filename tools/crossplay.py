@@ -77,7 +77,7 @@ JOINS = sys.argv[3:] or ['zx' if HOST == 'mz' else 'mz']
 JOIN = JOINS[0]
 HP = 16
 TAP = 24         # TV frames a key is held or released: the Spectrum's title runs at 6 TV frames a frame
-NAMES = ('_flush_screen', '_title_mode', '_state_hash', '_frame_no', '_menu_net', '_menu_mode', '_menu_players',
+NAMES = ('_flush_screen', '_flush_again', '_title_mode', '_state_hash', '_frame_no', '_menu_net', '_menu_mode', '_menu_players',
          '_menu_local', '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_delay', '_net_table', '_net_total',
          '_map_layer', '_players', '_lobby_lines', '_lobby_hl')
 
@@ -142,7 +142,7 @@ class Spectrum:
         end = (int(self.z.now()) // self.z.FL + 1) * self.z.FL   # the TV frame's end in real time (at turbo a TV
         while self.z.now() < end:                                # frame is several of the package's frames)
             pc = self.z.step()
-            if pc == self.S['_flush_screen'] and self.r8('_title_mode') == 0:
+            if pc == self.S['_flush_screen'] and self.r8('_title_mode') == 0 and not self.r8('_flush_again'):
                 self.flushes.append((self.r16('_frame_no'), self.r16('_state_hash')))
             elif pc is not None and pc == self.match_ret and self.r8('_net_active') and self.end_reason is None:
                 self.end_reason = (self.r8('_net_abort'), self.r16('_frame_no'))
@@ -181,7 +181,7 @@ class Amstrad:
     def tv_frame(self):
         start = self.c.frame_count
         while self.c.frame_count == start:
-            if self.c.step() == self.S['_flush_screen'] and self.r8('_title_mode') == 0:
+            if self.c.step() == self.S['_flush_screen'] and self.r8('_title_mode') == 0 and not self.r8('_flush_again'):
                 self.flushes.append((self.r16('_frame_no'), self.r16('_state_hash')))
     def press(self, k): self.c.press(self.keys.get(k, k))
     def release(self, k): self.c.release(self.keys.get(k, k))

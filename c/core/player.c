@@ -359,6 +359,10 @@ MOVE_SCOPE MOVED move_player(player_t *p) ASM_ARGS {
 uint8_t pred_sx[MAX_PLAYERS], pred_sy[MAX_PLAYERS], pred_seen[MAX_PLAYERS];
 #endif
 uint8_t pred_from, pred_n;
+#ifdef OWN_FIRST
+uint8_t own_ok, own_again;
+own_rec_t own_rec[MAX_PLAYERS];
+#endif
 #ifndef PLAT_ASM_PREDICT
 static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (u 0), or back what was under it
                                              where the figure still is (not where a player drawn later covers it) */
@@ -374,8 +378,12 @@ static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (
 void predict_players(void) {
   static uint8_t i, k, t, n, bit, beat, pitch, *u;
   static player_t *p;
+#ifdef OWN_FIRST
+  static own_rec_t *o;
+#else
   if (!pred_n) return;                    /* nothing ahead (a run-ahead machine showing all it sent): the steps
                                              owed kept, as the assembly keeps them */
+#endif
   for (i = 0, bit = 1, p = players, u = under; i < MAX_PLAYERS; i++, bit <<= 1, p++) {
     if (!p->active || p->life_lost) continue;
     u += 4;                               /* (this one's are u - 4: draw_players' order) */
@@ -393,6 +401,10 @@ void predict_players(void) {
       }
       pred_q.anim ^= beat; beat ^= 2;
     }
+#ifdef OWN_FIRST
+    if (!pred_n) ;                        /* nothing ahead (a run-ahead machine showing all it sent): the steps owed kept */
+    else
+#endif
     if (n > pred_owed[i]) {               /* a step more than sounded: the newest (one a frame: a delay raised by two
                                              catches up in the next), if the sound is free; else it waits a frame, or
                                              sounds when made */
@@ -414,6 +426,22 @@ void predict_players(void) {
 #ifdef HOST
     pred_sx[i] = pred_q.x; pred_sy[i] = pred_q.y; pred_seen[i] = 1;
 #endif
+#ifdef OWN_FIRST
+    o = &own_rec[i];
+    if (!own_again) {                     /* where the agreed frame has it; own_again: where the last call left it */
+      o->x = p->x; o->y = p->y;
+      o->code = (player_flash & bit) ? p->tile_a : p->tile_b;   /* the code draw_player drew */
+      memcpy(o->over, u - 4, 4);
+    }
+    if (pred_q.x == o->x && pred_q.y == o->y) continue;
+    pred_moved |= bit; pred_at[0][i] = pred_q.x; pred_at[1][i] = pred_q.y;   /* (the blink's cells: players_colours) */
+    player_flash &= (uint8_t)~bit;        /* (the drop pose's colour would go to the agreed cells: none) */
+    put4(draw_at(o->x, o->y), o->code, o->over);   /* (its tile is marked: by draw_player, by the last call) */
+    o->x = pred_q.x; o->y = pred_q.y;
+    { const uint8_t *c = draw_at(o->x, o->y);
+      o->over[0] = c[0]; o->over[1] = c[1]; o->over[2] = c[SCREEN_W]; o->over[3] = c[SCREEN_W + 1]; }
+    put4(draw_at(o->x, o->y), o->code, 0);
+#else
     if (pred_q.x == p->x && pred_q.y == p->y) continue;
 #ifdef OWN_SHOWN
     pred_moved |= bit; pred_at[0][i] = pred_q.x; pred_at[1][i] = pred_q.y;   /* (the blink's cells: players_colours) */
@@ -422,6 +450,7 @@ void predict_players(void) {
     player_flash &= (uint8_t)~bit;        /* (the drop pose's colour would go to the agreed cells: none) */
     put4(draw_at(p->x, p->y), t, u - 4);  /* (the agreed tile: marked by draw_player) */
     put4(draw_at(pred_q.x, pred_q.y), t, 0);
+#endif
     mark_tile(pred_q.x, pred_q.y);
   }
 }

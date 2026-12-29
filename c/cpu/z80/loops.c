@@ -392,7 +392,7 @@ hr_done:
  * places), 7 the ring column, 8 the steps taken, 9-10 the under pointer, 11 the bit,
  * 12 the newest step's animation (its pitch). */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
-static uint8_t pp_v[13];
+static uint8_t pp_v[15];                       /* (13-14: its own_rec) */
 extern uint8_t pred_owed[MAX_PLAYERS];        /* (core/player.c: the steps sounded ahead) */
 #ifdef PLAT_TONE_BUSY_AT
 extern uint8_t PLAT_TONE_BUSY_VAR;            /* (the platform's: a tone now would not be heard, or cut one) */
@@ -454,6 +454,10 @@ pp_span:
     inc  a
 #endif
     ld   (_pred_n),a
+#ifdef OWN_FIRST
+    ld   a,1
+    ld   (_own_ok),a
+#endif
     push ix
     ld   ix,_players
     ld   hl,_under
@@ -510,7 +514,11 @@ pp_one:
     ld   (_pp_v+6),a
     ld   a,(_pred_n)
     or   a
+#ifdef OWN_FIRST
+    jp   z,pp_heard                            ; (its record all the same)
+#else
     ret  z
+#endif
     ld   b,a
     ld   a,(_pred_from)
     ld   c,a
@@ -636,6 +644,98 @@ pp_cont:
 pp_fewer:
     ld   (hl),a
 pp_heard:
+#ifdef OWN_FIRST
+    ld   hl,(_pp_v+0)
+    ld   de,_pred_owed
+    or   a
+    sbc  hl,de                                 ; the player
+    add  hl,hl
+    add  hl,hl
+    add  hl,hl
+    ld   de,_own_rec
+    add  hl,de
+    ld   (_pp_v+13),hl
+    ld   a,(_own_again)
+    or   a
+    jr   nz,pp_from
+    ld   a,(ix+3)                              ; where the agreed frame has it (own_again: where the last call left it)
+    ld   (hl),a
+    inc  hl
+    ld   a,(ix+4)
+    ld   (hl),a
+    inc  hl
+    ld   a,(_pp_v+11)
+    ld   c,a
+    ld   a,(_player_flash)
+    and  c
+    ld   a,(ix+12)
+    jr   nz,pp_code
+    ld   a,(ix+13)
+pp_code:
+    ld   (hl),a
+    inc  hl
+    ex   de,hl
+    ld   hl,(_pp_v+9)
+    ld   bc,4
+    ldir
+    ld   hl,(_pp_v+13)
+pp_from:
+    ld   e,(hl)
+    inc  hl
+    ld   d,(hl)
+    inc  hl
+    ld   b,(hl)                                ; its code
+    inc  hl
+    push hl                                    ; the cells under it
+    ld   hl,(_pp_v+3)
+    or   a
+    sbc  hl,de
+    pop  hl
+    ret  z
+    push hl
+    push hl
+    call pp_cell
+    pop  de
+    call pp_four
+    ld   hl,(_pp_v+0)                          ; the figure elsewhere: its cells for the blink (player.c pred_at,
+    ld   de,_pred_at-_pred_owed                ; pred_moved)
+    add  hl,de
+    ld   de,(_pp_v+3)
+    ld   (hl),e
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    ld   (hl),d
+    ld   hl,(_pp_v+13)
+    ld   (hl),e
+    inc  hl
+    ld   (hl),d
+    ld   a,(_pp_v+11)
+    ld   hl,_pred_moved
+    ld   c,a
+    or   (hl)
+    ld   (hl),a
+    ld   a,c
+    cpl
+    ld   hl,_player_flash
+    and  (hl)
+    ld   (hl),a
+    call pp_cell
+    pop  de
+    push bc
+    push hl
+    ldi
+    ldi
+    dec  hl
+    call pp_row
+    ldi
+    ldi
+    pop  hl
+    pop  bc
+    ld   de,0
+    call pp_four
+#else
     ld   de,(_pp_v+3)
     ld   l,(ix+3)
     ld   h,(ix+4)
@@ -677,6 +777,7 @@ pp_code:
     call pp_cell
     ld   de,0
     call pp_four
+#endif
     ld   a,(_pp_v+3)
     call mk_tbits
     ld   a,(_pp_v+4)

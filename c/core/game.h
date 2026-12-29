@@ -345,6 +345,17 @@ extern uint8_t pred_moved;                    /* predict_players: a bit per figu
 extern uint8_t pred_at[2][MAX_PLAYERS];       /* x, then y (players_colours clears the bits: the blink's cells) */
 #endif
 void predict_players(void);                   /* the local figures after pred_n more frames */
+/* OWN_FIRST: a match's frame that has to wait for the others' keys shows the step of the key it has just sent before it
+ * waits (own_first, netplay.c): the last picture is still in draw_buf, and only our figures move in it. */
+#if !defined(PLAT_FULL_FRAME) && defined(OWN_SHOWN) && !defined(PLAT_NO_OWN_FIRST)
+#define OWN_FIRST 1
+extern uint8_t own_ok;                        /* draw_buf holds the picture net_predict finished: own_first may move our figures in it */
+extern uint8_t own_again;                     /* predict_players: 1 from own_first, from where the figures are shown */
+typedef struct { uint8_t x, y, code, over[4], pad; } own_rec_t;   /* (8 bytes: the assembly's too) */
+extern own_rec_t own_rec[MAX_PLAYERS];        /* where a figure of ours is shown, the code it is shown with, the cells under it */
+extern uint8_t hud_line[SCREEN_W];             /* the status line as it is shown (bomber.c) */
+extern uint8_t flush_again;                   /* 1 in own_first's flush: not a frame's (the tests that count the flushes) */
+#endif
 #ifndef PLAT_ASM_PREDICT
 uint8_t pred_span(uint16_t to, uint16_t at);  /* frames to - at, 0 when at >= to, at most PRED_WIN (netplay.c) */
 #endif

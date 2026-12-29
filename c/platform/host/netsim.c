@@ -310,6 +310,17 @@ void flush_screen(void) {
   static uint16_t last_frame = 0xffff;
   static uint8_t still;
   uint8_t i;
+#ifdef OWN_FIRST
+  if (flush_again) {                               /* own_first's (netplay.c), before a wait: no frame of its own */
+#ifdef DIRTY_CHECK
+    dirty_check_flush();                           /* (every cell moved is marked) */
+#endif
+    memcpy(shadow_vram, draw_buf, HUD_ROW * SCREEN_W);
+    memset(draw_buf + HUD_ROW * SCREEN_W, C_SPACE, SCREEN_W);
+    for (i = 0; i < HUD_ROW; i++) dirty[i].scr = 0;
+    return;
+  }
+#endif
   if (title_mode && !was_title && mkeys_on) keys_a = keys_b = mkeys_on = 0;   /* the match over: its keys let go */
   was_title = title_mode;
   if (!title_mode && net_active && frame_no == last_frame && draw_buf[9 * SCREEN_W + 8] != C_BOX_TL) still++;

@@ -85,7 +85,7 @@ Declared in `c/core/platform.h` (and `c/core/netdev.h`, `c/common/tcp.h`,
 | `plat_joy_names[PLAT_JOY_TYPES]` | table: the JOYSTICK row's names, `JOY_NONE` first | |
 | `plat_kbd_a_alt_name` | the name of key set A with its alternative fire key | |
 | `plat_tone(ratio, len)` | a short tone; `ratio` as the MZ monitor's divider, `len` in its units | `ASM_ARGS`; `TONE()` in the core skips it in a frame simulated again |
-| `flush_screen()` | `draw_buf` to the screen, and clears it (below) | |
+| `flush_screen()` | `draw_buf` to the screen, and clears it (below) | may come twice in a network frame (`flush_again`, core/netplay.c `own_first`): nothing in it may count frames |
 | `plat_player_colour(x, y, p)` | after the flush: the cell in player `p`'s colour, or `PLAYER_FLASH` | |
 | `plat_hud_colour(x, n, p, blank)` | after the flush: status-line cells in the player's colour | `ASM_ARGS` |
 | `plat_hud_own(x, n, p)` | after the flush, a network match: the bar of a player on this machine | `ASM_ARGS` |
@@ -142,6 +142,7 @@ and sim6502 are the test programs'.
 | `ASM_ARGS` | empty | the calling convention of a function with an assembly version: `c/cpu/z80/cpu.h` (included by the Z80 ports' `plat_config.h`) makes it zsdcc's `__smallc` | mz, zx, cpc, msx |
 | `NOINLINE` | `noinline` on gcc and clang, else empty | a helper kept out of line (llvm-mos's LTO would copy it into every caller) | none |
 | `PLAT_NO_PREDICT` | none | builds without the own-player prediction (`OWN_PREDICT`); a test of `tools/test_portable.sh` only, no port | none |
+| `PLAT_NO_OWN_FIRST` | none | builds without the own figure's step before the network wait (`OWN_FIRST`, docs/net-timing.md), for a port without room for it | none |
 
 A port's own macros (`JOY_*`, `ZX128_TURBO_AT`, ...) are its business. Test
 switches the core also reads: `HOST` (the host programs), `DIRTY_CHECK`
