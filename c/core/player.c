@@ -226,6 +226,9 @@ uint8_t host_own;
 #ifdef OWN_SHOWN
 uint8_t pred_moved, pred_at[2][MAX_PLAYERS];
 #endif
+#ifdef OWN_FIRST
+uint8_t pred_was;
+#endif
 void players_colours(void) {
   static uint8_t i, c, bit, x, y, blink, own;   /* static: smaller code on the Z80 (sccz80 above all) */
 #ifndef PLAT_PLAYER_SPRITES
@@ -279,6 +282,9 @@ void players_colours(void) {
     }
 #endif
   player_flash = 0;                       /* all of them in the picture now */
+#ifdef OWN_FIRST
+  pred_was = pred_moved;
+#endif
 #ifdef OWN_SHOWN
   pred_moved = 0;
 #endif
