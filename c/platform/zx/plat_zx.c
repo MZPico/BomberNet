@@ -132,13 +132,13 @@ uint8_t plat_keys_b(void) {               /* 6 left, 7 right, 8 down, 9 up, 0 fi
  * all; the rest of the time a floating port reads FFh. So nine readings, 39
  * T-states apart (odd: at 3.5 MHz every place in the eight, and longer than a
  * line), all alike: a stick, wherever the beam is, or FFh, which neither stick
- * reads as a key. When they differ, the last nine alike count: a stick that
+ * reads as a key. When they differ, that port's last nine alike count: a stick that
  * moved meanwhile (FFh there would let fire go for a moment: a second bomb),
  * and FFh with an empty port.
  * (Up to 0.4.0 the ports were read in the border only, and the stick stood
  * still in every frame that ran late: in a network match with a slower
  * machine nearly all of them do.) */
-static uint8_t joy_last = 0xff;
+static uint8_t joy_last[2];                /* the value, its port (0: none yet) */
 static uint8_t joy_in(uint8_t port) __z88dk_fastcall __naked {
   __asm
     ld   c,l
@@ -151,11 +151,15 @@ ji_next:
     jr   nz,ji_none                ; 7
     dec  e                         ; 4
     jr   nz,ji_next                ; 12
-    ld   (_joy_last),a
+    ld   h,c
+    ld   (_joy_last),hl
     ret
 ji_none:
-    ld   a,(_joy_last)
-    ld   l,a
+    ld   hl,(_joy_last)
+    ld   a,h
+    cp   c
+    ret  z
+    ld   l,0xff                    ; (the JOYSTICK row changed: the value is of the other port)
     ret
   __endasm;
 }

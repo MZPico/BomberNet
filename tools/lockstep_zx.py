@@ -846,7 +846,7 @@ else:
     if E('TONELEN'): DRIVE[a] = lambda m, f: {'PAQO'[f // 12 % 4]}   # (A walks round: right, down, left, up; more steps)
 if JOY:                                                     # A's player 1: joystick 1
     if JOY not in ('KEMPSTON', 'FULLER', 'FLOAT', 'FLOATFULLER', 'FIRE'): sys.exit('JOY: KEMPSTON, FULLER, FLOAT, FLOATFULLER or FIRE')
-    joy_seen, joy_reads, joy_down, fuller = 0, 0, False, 'FULLER' in JOY
+    joy_seen, joy_reads, joy_ret, fuller = 0, 0, None, 'FULLER' in JOY
     def floating():
         """the port with nothing on it: the byte the ULA fetches (the worst: a stick's direction, the same all over
         the picture, another every frame), FFh between the fetches and in the border"""
@@ -930,9 +930,12 @@ while min(done.values()) < N and a.z.now() < end:
             sd = m.r16('_match_seed')
             if sd not in m.cleared: m.wr('_stage_cleared', [1]); m.cleared.add(sd); m.t_clear = m.z.now(); m.d_clear = m.r8('_net_delay')
         if kl and m is a and pc is not None: kl.hit(pc)
-        if JOY and m is a and pc == JOY_IR:                 # what the wait has caught, before the game takes it
-            h, l = a.rd('_input_held', 6)[3], a.rd('_input_last', 6)[3]; joy_reads += 1
-            joy_seen += bool(h | l) if 'FLOAT' in JOY else joy_down and bool(h & ~l & 0x10); joy_down |= bool(l & 0x10)
+        if JOY and m is a and pc == JOY_IR:                 # input_read: what it gives the game, at its return
+            joy_ret = a.z.read16(a.z.sp); a.z.set_breakpoint(joy_ret)
+            if 'FLOAT' in JOY: joy_seen += bool(a.rd('_input_held', 6)[3] | a.rd('_input_last', 6)[3])   # (and what the wait caught)
+        elif JOY and m is a and pc is not None and pc == joy_ret:
+            k = a.z.hl & 0xff; joy_reads += 1; joy_ret = None
+            joy_seen += bool(k) if 'FLOAT' in JOY else bool(k & 0x10)
         if pc == m.F:
             on_flush(m); done[m] += 1
             if m is a and t_match is None and a.in_match() and a.r8('_net_active'): t_match = a.z.now()
@@ -988,7 +991,7 @@ if kl:
     if JOY: check(not kl.blocked, f'the joystick: {kl.blocked} moves not made in the delay + 4 frames, {kl.n} made')
     check(kl.done(), f'{"KEYLAG" if isinstance(kl, KeyLag) else "TONELAG"}: {kl.n} moves timed')
 if 'FLOAT' in JOY: check(joy_reads and not joy_seen, f'JOY={JOY}: no key from a joystick that is not there ({joy_seen} of {joy_reads} reads)')
-if JOY == 'FIRE': check(joy_down and not joy_seen, f'JOY=FIRE: fire held all along is one press ({joy_seen} more in {joy_reads} reads)')
+if JOY == 'FIRE': check(joy_reads and joy_seen == 1, f'JOY=FIRE: fire held all along is one press ({joy_seen} in {joy_reads} reads)')
 for m in MS: DRIVE.pop(m, None); m.keys(())
 if BREAK_AT:
     until(lambda: a.has('MATCH RUNNING - YOU PLAY NEXT'), 600, 'A: back in its lobby')
