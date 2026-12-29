@@ -142,6 +142,7 @@ and sim6502 are the test programs'.
 | `ASM_ARGS` | empty | the calling convention of a function with an assembly version: `c/cpu/z80/cpu.h` (included by the Z80 ports' `plat_config.h`) makes it zsdcc's `__smallc` | mz, zx, cpc, msx |
 | `NOINLINE` | `noinline` on gcc and clang, else empty | a helper kept out of line (llvm-mos's LTO would copy it into every caller) | none |
 | `PLAT_NO_PREDICT` | none | builds without the own-player prediction (`OWN_PREDICT`); a test of `tools/test_portable.sh` only, no port | none |
+| `PLAT_SHOW_NOW()` | nothing | the own figure's step before the network wait to the screen at once, where only `plat_frame_sync` shows the picture | web, picopad |
 | `PLAT_NO_OWN_FIRST` | none | builds without the own figure's step before the network wait (`OWN_FIRST`, docs/net-timing.md), for a port without room for it | apple2 |
 
 A port's own macros (`JOY_*`, `ZX128_TURBO_AT`, ...) are its business. Test

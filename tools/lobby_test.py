@@ -10,7 +10,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, lost_match, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, ra_roundend, tonelen
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -26,7 +26,7 @@ state hashes are compared between the machines that played it.
   NETSIM_ALT=...                  machines B and D run this build instead (an older release's: a mixed room)
   LOBBY_DIAG=0                    the relay's log of the diagnostics not checked (machines of an older release)
 """
-import os, re, signal, subprocess, sys, threading, time, socket, tempfile
+import os, random, re, signal, subprocess, sys, threading, time, socket, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
@@ -1403,6 +1403,30 @@ def stepsound(port):
         for m in (a, b): m.close()
 
 
+def stepsound8(port):
+    """the step shown before the wait (netplay.c own_first) at the input delay's most, 8: a frame more is predicted
+    there than after a frame, 9, all of them in the key ring (game.h PRED_WIN; with 8 places the key just sent stood
+    in for the oldest too: a figure a cell off, steps sounded twice). A waits for a slower B and changes its
+    direction at odd times: none of its steps is sounded twice"""
+    r = Relay(port + 84, RELAY_COUNTDOWN_S=2, RELAY_DELAY=8)
+    try:
+        a, b = Machine('A', port + 84), Machine('B', port + 84, ms=70)
+        code = host(a); join(b, code)
+        start(a, (a, b))
+        rng, t, at8, n = random.Random(5), time.time(), 0, 0
+        while time.time() - t < 16 and not a.title():
+            a.cmd(f'mkeys {rng.choice((0, UP, DOWN, LEFT, RIGHT)):x}'); b.cmd(f'mkeys {rng.choice((UP, DOWN, LEFT, RIGHT)):x}')
+            time.sleep(rng.choice((.07, .13, .25, .4))); n += 1; at8 += a.get('delay') == '8'
+        v = [int(x) for x in a.get('steps').split(',')]
+        print(f'  A: {v[0]} own steps, {v[9]} sounded twice, {v[5]} did not come; the delay at 8 in {at8} of {n} looks', flush=True)
+        assert at8 >= 10 and v[0] >= 20, 'too few steps, or not at delay 8'
+        assert v[9] == 0 and v[5] <= 1, f'{v[9]} own steps sounded twice, {v[5]} sounded that did not come'
+        end_match((a, b))
+        compare((a, b), 'the match')
+    finally:
+        r.close()
+
+
 def ra_roundend(port):
     """a run-ahead machine (A) at a round's end with a lead of 2 frames or more (B, lockstep, stopped now and then:
     it runs on behind, A guesses its keys): the guess that ends the round is dropped and the picture goes back to the
@@ -1548,7 +1572,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'ra_roundend': ra_roundend,
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'ra_roundend': ra_roundend,
              'tonelen': tonelen}
 
 # ---------------- the title's and the entries' keys ----------------

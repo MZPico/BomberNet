@@ -256,6 +256,7 @@ static void own_first(void) {
   flush_again = 1; flush_screen(); flush_again = 0;
   if (own_blink) own_blink++;                     /* (players_colours counts it a frame) */
   players_colours();
+  PLAT_SHOW_NOW();
 }
 #endif
 

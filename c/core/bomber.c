@@ -920,6 +920,9 @@ static void stage_start(void) {
   player_flash = 0;                   /* a drop pose of the last match left (BREAK in its frame): not this one's */
   load_stage_params();
   clear_enemies();
+#ifdef OWN_FIRST
+  own_ok = 0;                         /* (own_first: the last stage's picture is gone) */
+#endif
   spawn_enemies();
   clear_bombs();
   clear_buffers();

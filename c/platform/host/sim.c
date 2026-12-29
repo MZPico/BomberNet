@@ -563,7 +563,7 @@ static void setup_from_env(void) {
 /* SIM_PREDCHECK=file: the C predict_players against a Z80 build's assembly one, call by call: each
  * record the machine's state as the assembly took it and the picture, marks and drop poses it left
  * (tools/lockstep_zx.py PREDDUMP: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
- * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, bonus_present 1, the 48K's
+ * players 64, its key ring 64 (16 frames), under 16, bonus_present 1, the 48K's
  * tone_played 1 (PLAT_TONE_BUSY: its step sound waits; FFh: a 128K, none), heard_to 2 (a run-ahead build's: the newest
  * frame played aloud), own_again 1 (own_first's call), then the draw
  * buffer 1000, dirty 96, player_flash 1, pred_owed 4 (the steps sounded ahead), own_rec 32, pred_moved 1, pred_at 8
@@ -583,7 +583,7 @@ static int predcheck(const char *path) {
     memcpy(players, r + 10, 64);
     for (k = 0; k < r[4] && k < PRED_WIN; k++) {
       uint8_t fr = (uint8_t)(r[3] + k);
-      memcpy(pred_ring[fr & (PRED_WIN - 1)], r + 74 + (fr & (r[0] ? 15 : 7)) * 4, 4);
+      memcpy(pred_ring[fr & (PRED_WIN - 1)], r + 74 + (fr & 15) * 4, 4);
     }
     memcpy(under, r + 138, 16);
     bonus_present = r[154];
@@ -596,7 +596,7 @@ static int predcheck(const char *path) {
 #endif
     memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096]; memcpy(pred_owed, pre + 1097, 4);
     memcpy(own_rec, pre + 1101, 32); pred_moved = pre[1133]; memcpy(pred_at, pre + 1134, 8); own_again = r[158]; again += own_again;
-    if (r[4] > PRED_WIN) { skipped++; continue; }   /* (a run-ahead build at delay 8, lead 0: 9 frames, past this ring) */
+    if (r[4] > PRED_WIN) { skipped++; continue; }
     if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }
     if (memcmp(pre, post, 1097)) moved++;
     if (memcmp(pre + 1097, post + 1097, 4)) sounded++;

@@ -470,7 +470,10 @@ is still in `draw_buf`. The figure goes from where it is shown (`own_rec`:
 its place, its code and the cells under it) to the new guess, and a second
 `flush_screen` (with `flush_again` set) writes those cells. A run-ahead
 machine does it when no guess may stand in for the frame. In a frame whose
-keys are there in time nothing of this runs.
+keys are there in time nothing of this runs. At the input delay's most, 8,
+this predicts 9 frames: the ring of our own keys holds 16 (`PRED_WIN`).
+Where only the frame sync shows the picture (the browser, the Picopad's
+desktop build), `PLAT_SHOW_NOW` shows it at once.
 
 Key down to the step on the screen, against a machine 8 ms a frame slower,
 delay 2, 18 moves (`KEYLAG=18 B_SLOW=8 tools/lockstep_zx.py`, median):

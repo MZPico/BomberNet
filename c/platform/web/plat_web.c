@@ -268,6 +268,8 @@ void plat_frame_sync(void) {              /* FRAME_MS of the browser's clock; th
   if (next_frame - now >= 1) emscripten_sleep((unsigned)(next_frame - now));
 }
 
+void web_show(void) { js_present(rgba); }
+
 void plat_delay(void) {                   /* a TV frame's worth: 20 ms */
 #ifdef WEB_TEST
   emscripten_sleep(0);

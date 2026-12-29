@@ -61,7 +61,7 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
                                          call made a bonus pickup under each figure (a test only: the picture
                                          changes, not the state)
   PROF=_net_send,_ws_poll,...            A's time per game frame in each of these functions, entry to
-                                         return (calls they make included)
+                                         return (calls they make included; _flush_screen: without the extra one before a wait)
   MACHINES=4 ...                         four Spectrums (A hosts, B, C, D join; all A_BUILD)
 The lasting room's own (the relay drives the lobby; every match is played to its end, a
 deathmatch: the losers drop bombs where they stand, the winner pushes into its corner's wall):
@@ -906,7 +906,7 @@ while min(done.values()) < N and a.z.now() < end:
                 sh, st, dr = a.r16('_shown'), a.r16('_sent_to'), a.r8('_ra_dropped')
                 fr, n, ring = (sh + 1) & 255, (st - sh) & 255, a.rd('_own_keys', 64)
             else:
-                dr, fr, n, ring = 0, a.r16('_net_frame') & 255, (a.r8('_ahead') + 1) & 255, a.rd('_pred_ring', 32) + bytes(32)
+                dr, fr, n, ring = 0, a.r16('_net_frame') & 255, (a.r8('_ahead') + 1) & 255, a.rd('_pred_ring', 64)
             pd_bonus = a.r8('_bonus_present')
             if E('PREDFORCE') and pd_n & 1:                 # PREDFORCE=1: every second call as if each figure stood on a
                 a.wr('_under', [0x0a, 0x0b, 0x1a, 0x1b] * 4)   # bonus, picked up in the frame (the assembly's rare branch)

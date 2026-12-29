@@ -334,8 +334,10 @@ uint8_t net_runahead_lead(void);              /* frames the screen is ahead of t
 #ifdef PLAT_RUNAHEAD
 #define PRED_WIN 16                           /* netplay.c's own_keys */
 #define pred_ring own_keys
-#else
+#elif defined(PLAT_NO_OWN_FIRST) || defined(PLAT_FULL_FRAME)
 #define PRED_WIN 8                            /* NET_DELAY_MAX frames ahead at most */
+#else
+#define PRED_WIN 16                           /* one more in own_first (before the wait), and a power of two */
 #endif
 extern uint8_t pred_ring[PRED_WIN][4];        /* our keys sent, by frame & (PRED_WIN - 1) (NET_BYTES each) */
 extern uint8_t pred_from, pred_n;            /* predict_players: the frames to apply, from pred_from (its low byte) */
@@ -355,6 +357,9 @@ typedef struct { uint8_t x, y, code, over[4], pad; } own_rec_t;   /* (8 bytes: t
 extern own_rec_t own_rec[MAX_PLAYERS];        /* where a figure of ours is shown, the code it is shown with, the cells under it */
 extern uint8_t hud_line[SCREEN_W];             /* the status line as it is shown (bomber.c) */
 extern uint8_t flush_again;                   /* 1 in own_first's flush: not a frame's (the tests that count the flushes) */
+#ifndef PLAT_SHOW_NOW                         /* own_first's picture to the screen at once, where only the frame sync does it */
+#define PLAT_SHOW_NOW()
+#endif
 #endif
 #ifndef PLAT_ASM_PREDICT
 uint8_t pred_span(uint16_t to, uint16_t at);  /* frames to - at, 0 when at >= to, at most PRED_WIN (netplay.c) */
