@@ -117,6 +117,7 @@ LOCAL_A = int(E('LOCAL_A', 2 if SITOUT or AWAY else 1))
 BREAK_AT, CUT_AT, KEYS, CUT_START = int(E('BREAK_AT', 0)), int(E('CUT_AT', 0)), E('KEYS'), E('CUT_START')
 NMACH = int(E('MACHINES', 2))
 JOY = E('JOY', '').upper()
+if JOY and E('TONELAG'): sys.exit('JOY with TONELAG: ToneLag drives the keyboard')
 MODE, CLEAR_AT = int(E('MODE', 1)), int(E('CLEAR_AT', 0))
 NAME = E('PLAYER_NAME', '')
 HP = 16
