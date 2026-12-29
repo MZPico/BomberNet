@@ -28,8 +28,10 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
   LATE_MAX=2 ...                         fail when more than 2 % of A's frames are slow (four TV frames or more)
   RA_LOG=build/ra ...                    each run-ahead machine's frames as build/ra.<name>.csv
   KEYLAG=150 ...                         A's player 1 moves now and then on its own keys (the others as
-                                         KEYS or walking): the time from a key going down to the player's
-                                         new cell written on A's screen, 150 moves (see tools/zx_keylag.py)
+                                         KEYS or walking): the time from a key going down to the step
+                                         written on A's screen, shown ahead or not, 150 moves
+  KEYLAG=20 B_SLOW=8 READ_MAX=30 ...     fail when the key's step comes to the screen later than that after the key was
+                                         read (ms, median): before the wait for the slower B, not after it
 (TURBO_MHZ, NEXT_28_MHZ: the emulated speeds, tools/zxemu.py)
   JOY=KEMPSTON KEYLAG=60 B_SLOW=8 ...    A's player 1 on a joystick instead (port 1Fh; JOY=FULLER: 7Fh), at rest for the
                                          first 40 frames, B slower than A: the stick must be seen in A's late frames
@@ -150,7 +152,9 @@ class Mach:
             sys.exit(f'{build}/bomber: not staging.mzpico.com:80 (tools/set_relay.py {build}/bomber staging.mzpico.com:80)')
         self.F = self.S('_flush_screen')
         self.z.set_breakpoint(self.F)
+        self.AGAIN = self.S('_flush_again') if re.search(r'^_flush_again\s', text, re.M) else None
         self.held = set()
+        self.firsts = 0                                     # own_first's flushes
         self.seen = {}                                      # (seed, frame // HP * HP) -> hash
         self.kpos = 0
         self.last = {}                                      # seed -> the last frame seen
@@ -170,6 +174,11 @@ class Mach:
         c = self.__dict__.setdefault('_syms', {})
         if n not in c: c[n] = sym_from_map(self.map, n)
         return c[n]
+    def step(self):
+        """the emulator's step; own_first's flush (core/netplay.c: our figures before the wait) is not a frame's: None"""
+        pc = self.z.step()
+        if pc == self.F and self.AGAIN and self.z.read(self.AGAIN, 1, page=0)[0]: self.firsts += 1; return None
+        return pc
     def rd(self, n, k=1): return self.z.read(self.S(n), k, page=0)
     def r8(self, n): return self.rd(n)[0]
     def r16(self, n): return int.from_bytes(self.rd(n, 2), 'little')
@@ -194,7 +203,7 @@ def frames(n, cond=None):
     left = {m: n for m in MS}
     while any(left.values()):
         for m in MS:
-            if m.z.step() == m.F:
+            if m.step() == m.F:
                 on_flush(m)
                 if left[m]: left[m] -= 1
                 if cond and cond(): return True
@@ -224,7 +233,7 @@ def tap_tv(m, key, n=4):
     end = m.z.now() + n * m.z.FL                          # (real time also at turbo: zxemu.now)
     while m.z.now() < end:
         for x in MS:
-            if x.z.step() == x.F: on_flush(x)
+            if x.step() == x.F: on_flush(x)
     m.z.release(key)
     frames(2)
 
@@ -691,10 +700,10 @@ def ra_summary():
 
 
 class KeyLag:
-    """KEYLAG: A's player 1 (key set A) rests a few frames, then holds a free direction until
-    the player has moved, then lets go; the time from the key going down to the flush writing
-    the group of four cells with the player's new position (tools/zx_keylag.py, here in a
-    network match). The key goes down at a flush; the game sees it at its next read
+    """KEYLAG: A's player 1 (key set A) rests until its figure stands where the agreed game has it, then
+    holds a free direction until the player has moved, then lets go; the time from the key going down to
+    the first flush that writes a group of four cells the figure steps into: the step as it is shown, ahead
+    of the agreed game (the own-player prediction). The key goes down at a flush; the game sees it at its next read
     (input_read: the keys pressed during the frame's wait are held for it), so a key pressed
     any time since the read before would have acted the same: each move gives a range of lags,
     sampled uniformly."""
@@ -721,11 +730,10 @@ class KeyLag:
         """at a flush (the previous frame's state is what it shows): the keys from now on"""
         xy, alive = self.pos()
         if self.state == 'held' and xy != self.pos0:
-            self.want = (xy, self.press, self.reads[-1] if self.reads else None)   # its group in this flush
-            self.state, self.rest, self.key = 'rest', self.rng.randint(2, 3), None
+            self.state, self.rest, self.key = 'rest', m.r8('_net_delay') + self.rng.randint(4, 6), None   # (the keys sent run out)
         elif self.state == 'held':
             self.held += 1
-            if self.held > (m.r8('_net_delay') + 4 if JOY else 6): self.blocked += 1; self.state, self.rest, self.key = 'rest', 2, None
+            if self.held > (m.r8('_net_delay') + 4 if JOY else 6): self.blocked += 1; self.want = None; self.state, self.rest, self.key = 'rest', m.r8('_net_delay') + 4, None
         elif alive:
             self.rest -= 1
             if self.rest <= 0:
@@ -735,6 +743,9 @@ class KeyLag:
                 if free:
                     d = self.rng.choice(free); self.key, self.state, self.pos0, self.held = d[3], 'held', xy, 0
                     self.press = (self.reads[-1] if self.reads else m.z.now(), None)   # (the read before, the read after)
+                    new = {(xy[0] + d[1] + i, xy[1] + d[2] + j) for i in (0, 1) for j in (0, 1)}
+                    old = {(xy[0] + i, xy[1] + j) for i in (0, 1) for j in (0, 1)}
+                    self.want = {(x // 4, y) for x, y in new - old}   # the groups it steps into: any written now is the step
                 else: self.rest = 1
         if JOY == 'KEMPSTON': m.z.ports[0x1f] = {'P': 1, 'O': 2, 'A': 4, 'Q': 8, None: 0}[self.key]   # 1: right, left, down, up
         if JOY == 'FULLER': m.z.ports[0x7f] = 0xff ^ {'Q': 1, 'A': 2, 'O': 4, 'P': 8, None: 0}[self.key]   # 0: up, down, left, right
@@ -748,11 +759,8 @@ class KeyLag:
             self.reads.append(m.z.now())
             if self.state == 'held' and self.press[1] is None: self.press = (self.press[0], m.z.now())
         elif pc == self.GROUP_RET and self.want:
-            (x, y), press, _ = self.want
-            row, g = m.r8('fz_crow'), m.r8('fz_g3') // 3
-            if row in (y, y + 1) and 4 * g <= x + 1 and x <= 4 * g + 3:
-                if press[1] is not None: self.trials.append((press[0], press[1], m.z.now()))
-                self.want = None
+            if self.press[1] is not None and (m.r8('fz_g3') // 3, m.r8('fz_crow')) in self.want:
+                self.trials.append((self.press[0], self.press[1], m.z.now())); self.want = None
 
     def done(self): return len(self.trials) >= self.n
 
@@ -763,7 +771,7 @@ class KeyLag:
             samp.append((tw - rng.uniform(tp, tr)) / 3546.9)
         samp.sort()
         q = lambda v: samp[min(len(samp) - 1, int(len(samp) * v))]
-        rd = sorted((tw - tr) / 3546.9 for tp, tr, tw in self.trials)
+        rd = sorted((tw - tr) / 3546.9 for tp, tr, tw in self.trials); self.read_ms = rd[len(rd) // 2]
         print(f'{label}: {len(self.trials)} moves, {self.blocked} blocked; key down -> cell written: min {samp[0]:.0f} ms, '
               f'median {q(.5):.0f}, mean {sum(samp) / len(samp):.0f}, 90% {q(.9):.0f}, max {samp[-1]:.0f}; '
               f'read -> written median {rd[len(rd) // 2]:.0f} ms', flush=True)
@@ -872,10 +880,11 @@ for x in (SYNC, IP, UB): a.z.set_breakpoint(x)
 PROF = {a.S(n): n for n in E('PROF', '').split(',') if n}
 PDF = open(E('PREDDUMP'), 'wb') if E('PREDDUMP') else None     # PREDDUMP=file: A's predict_players calls (below)
 PD_AT = a.S('_predict_players') if PDF else None
-pd_open, pd_n, pd_bonus = None, 0, 0
+pd_open, pd_n, pd_bonus, pd_again = None, 0, 0, 0
 if PDF: a.z.set_breakpoint(PD_AT)
 def pd_state(m):
-    return m.rd('_draw_buf', 1000) + m.rd('_dirty', 96) + m.rd('_player_flash', 1) + m.rd('_pred_owed', 4)
+    return m.rd('_draw_buf', 1000) + m.rd('_dirty', 96) + m.rd('_player_flash', 1) + m.rd('_pred_owed', 4) \
+        + m.rd('_own_rec', 32) + m.rd('_pred_moved', 1) + m.rd('_pred_at', 8)
 for x in PROF: a.z.set_breakpoint(x)
 prof, pcalls, open_calls, last, work, netw = {}, {}, {}, {}, [], []
 fa0 = a.r16('_frame_no')
@@ -891,7 +900,7 @@ while min(done.values()) < N and a.z.now() < end:
     for m in MS:
         if m.z.now() - t_start[m] > t_min + 70908: continue   # a TV frame ahead of the slowest: the machines side by side
                                                             # in emulated time (a breakpoint ends a quantum early)
-        pc = m.z.step()
+        pc = m.step()
         if PDF and m is a and pc == PD_AT and pd_open is None:   # PREDDUMP: the state the assembly takes, the picture after
             if a.ra:                                        # (c/platform/host/sim.c SIM_PREDCHECK runs the C on the same)
                 sh, st, dr = a.r16('_shown'), a.r16('_sent_to'), a.r8('_ra_dropped')
@@ -907,6 +916,8 @@ while min(done.values()) < N and a.z.now() < end:
                 + (a.rd('_tone_played', 1) if re.search(r'^_tone_played\s', open(a.map).read(), re.M) else b'\xff')   # (the 48K: a tone this
                                                                                     # frame; ff: a 128K, no such rule)
             hdr += a.rd('_heard_to', 2) if a.ra else b'\0\0'      # (the run-ahead: the newest frame played aloud)
+            hdr += a.rd('_own_again', 1)                    # (1: own_first's call, before the wait)
+            pd_again += hdr[-1]
             pd_open = (a.z.read16(a.z.sp), a.z.sp, hdr + pd_state(a)); a.z.set_breakpoint(pd_open[0])
         elif PDF and m is a and pd_open is not None and pc == pd_open[0] and a.z.sp == pd_open[1] + 2:
             PDF.write(pd_open[2] + pd_state(a)); pd_n += 1; pd_open = None
@@ -957,7 +968,7 @@ while min(done.values()) < N and a.z.now() < end:
 aborts = tuple(m.abort or m.r8('_net_abort') for m in MS)
 print(f'frames: ' + ' '.join(f'{m.name} {m.r16("_frame_no")}' for m in MS) + f' abort {aborts}', flush=True)
 common, mism = compare(seed, MS, 'the match')
-if PDF: PDF.close(); print(f'PREDDUMP: {pd_n} calls of predict_players written', flush=True)
+if PDF: PDF.close(); print(f'PREDDUMP: {pd_n} calls of predict_players written, {pd_again} of them before a wait', flush=True)
 if len(work) > 20:
     w, nw = sorted(work[10:]), sorted(netw[10:]) or [0]   # (a run-ahead step: no input_poll)
     pc = lambda v, q: v[min(len(v) - 1, int(len(v) * q))]
@@ -988,6 +999,7 @@ if E('TONELEN'):                                            # A's channel A: vol
 if kl:
     sp = a.z.turbo() * 3.5
     kl.report(f'A ({sp:.1f} MHz, {"run-ahead" if a.ra and a.r8("_net_runahead_cap") else "lockstep"}, delay {a.r8("_net_delay")})')
+    if E('READ_MAX'): check(kl.read_ms <= float(E('READ_MAX')), f'READ_MAX: a key read is on the screen in {kl.read_ms:.0f} ms (median; {E("READ_MAX")} at most)')
     if JOY: check(not kl.blocked, f'the joystick: {kl.blocked} moves not made in the delay + 4 frames, {kl.n} made')
     check(kl.done(), f'{"KEYLAG" if isinstance(kl, KeyLag) else "TONELAG"}: {kl.n} moves timed')
 if 'FLOAT' in JOY: check(joy_reads and not joy_seen, f'JOY={JOY}: no key from a joystick that is not there ({joy_seen} of {joy_reads} reads)')

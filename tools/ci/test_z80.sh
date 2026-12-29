@@ -68,6 +68,9 @@ joy_fuller: $RJ -- env B_SLOW=8 JOY=FULLER KEYLAG=20 QUIET=1 $L
 joy_fire: $RJ -- env $N128 A_NEXT=1 B_MB03=1 B_SLOW=8 JOY=FIRE QUIET=1 $L 200
 joy_float: $RJ -- env B_SLOW=8 JOY=FLOAT QUIET=1 $L 200
 joy_float_fuller: $RJ -- env $N128 A_NEXT=1 B_MB03=1 B_SLOW=8 JOY=FLOATFULLER QUIET=1 $L 200
+# a key's step on the screen before the wait for a slower machine, not after it (core/netplay.c own_first) (30, 25)
+first_next: $RJ -- env $N128 A_NEXT=1 B_MB03=1 B_SLOW=8 KEYLAG=20 READ_MAX=30 QUIET=1 $L
+first_48k: $RJ -- env B_SLOW=8 KEYLAG=20 READ_MAX=30 QUIET=1 $L
 # the CPC (36)
 cpc_match: $R -- $PY tools/lockstep_cpc.py 300
 # the lasting room: matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit (27 .. 6)

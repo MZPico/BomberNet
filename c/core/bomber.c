@@ -34,7 +34,7 @@ static void load_stage_params(void) {
 #ifdef PLAT_FULL_FRAME
 #define hud_line (draw_buf + HUD_ROW * SCREEN_W)   /* drawn every frame, into the row (core/game.h) */
 #else
-static uint8_t hud_line[SCREEN_W];
+uint8_t hud_line[SCREEN_W];
 #endif
 
 /* 3-4 players: "n ddddd<man>c " per player (10 chars), time only with 3 */
@@ -162,6 +162,9 @@ static void time_tick(void) {
 
 /* ---- frames ---- */
 void sim_frame_begin(void) {
+#ifdef OWN_FIRST
+  own_ok = 0;                          /* (draw_buf: no longer the picture shown) */
+#endif
   tick_timers();
   hud_update();
 #ifndef PLAT_FULL_FRAME
@@ -193,8 +196,9 @@ static void frame(void) {
                                                   ones (netplay.c); cap 0: plain lockstep, its own path below */
 #endif
   {
+    input_poll();                      /* (before the picture's start: a wait in a match shows our own step first,
+                                          own_first, in the last picture) */
     sim_frame_begin();
-    input_poll();
     frame_logic(0);
   }
 #ifdef OWN_PREDICT

@@ -565,17 +565,18 @@ static void setup_from_env(void) {
  * (tools/lockstep_zx.py PREDDUMP: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
  * players 64, its key ring 64 (16 frames: run-ahead; else 8 and padding), under 16, bonus_present 1, the 48K's
  * tone_played 1 (PLAT_TONE_BUSY: its step sound waits; FFh: a 128K, none), heard_to 2 (a run-ahead build's: the newest
- * frame played aloud), then the draw
- * buffer 1000, dirty 96, player_flash 1, pred_owed 4 before and after: the steps sounded ahead). Exit status 1
- * on a difference. */
+ * frame played aloud), own_again 1 (own_first's call), then the draw
+ * buffer 1000, dirty 96, player_flash 1, pred_owed 4 (the steps sounded ahead), own_rec 32, pred_moved 1, pred_at 8
+ * before and after). Exit status 1 on a difference. */
+#define PC_ST (1000 + 96 + 1 + 4 + 32 + 1 + 8)
 extern uint8_t under[MAX_PLAYERS * 4], player_flash, pred_owed[MAX_PLAYERS];
 static int predcheck(const char *path) {
-  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 + 2 * (1000 + 96 + 1 + 4)];
-  unsigned long n = 0, bad = 0, moved = 0, sounded = 0, skipped = 0, skipped_heard = 0;
+  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 + 1 + 2 * PC_ST];
+  unsigned long n = 0, bad = 0, moved = 0, sounded = 0, skipped = 0, skipped_heard = 0, again = 0;
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); return 2; }
   while (fread(r, 1, sizeof r, f) == sizeof r) {
-    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1 + 1 + 2, *post = pre + 1101;
+    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 + 1, *post = pre + PC_ST;
     unsigned k;
     net_slot = r[5];
     memcpy(net_table, r + 6, 4);
@@ -594,12 +595,14 @@ static int predcheck(const char *path) {
                                                                         heard_to among the predicted ones, which it cannot leave out) */
 #endif
     memcpy(draw_buf, pre, 1000); memcpy(dirty, pre + 1000, 96); player_flash = pre[1096]; memcpy(pred_owed, pre + 1097, 4);
+    memcpy(own_rec, pre + 1101, 32); pred_moved = pre[1133]; memcpy(pred_at, pre + 1134, 8); own_again = r[158]; again += own_again;
     if (r[4] > PRED_WIN) { skipped++; continue; }   /* (a run-ahead build at delay 8, lead 0: 9 frames, past this ring) */
     if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }
     if (memcmp(pre, post, 1097)) moved++;
     if (memcmp(pre + 1097, post + 1097, 4)) sounded++;
     if (memcmp(draw_buf, post, 1000) || memcmp(dirty, post + 1000, 96) || player_flash != post[1096] ||
-        memcmp(pred_owed, post + 1097, 4)) {
+        memcmp(pred_owed, post + 1097, 4) || memcmp(own_rec, post + 1101, 32) || pred_moved != post[1133] ||
+        memcmp(pred_at, post + 1134, 8)) {
       if (bad < 5) {
         unsigned i;
         printf("predcheck: call %lu differs (from %u, n %u):", n, r[3], r[4]);
@@ -609,14 +612,17 @@ static int predcheck(const char *path) {
         if (memcmp(pred_owed, post + 1097, 4))
           printf(" (owed C %u %u %u %u asm %u %u %u %u)", pred_owed[0], pred_owed[1], pred_owed[2], pred_owed[3],
                  post[1097], post[1098], post[1099], post[1100]);
+        if (memcmp(own_rec, post + 1101, 32)) printf(" (own_rec)");
+        if (pred_moved != post[1133] || memcmp(pred_at, post + 1134, 8)) printf(" (moved C %02x asm %02x)", pred_moved, post[1133]);
         printf("\n");
       }
       bad++;
     }
     n++;
   }
-  printf("predcheck: %lu calls, %lu that changed the picture, %lu the steps owed, %lu differ, %lu past the host's ring skipped\n",
-         n, moved, sounded, bad, skipped);
+  printf("predcheck: %lu calls, %lu that changed the picture, %lu the steps owed, %lu differ, %lu past the host's ring skipped, %lu before a wait\n",
+         n, moved, sounded, bad, skipped, again);
+  own_again = 0;
   if (skipped_heard)                      /* (build it with -DPLAT_RUNAHEAD for a run-ahead machine's dump) */
     printf("predcheck: %lu calls with frames played aloud already among those predicted: this build has no heard_to\n", skipped_heard);
   return n && !bad ? 0 : 1;

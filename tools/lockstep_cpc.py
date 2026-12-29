@@ -35,6 +35,7 @@ LOCAL_A, LOCAL_B = int(os.environ.get('LOCAL_A', 1)), int(os.environ.get('LOCAL_
 relay = None if os.environ.get('RELAY') in ('real', 'staging') else ('127.0.0.1', int(os.environ.get('RELAY_PORT', 8765)))
 STAGING = b'BNRELAY\0' + b'staging.mzpico.com'.ljust(46, b'\0') + (80).to_bytes(2, 'little')
 F, TM, SH, FN, MSD = S('_flush_screen'), S('_title_mode'), S('_state_hash'), S('_frame_no'), S('_match_seed')
+AGAIN = S('_flush_again')
 MN, MM, MP, ML, NC, NA, NAB, NS, NT, NTOT, NDLY, ND = (S(n) for n in ('_menu_net', '_menu_mode', '_menu_players', '_menu_local',
     '_net_code', '_net_active', '_net_abort', '_net_slot', '_net_table', '_net_total', '_net_delay', '_net_device'))
 
@@ -154,6 +155,7 @@ while not all(nm in ended or c.read16(FN) >= N + HP for nm, c in MS_.items()):
     for nm, c in MS_.items():
         if c is b and a.now() < b_hold: continue
         pc = c.step()
+        if pc == F and c.read8(AGAIN): continue                 # own_first's flush (core/netplay.c): not a frame's
         if c is a and pc == F and TONELEN and not c.read8(TM):  # (TONELEN) A turns every 24 flushes: more steps
             a_flushes += 1
             if a_flushes % 24 == 0:

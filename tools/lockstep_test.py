@@ -38,6 +38,7 @@ M = 'build/c/bomber.map'
 S = lambda n: sym_from_map(M, n)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 40
 F, TM, SH, FN, SEED = S('_flush_screen'), S('_title_mode'), S('_state_hash'), S('_frame_no'), S('_match_seed')
+AGAIN = S('_flush_again')
 MN, MM, NC, NA, NAB, NS, ND = S('_menu_net'), S('_menu_mode'), S('_net_code'), S('_net_active'), S('_net_abort'), S('_net_slot'), S('_net_device')
 ML, NT, NTOT, NDLY, LL = S('_menu_local'), S('_net_table'), S('_net_total'), S('_net_delay'), S('_lobby_lines')
 LOCAL_A, LOCAL_B = int(os.environ.get('LOCAL_A', 1)), int(os.environ.get('LOCAL_B', 1))
@@ -57,6 +58,10 @@ class Inst:
     def r8(self, a): return self.rd(a, 1)[0]
     def r16(self, a): b = self.rd(a, 2); return b[0] | b[1] << 8
     def wr(self, a, bs): self.e.call('mem_write', {'addr': a, 'data_hex': bytes(bs).hex()})
+    def flush(self):                                     # to the next frame's flush (own_first's, core/netplay.c, is none)
+        while True:
+            self.e.run_until(F)
+            if not self.r8(AGAIN): return
     def rows(self):
         d = self.rd(LL, 8 * 31)
         return [d[i * 31:(i + 1) * 31].split(b'\0')[0].decode('latin-1') for i in range(8)]
@@ -71,7 +76,7 @@ a, b = Inst('A'), Inst('B')
 
 
 def frames(n):
-    for _ in range(n): a.e.run_until(F); b.e.run_until(F)
+    for _ in range(n): a.flush(); b.flush()
 
 
 def tap(m, key, n=3):
@@ -118,7 +123,7 @@ def play(players, steps, seen, end=False, idle_keys=None):
             a.keys({'SPACE'} if n % 6 < 2 else set())
             b.keys({'RIGHT'} if n % 40 < 2 else set())
         for m in (a, b):                                           # (both run: one sitting out stays linked)
-            m.e.run_until(F)
+            m.flush()
             if m not in players: continue
             f = m.r16(FN)
             if f >= HP and m.r8(TM) == 0: seen[m.name][(m.r16(SEED), (f // HP) * HP)] = m.rd(SH, 2).hex()
