@@ -60,10 +60,12 @@ ra_mb03: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx A_MB03=1 QUIET=1 LEAD_MA
 ra_next_no_turbo: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 $L 200
 ra_element_no_speed: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx ELEMENT_NO_SPEED=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 $L 200
 # a Kempston or Fuller joystick in a match with a slower machine, whose wait makes nearly every frame late: every move
-# seen; and none from a port without its interface (30, 25, 25, 20, 20); the delay fixed, the runner's speed left out of it
+# seen, fire held one press, and none from a port without its interface (30, 25, 25, 25, 20, 20); the delay fixed, the
+# runner's speed left out of it
 joy_next: $RJ -- env $N128 A_NEXT=1 B_MB03=1 B_SLOW=8 JOY=KEMPSTON KEYLAG=20 QUIET=1 $L
 joy_48k: $RJ -- env B_SLOW=8 JOY=KEMPSTON KEYLAG=20 QUIET=1 $L
 joy_fuller: $RJ -- env B_SLOW=8 JOY=FULLER KEYLAG=20 QUIET=1 $L
+joy_fire: $RJ -- env $N128 A_NEXT=1 B_MB03=1 B_SLOW=8 JOY=FIRE QUIET=1 $L 200
 joy_float: $RJ -- env B_SLOW=8 JOY=FLOAT QUIET=1 $L 200
 joy_float_fuller: $RJ -- env $N128 A_NEXT=1 B_MB03=1 B_SLOW=8 JOY=FLOATFULLER QUIET=1 $L 200
 # the CPC (36)
