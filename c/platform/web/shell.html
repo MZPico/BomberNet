@@ -145,6 +145,26 @@
     }
   }
 
+  // A hidden tab's timers run once a second, later once a minute: too slow for the lobby, whose room the relay
+  // closes after 30 s of silence, and a host leaves the tab to send friends the code. A worker's timers are not
+  // slowed: in a room the game's waits (Emscripten's setTimeout) go through one while the tab is hidden.
+  const timeout = window.setTimeout.bind(window);
+  let clock = null, waits = new Map(), waitNo = 0;
+  const wake = (n) => { const f = waits.get(n); waits.delete(n); if (f) f(); };
+  window.setTimeout = (f, ms, ...args) => {
+    if (typeof f !== 'function' || !document.hidden || !Module.bombernetWs) return timeout(f, ms, ...args);
+    const n = ++waitNo;
+    waits.set(n, () => f(...args));
+    try {
+      if (!clock) {
+        clock = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => setTimeout(() => postMessage(e.data[0]), e.data[1]);'], { type: 'text/javascript' })));
+        clock.onmessage = (e) => wake(e.data);
+      }
+      clock.postMessage([n, ms || 0]);
+    } catch (err) {}                                // (no worker here: the page's own timer below)
+    return timeout(() => wake(n), ms);              // the first of the two
+  };
+
   window.Module = {
     canvas,
     bombernetRelay: params.get('relay') || '',

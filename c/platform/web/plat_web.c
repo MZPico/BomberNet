@@ -235,10 +235,9 @@ uint8_t plat_key_char(void) {             /* text entry: letters and digits, RET
   return 0;
 }
 
-/* A hidden tab runs about a frame a second (the browser throttles its timers), and in a network match
- * each of its frames lets the others play one more: never silent long enough to be gone, it would hold
- * the match at a crawl. Hidden for 5 s in a network match, it gives up as BREAK does: a forfeit (#118).
- * Not in the lobby or a local game (net_active). */
+/* A hidden tab's player is not playing, and where its timers are slowed to a frame a second (no worker's
+ * timers, shell.html) it would hold the others at a crawl. Hidden for 5 s in a network match, it gives
+ * up as BREAK does: a forfeit (#118). Not in the lobby or a local game (net_active). */
 EM_JS(int, js_hidden, (void), { return typeof document !== 'undefined' && document.hidden ? 1 : 0; });
 #define HIDDEN_FORFEIT_MS 5000
 static double hidden_at;                  /* when the tab was first seen hidden in this match; 0: shown */

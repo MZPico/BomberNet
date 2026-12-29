@@ -1,7 +1,8 @@
 # Testing BomberNet 0.4.0
 
 > These were the notes for the test builds, up to rc8. The release 0.4.0 is
-> rc8 with the public relay in place of the staging one: to play, take the
+> rc8 with the public relay in place of the staging one, and one fix in the
+> browser (a host who leaves the tab keeps the room): to play, take the
 > [latest release](https://github.com/MZPico/BomberNet/releases/latest).
 
 Thank you for trying the test build of BomberNet 0.4.0! It brings rooms that

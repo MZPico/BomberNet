@@ -108,10 +108,12 @@ machine that lost its link shows CONNECTION LOST and can join the room
 again for the next match. A machine so slow that it holds all the others at
 a crawl for 20 seconds is dropped from the match in the same way.
 
-**In the browser, keep the game's tab in view.** A tab hidden for five
-seconds during a network match gives the match up, as BREAK does, so that
-the others need not wait for it. Left hidden in a lobby for longer, it may be
-removed from the room.
+**In the browser, keep the game's tab in view during a match.** A tab
+hidden for five seconds in a network match gives up the match, so that
+the others need not wait for it. In a lobby you can leave the tab, for
+instance to send the room's code to a friend: the room waits for you. A
+phone may pause the page when you switch apps, and then you may be
+dropped from the room.
 
 A machine that sent no key through a whole match is shown as **AWAY**: it
 sits the next matches out by itself, until somebody presses a key on it.

@@ -30,6 +30,6 @@
 - The ZX Spectrum Next has not been tried on real hardware, nor have the turbo speeds on a real eLeMeNt ZX.
 - The Atari XL/XE's network has not been tried on a real FujiNet. By our estimate a match runs 5 to 18 % slower there, and the whole room with it.
 - The Wi-Fi modem's new hang-up (Atari ST, PC, BBC Master) has been tried with emulated modems only.
-- In the browser, stay on the game's tab: left in the background, it gives up a match after 5 seconds, and may drop out of a lobby after half a minute.
+- In the browser, stay on the game's tab during a network match: left in the background, it gives up the match after 5 seconds. A lobby waits for you, though a phone may still pause the page and lose the room.
 
 **Credits.** The ESP-01 driver that the eLeMeNt and the Next share is [Milan Stava](https://github.com/milan-stava)'s. *Bomber Man* (C) 1983 Hudson Soft; BomberNet by [MZPico](https://mzpico.com/).
