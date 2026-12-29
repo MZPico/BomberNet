@@ -79,8 +79,12 @@ def check_c64(d):
 
 
 BBC_STACK = 0xE000 - 1024   # the Master's variables in HAZEL ($C000-$DFFF), the soft stack down from $E000: 1 KB kept
-BBC_LOW_SPARE = 1024        # free in low memory ($0E00-$2FFF), where the interrupt's code must be (and what the shadow
-                            # screen's drawing reads): room kept for it to grow (step 2's RS423 driver is in, docs/port-bbc.md)
+BBC_LOW_SPARE = int(os.environ.get('BBC_LOW_SPARE', 1024))   # free in low memory ($0E00-$2FFF), where the interrupt's code
+                            # must be (and what the shadow screen's drawing reads): room kept for it to grow (step 2's RS423
+                            # driver is in, docs/port-bbc.md). Code that fits neither main nor sideways RAM comes here too
+                            # (bbc.ld .text_low; since #187 some does): this is then all the room the Master has left.
+                            # BBC_LOW_SPARE=0 for a test build (BBC_NETTIME, 540 bytes of timing code that no release
+                            # has): it has to fit, the room is the release build's to keep
 
 
 def check_bbc(d):
