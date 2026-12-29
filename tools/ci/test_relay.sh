@@ -26,7 +26,7 @@ ROOMS="t_permanent=73 t_paced=32 t_stall_rule=25 t_idle=23 t_delay=21 t_remove=1
   t_gone_close=5 t_winner_leaves=5 t_host_menu=5 t_two_marked=5 t_start=3 t_away_players=3 t_frame_limits=3 t_held_keys=3
   t_silent_lobby=3 t_outbox=3 t_kinds=2 t_window=2 t_unit2=1 t_diag=5"
 LOBBY="aftermatch=50 stepsound=46 members=41 away=40 basic=39 guess_ra=36 names=33 four=32 tonelen=29 sitout=29
-  shorttap=26 gone_coop=25 gone_stall=24 permanent=23 decided_break=23 tones=22 gone_last=22 coop_switch_ra=21
+  shorttap=26 stepsound8=55 gone_coop=25 gone_stall=24 permanent=23 decided_break=23 tones=22 gone_last=22 coop_switch_ra=21
   coop_switch=21 hostforfeit=19 forfeit=19 enter=18 permhost=17 heldaway=17 gone_ra=17 gone_cut=17 delay8=17
   ra_roundend=16 host=16 gone_p1=16 chosen=16 cancel=16 drift=15 list=12 forfeithash_ra=11 pages=10 idle=10 rename=9
   forfeithash=9 deaf=8 lost=12 lost_match=14 mismatch=7 full=7 breakhold=7 spacecaps=5 heldspace=5 caps=5"
