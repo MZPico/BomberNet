@@ -224,10 +224,42 @@ static void read_commands(void) {
   }
 }
 
+#ifdef OWN_FIRST
+/* The S line's bombs (core/player.c own_drop): ours dropped in the agreed game; those shown before their frame; shown
+ * and never dropped; bomb cells gone for one picture; the pictures with a drop pose of ours.
+ * drop_seen: 1 drawn, 2 in a picture shown; drop_age: the agreed frames since. */
+static unsigned long bombs_own, bombs_early, bombs_extra, bombs_gaps, bombs_blinks;
+static uint8_t drop_seen[SCREEN_H][SCREEN_W], drop_age[SCREEN_H][SCREEN_W];
+void host_drop(uint8_t x, uint8_t y) { if (!drop_seen[y][x]) drop_seen[y][x] = 1; drop_age[y][x] = 0; }
+#define IS_BOMB(c) (((c) & 0xe0) == 0x60)
+static void bombs_shown(void) {                    /* at a flush, own_first's too */
+  static uint8_t p1[HUD_ROW * SCREEN_W], p2[HUD_ROW * SCREEN_W];
+  unsigned i;
+  for (i = 0; i < HUD_ROW * SCREEN_W; i++) {
+    if (drop_seen[i / SCREEN_W][i % SCREEN_W] == 1) drop_seen[i / SCREEN_W][i % SCREEN_W] = 2;
+    if (IS_BOMB(p2[i]) && p1[i] == C_SPACE && IS_BOMB(draw_buf[i])) bombs_gaps++;
+  }
+  for (i = 0; i < MAX_PLAYERS; i++)
+    if ((player_flash >> i & 1) && net_table[i] >> 2 == net_slot) bombs_blinks++;
+  memcpy(p2, p1, sizeof p1); memcpy(p1, draw_buf, sizeof p1);
+}
+static void bombs_agreed(void) {
+  uint8_t i, x, y;
+  for (i = 0; i < BOMB_SLOTS; i++) {
+    const bomb_t *b = &bombs[i];
+    if (b->state != BOMB_TICK1 || b->timer || net_table[b->owner] >> 2 != net_slot) continue;
+    bombs_own++; bombs_early += drop_seen[b->y][b->x] == 2; drop_seen[b->y][b->x] = 0;
+  }
+  for (y = 0; y < SCREEN_H; y++)
+    for (x = 0; x < SCREEN_W; x++)
+      if (drop_seen[y][x] && ++drop_age[y][x] > 20) { bombs_extra += drop_seen[y][x] == 2; drop_seen[y][x] = 0; }
+}
+#endif
+
 static void report(void) {
-  static char last[512], rows[8][32];
+  static char last[640], rows[8][32];
   static uint8_t hl = 0xff;
-  char s[512];
+  char s[640];
   uint8_t r;
   snprintf(s, sizeof(s), "S menu %u title %u frame %u hash %04x active %u abort %u slot %u total %u table %02x%02x%02x%02x delay %u "
            "code %.4s mode %u wins %u%u%u%u score %u,%u,%u,%u seed %04x p1 %u,%u,%u p2 %u,%u,%u bombs %u%u%u%u "
@@ -242,6 +274,10 @@ static void report(void) {
            stage, players[0].lives, players[1].lives, players[2].lives, players[3].lives,
            players[0].active, players[1].active, players[2].active, players[3].active, net_win_over, tones, oktones);
 #ifdef OWN_PREDICT
+#ifdef OWN_FIRST
+  snprintf(s + strlen(s), sizeof(s) - strlen(s), " drops %lu,%lu,%lu,%lu,%lu", bombs_own, bombs_early, bombs_extra, bombs_gaps,
+           bombs_blinks);
+#endif
   {                                              /* the steps' sounds (core/player.c host_step): shown, sounded ahead,
                                                     of those come, the frames early summed, sounded when made, the
                                                     ahead ones that did not come; the sounds; the own steps heard
@@ -311,6 +347,7 @@ void flush_screen(void) {
   static uint8_t still;
   uint8_t i;
 #ifdef OWN_FIRST
+  if (!title_mode && net_active) bombs_shown();
   if (flush_again) {                               /* own_first's (netplay.c), before a wait: no frame of its own */
 #ifdef DIRTY_CHECK
     dirty_check_flush();                           /* (every cell moved is marked) */
@@ -367,6 +404,9 @@ void flush_screen(void) {
 /* clearat: in the agreed frame clear_at's logic (bomber.c's hook: a run-ahead machine's guesses are
  * undone, and stage_cleared with them) */
 void host_agreed_frame(void) {
+#ifdef OWN_FIRST
+  if (net_active) bombs_agreed();
+#endif
   if (clear_at && net_active && frame_no == clear_at) { stage_cleared = 1; clear_at = 0; }
 }
 

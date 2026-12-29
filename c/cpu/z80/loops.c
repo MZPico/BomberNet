@@ -387,12 +387,12 @@ hr_done:
  * the picture: the agreed cells get back what was under them where the
  * figure still is, the figure drawn at the guess, its groups marked, its drop
  * pose colour dropped; a bonus picked up in the frame not put back (not on
- * the run-ahead build: no room). pp_v: 0-1 the player's pred_owed, 2 keys, 3 x, 4 y,
+ * the run-ahead build: no room); a bomb of ours at a fire key sent (own_drop). pp_v: 0-1 the player's pred_owed, 2 keys, 3 x, 4 y,
  * 5 the beat (2: the animation bit turns after this frame), 6 anim (a player record's
  * places), 7 the ring column, 8 the steps taken, 9-10 the under pointer, 11 the bit,
  * 12 the newest step's animation (its pitch). */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
-static uint8_t pp_v[15];                       /* (13-14: its own_rec) */
+static uint8_t pp_v[16];                       /* (13-14: its own_rec; 15: fire, the newest key drops a bomb) */
 extern uint8_t pred_owed[MAX_PLAYERS];        /* (core/player.c: the steps sounded ahead) */
 #ifdef PLAT_TONE_BUSY_AT
 extern uint8_t PLAT_TONE_BUSY_VAR;            /* (the platform's: a tone now would not be heard, or cut one) */
@@ -507,6 +507,60 @@ pp_one:
     ld   a,e
     and  3
     ld   (_pp_v+7),a
+#ifdef OWN_FIRST
+    ld   hl,(_pp_v+0)
+    ld   de,_pred_owed
+    or   a
+    sbc  hl,de                                 ; the player
+    add  hl,hl
+    add  hl,hl
+    add  hl,hl
+    ld   de,_own_rec
+    add  hl,de
+    ld   (_pp_v+13),hl
+    ld   a,(_own_again)
+    or   a
+    jr   nz,pp_from
+    ld   a,(ix+3)                              ; where the agreed frame has it (own_again: where the last call left it)
+    ld   (hl),a
+    inc  hl
+    ld   a,(ix+4)
+    ld   (hl),a
+    inc  hl
+    ld   a,(_pp_v+11)
+    ld   c,a
+    ld   a,(_player_flash)
+    and  c
+    ld   a,(ix+12)
+    jr   nz,pp_code
+    ld   a,(ix+13)
+pp_code:
+    ld   (hl),a
+    inc  hl
+    ex   de,hl
+    ld   hl,(_pp_v+9)
+    ld   bc,4
+    ldir
+    ld   hl,(_pp_v+13)
+pp_from:
+    ld   e,(hl)
+    inc  hl
+    ld   d,(hl)
+    inc  hl
+    ld   b,(hl)                                ; its code
+    inc  hl
+    push hl                                    ; the cells under it
+    call pp_cell
+    pop  de
+    call pp_four                               ; the figure out
+    ld   a,(_own_again)
+    or   a
+    call z,_own_dropped
+    ld   a,(_pp_v+11)
+    ld   hl,_player_flash
+    and  (hl)
+    ld   (_pp_v+15),a
+#endif
     ld   e,(ix+3)
     ld   d,(ix+4)
     ld   (_pp_v+3),de
@@ -529,6 +583,9 @@ pp_one:
     ld   (_pp_v+5),a
 #ifdef PLAT_RUNAHEAD
 pp_step:
+#ifdef OWN_FIRST
+    call pp_fire
+#endif
     push bc
     call pp_key
     ld   (_pp_v+2),a
@@ -563,6 +620,9 @@ pp_beat:
     djnz pp_step
 #else
 pp_step:
+#ifdef OWN_FIRST
+    call pp_fire
+#endif
     ld   hl,_pp_v+6
     bit  0,(hl)
     res  0,(hl)
@@ -645,60 +705,59 @@ pp_fewer:
     ld   (hl),a
 pp_heard:
 #ifdef OWN_FIRST
-    ld   hl,(_pp_v+0)
-    ld   de,_pred_owed
-    or   a
-    sbc  hl,de                                 ; the player
-    add  hl,hl
-    add  hl,hl
-    add  hl,hl
-    ld   de,_own_rec
-    add  hl,de
-    ld   (_pp_v+13),hl
+    ld   hl,(_pp_v+13)
+    ld   de,7
+    add  hl,de                                 ; blinked
+    ld   a,(_pp_v+15)
+    ld   c,a                                   ; fire
     ld   a,(_own_again)
     or   a
-    jr   nz,pp_from
-    ld   a,(ix+3)                              ; where the agreed frame has it (own_again: where the last call left it)
-    ld   (hl),a
-    inc  hl
-    ld   a,(ix+4)
-    ld   (hl),a
-    inc  hl
-    ld   a,(_pp_v+11)
-    ld   c,a
-    ld   a,(_player_flash)
-    and  c
-    ld   a,(ix+12)
-    jr   nz,pp_code
-    ld   a,(ix+13)
-pp_code:
-    ld   (hl),a
-    inc  hl
-    ex   de,hl
-    ld   hl,(_pp_v+9)
-    ld   bc,4
-    ldir
-    ld   hl,(_pp_v+13)
-pp_from:
-    ld   e,(hl)
-    inc  hl
-    ld   d,(hl)
-    inc  hl
-    ld   b,(hl)                                ; its code
-    inc  hl
-    push hl                                    ; the cells under it
-    ld   hl,(_pp_v+3)
+    jr   z,pp_net
+    ld   (hl),c
+    ld   de,-5
+    add  hl,de                                 ; its code: stays
+    jr   pp_pose
+pp_net:
+    ld   a,(hl)
     or   a
-    sbc  hl,de
-    pop  hl
-    ret  z
-    push hl
-    push hl
-    call pp_cell
-    pop  de
-    call pp_four
-    ld   hl,(_pp_v+0)                          ; the figure elsewhere: its cells for the blink (player.c pred_at,
-    ld   de,_pred_at-_pred_owed                ; pred_moved)
+    jr   z,pp_new
+    ld   c,0                                   ; the picture before the wait had the blink
+pp_new:
+    ld   (hl),0
+    ld   de,-5
+    add  hl,de
+    ld   a,(ix+13)
+    ld   (hl),a
+    ld   a,(_pp_v+11)
+    cpl
+    ld   de,_player_flash
+    ex   de,hl
+    and  (hl)
+    ld   (hl),a
+    ex   de,hl
+pp_pose:
+    ld   a,c
+    or   a
+    jr   z,pp_place
+    ld   a,(ix+12)
+    ld   (hl),a
+    ld   a,(_pp_v+11)
+    ld   de,_player_flash
+    ex   de,hl
+    or   (hl)
+    ld   (hl),a
+    jr   pp_moved
+pp_place:
+    dec  hl
+    ld   d,(hl)
+    dec  hl
+    ld   e,(hl)
+    ld   hl,(_pp_v+3)
+    sbc  hl,de                                 ; (no carry: or a above)
+    jr   z,pp_draw
+pp_moved:
+    ld   hl,(_pp_v+0)                          ; its cells for the colours (player.c pred_at, pred_moved)
+    ld   de,_pred_at-_pred_owed
     add  hl,de
     ld   de,(_pp_v+3)
     ld   (hl),e
@@ -707,20 +766,20 @@ pp_from:
     inc  hl
     inc  hl
     ld   (hl),d
+    ld   a,(_pp_v+11)
+    ld   hl,_pred_moved
+    or   (hl)
+    ld   (hl),a
+pp_draw:
     ld   hl,(_pp_v+13)
+    ld   de,(_pp_v+3)
     ld   (hl),e
     inc  hl
     ld   (hl),d
-    ld   a,(_pp_v+11)
-    ld   hl,_pred_moved
-    ld   c,a
-    or   (hl)
-    ld   (hl),a
-    ld   a,c
-    cpl
-    ld   hl,_player_flash
-    and  (hl)
-    ld   (hl),a
+    inc  hl
+    ld   b,(hl)
+    inc  hl
+    push hl                                    ; the cells under it
     call pp_cell
     pop  de
     push bc
@@ -831,6 +890,27 @@ pp_row:
     ret  nc
     inc  h
     ret
+#ifdef OWN_FIRST
+pp_fire:                                       ; the fire key of frame C: the bomb shown (own_drop), before the step
+    push bc
+    push de
+    call pp_key
+    and  KEY_SPACE
+    pop  de
+    jr   z,pp_nofire
+#ifdef PLAT_RUNAHEAD
+    ld   de,(_pp_v+3)
+#endif
+    ld   (_drop_at),de
+    push de
+    call _own_drop
+    pop  de
+    ld   a,l
+pp_nofire:
+    ld   (_pp_v+15),a
+    pop  bc
+    ret
+#endif
 pp_key:
     ld   a,c
     and  PRED_WIN-1

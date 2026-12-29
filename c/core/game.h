@@ -354,8 +354,12 @@ void predict_players(void);                   /* the local figures after pred_n 
 extern uint8_t pred_was;                      /* pred_moved of the picture shown (players_colours) */
 extern uint8_t own_ok;                        /* draw_buf holds the picture net_predict finished: own_first may move our figures in it */
 extern uint8_t own_again;                     /* predict_players: 1 from own_first, from where the figures are shown */
-typedef struct { uint8_t x, y, code, over[4], pad; } own_rec_t;   /* (8 bytes: the assembly's too) */
-extern own_rec_t own_rec[MAX_PLAYERS];        /* where a figure of ours is shown, the code it is shown with, the cells under it */
+extern uint8_t drop_at[2];                    /* own_drop: where the prediction meets a fire key */
+uint8_t own_drop(void);                       /* 1: our bomb there shown ahead of its frame (player.c) */
+void own_dropped(void);                       /* the bombs of the frame just played, into its picture */
+typedef struct { uint8_t x, y, code, over[4], blinked; } own_rec_t;   /* (8 bytes: the assembly's too) */
+extern own_rec_t own_rec[MAX_PLAYERS];        /* where a figure of ours is shown, the code it is shown with, the cells under it;
+                                                 blinked: a drop pose shown before the wait, not again after it */
 extern uint8_t hud_line[SCREEN_W];             /* the status line as it is shown (bomber.c) */
 extern uint8_t flush_again;                   /* 1 in own_first's flush: not a frame's (the tests that count the flushes) */
 #ifndef PLAT_SHOW_NOW                         /* own_first's picture to the screen at once, where only the frame sync does it */
