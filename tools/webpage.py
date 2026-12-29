@@ -12,8 +12,7 @@ from websockets.sync.client import connect
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 CHROMIUM = os.environ.get('CHROMIUM', '/snap/bin/chromium')
-PORT = int(os.environ.get('WEB_PORT', 9222))
-THROTTLE = bool(os.environ.get('WEB_THROTTLE'))   # a hidden tab slowed down, as in anybody's browser (with a WEB_PORT of its own)
+PORT = 9222
 
 
 def chromium():
@@ -21,11 +20,11 @@ def chromium():
     try: socket.create_connection(('127.0.0.1', PORT), timeout=1).close(); return
     except OSError: pass
     env = dict(os.environ, DISPLAY=os.environ.get('WEB_DISPLAY', ':97'))
-    profile = os.path.expanduser('~/snap/chromium/common/netbench-profile') + ('' if PORT == 9222 else f'-{PORT}')
+    profile = os.path.expanduser('~/snap/chromium/common/netbench-profile')
     subprocess.Popen([CHROMIUM, f'--remote-debugging-port={PORT}', f'--user-data-dir={profile}', '--no-first-run',
                       '--autoplay-policy=no-user-gesture-required', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader',
-                      *([] if THROTTLE else ['--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-                                             '--disable-backgrounding-occluded-windows']), *os.environ.get('CHROMIUM_FLAGS', '').split(),
+                      '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+                      '--disable-backgrounding-occluded-windows', *os.environ.get('CHROMIUM_FLAGS', '').split(),
                       'about:blank'], env=env,
                      stdout=open(os.path.join(ROOT, 'build', 'chromium.log'), 'w'), stderr=subprocess.STDOUT)
     for _ in range(60):
