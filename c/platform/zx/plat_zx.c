@@ -127,15 +127,32 @@ uint8_t plat_keys_b(void) {               /* 6 left, 7 right, 8 down, 9 up, 0 fi
 }
 
 /* Kempston (1Fh) and Fuller (7Fh): without an interface the port floats and
- * returns what the ULA fetches from the screen, random fire and directions.
- * In the border nothing is fetched and a floating port reads FFh, so
- * plat_frame_sync looks there whether the interface is present: a Kempston
- * keeps bits 5..7 low, a Fuller at rest reads FFh too, so it is there once
- * anything else was read. One that is there is read when the keys are
- * wanted, wherever the beam is: read only in the border, the stick stood
- * still in every frame that ran late, and in a network match with a slower
- * machine nearly all of them do. */
-static uint8_t kempston_there, fuller_there;
+ * returns what the ULA fetches from the screen, which would be random fire and
+ * directions. The ULA fetches in four of eight T-states and in the border not at
+ * all; the rest of the time a floating port reads FFh. So eight readings, 39
+ * T-states apart (odd: at 3.5 MHz every place in the eight), all alike: a
+ * stick, wherever the beam is, or FFh, which neither stick reads as a key.
+ * (Up to 0.4.0 the ports were read in the border only, and the stick stood
+ * still in every frame that ran late: in a network match with a slower
+ * machine nearly all of them do.) */
+static uint8_t joy_in(uint8_t port) __z88dk_fastcall __naked {
+  __asm
+    ld   c,l
+    ld   b,0
+    ld   e,8
+    in   l,(c)
+ji_next:
+    in   a,(c)                     ; 12
+    cp   l                         ; 4
+    jr   nz,ji_none                ; 7
+    dec  e                         ; 4
+    jr   nz,ji_next                ; 12
+    ret
+ji_none:
+    ld   l,0xff
+    ret
+  __endasm;
+}
 
 uint8_t plat_joy(uint8_t n) {
   uint8_t r, k = 0;
@@ -151,9 +168,8 @@ uint8_t plat_joy(uint8_t n) {
   }
   switch (joy_type) {
   case JOY_KEMPSTON:                      /* port 1Fh, 1 = active: right, left, down, up, fire */
-    if (!kempston_there) return 0;
-    r = zx_in(0x001f);
-    /* a real one cannot report left with right or up with down */
+    r = joy_in(0x1f);
+    /* a real one keeps bits 5..7 low and cannot report left with right or up with down */
     if ((r & 0xe0) || (r & 0x03) == 0x03 || (r & 0x0c) == 0x0c) return 0;
     if (r & 0x01) k |= KEY_RIGHT;
     if (r & 0x02) k |= KEY_LEFT;
@@ -162,8 +178,7 @@ uint8_t plat_joy(uint8_t n) {
     if (r & 0x10) k |= KEY_SPACE;
     break;
   case JOY_FULLER:                        /* port 7Fh, 0 = active: up, down, left, right, bit 7 fire */
-    if (!fuller_there) return 0;
-    r = zx_in(0x007f);
+    r = joy_in(0x7f);
     if ((r & 0x03) == 0 || (r & 0x0c) == 0) return 0;      /* opposite directions: not a stick */
     if (!(r & 0x01)) k |= KEY_UP;
     if (!(r & 0x02)) k |= KEY_DOWN;
@@ -338,14 +353,6 @@ void plat_frame_sync(void) {                       /* a game frame is three TV f
   TONES_DUE();                                     /* (a tone that ends at the tick ends now) */
   TONE_FRAME();
   last_tick = *FRAMES_LO;
-  /* A new TV frame has just begun: the beam is in the top border (64 lines,
-   * 14,000 T-states; 40 lines at 60 Hz), where a joystick port without its
-   * interface reads FFh (plat_joy). After a frame that ran long the beam may
-   * be anywhere: what was seen last stays. */
-  if (!late) {
-    kempston_there = !(zx_in(0x001f) & 0xe0);
-    if (zx_in(0x007f) != 0xff) fuller_there = 1;
-  }
 #ifdef ZX128
   tv_next();
 #endif
