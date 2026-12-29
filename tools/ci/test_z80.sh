@@ -58,6 +58,11 @@ ra_next_vs_mb03: $R -- env $N128 A_NEXT=1 B_MB03=1 QUIET=1 $L 300
 ra_mb03: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx A_MB03=1 QUIET=1 LEAD_MAX=0 $L 300
 ra_next_no_turbo: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 NEXT_NO_TURBO=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 $L 200
 ra_element_no_speed: $R -- env A_BUILD=build/zx128 B_BUILD=build/zx ELEMENT_NO_SPEED=1 QUIET=1 LEAD_MAX=0 CAP_MAX=0 $L 200
+# a Kempston joystick in a match with a slower machine, whose wait makes nearly every frame late: every move seen; and
+# none from a port without its interface (30, 25, 20)
+joy_next: $R -- env $N128 A_NEXT=1 B_MB03=1 B_SLOW=8 JOY=1 KEYLAG=20 QUIET=1 $L
+joy_48k: $R -- env B_SLOW=8 JOY=1 KEYLAG=20 QUIET=1 $L
+joy_float: $R -- env B_SLOW=8 JOY=FLOAT QUIET=1 $L 200
 # the CPC (36)
 cpc_match: $R -- $PY tools/lockstep_cpc.py 300
 # the lasting room: matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit (27 .. 6)

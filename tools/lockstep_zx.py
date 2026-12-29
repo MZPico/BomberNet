@@ -31,6 +31,11 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
                                          KEYS or walking): the time from a key going down to the player's
                                          new cell written on A's screen, 150 moves (see tools/zx_keylag.py)
 (TURBO_MHZ, NEXT_28_MHZ: the emulated speeds, tools/zxemu.py)
+  JOY=1 KEYLAG=60 B_SLOW=8 ...           A's player 1 on a Kempston joystick instead (port 1Fh), B slower than A: the stick
+                                         must be seen in A's late frames too: fail when more than one move in ten
+                                         was not made in 6 frames
+  JOY=FLOAT B_SLOW=8 ...                 A's player 1 on a Kempston, but no interface: port 1Fh floats (FFh in the
+                                         border, anything below): A must see no key, however late its frames
   TONELAG=40 ...                         A's player 1 taps a direction now and then, nobody else moves: the
                                          time from the key going down to the step's sound starting, 40 steps
   KEYS=build/ref/dm4.bnr ...             the players' keys from a recording (A's local players
@@ -111,6 +116,7 @@ PERMANENT = E('PERMANENT', '')
 LOCAL_A = int(E('LOCAL_A', 2 if SITOUT or AWAY else 1))
 BREAK_AT, CUT_AT, KEYS, CUT_START = int(E('BREAK_AT', 0)), int(E('CUT_AT', 0)), E('KEYS'), E('CUT_START')
 NMACH = int(E('MACHINES', 2))
+JOY = E('JOY', '').upper()
 MODE, CLEAR_AT = int(E('MODE', 1)), int(E('CLEAR_AT', 0))
 NAME = E('PLAYER_NAME', '')
 HP = 16
@@ -726,6 +732,9 @@ class KeyLag:
                     d = self.rng.choice(free); self.key, self.state, self.pos0, self.held = d[3], 'held', xy, 0
                     self.press = (self.reads[-1] if self.reads else m.z.now(), None)   # (the read before, the read after)
                 else: self.rest = 1
+        if JOY:                                             # the Kempston's port: right, left, down, up
+            m.z.ports[0x1f] = {'P': 1, 'O': 2, 'A': 4, 'Q': 8, None: 0}[self.key]
+            return set()
         return {self.key} if self.key else set()
 
     def hit(self, pc):
@@ -830,6 +839,11 @@ if KEYS:
 else:
     DRIVE[a], DRIVE[b] = walker('P'), walker('O')            # both walk: inputs cross the network
     if E('TONELEN'): DRIVE[a] = lambda m, f: {'PAQO'[f // 12 % 4]}   # (A walks round: right, down, left, up; more steps)
+if JOY:                                                     # A's player 1: joystick 1, a Kempston
+    joy_rng, joy_seen, joy_reads = __import__('random').Random(1), 0, 0
+    a.z.ports[0x1f] = 0 if JOY != 'FLOAT' else lambda: 0xff if a.z.now() % a.z.FL < 14000 else joy_rng.choice((1, 2, 4, 8, 0x10, 0x11))
+    a.wr('_joy_type', [1]); a.wr('_menu_inputs', [3])       # (JOY_KEMPSTON; INPUT_JOY1, core/game.h)
+    if JOY == 'FLOAT': DRIVE[a] = lambda m, f: set()
 kl = None
 if E('KEYLAG'):
     kl = KeyLag(a, int(E('KEYLAG'))); DRIVE[a] = kl.drive
@@ -903,6 +917,7 @@ while min(done.values()) < N and a.z.now() < end:
         if kl and m is a and pc is not None: kl.hit(pc)
         if pc == m.F:
             on_flush(m); done[m] += 1
+            if m is a and JOY == 'FLOAT': joy_reads += 1; joy_seen += bool(a.rd('_input_last', 6)[3] | a.rd('_input_held', 6)[3])
             if m is a and t_match is None and a.in_match() and a.r8('_net_active'): t_match = a.z.now()
             if m is b and (B_SLOW or B_STOP) and m.in_match():   # B stands still a while (t_start back: it seems ahead,
                 b_flushes += 1                                   # and waits while the others run on)
@@ -953,7 +968,9 @@ if E('TONELEN'):                                            # A's channel A: vol
 if kl:
     sp = a.z.turbo() * 3.5
     kl.report(f'A ({sp:.1f} MHz, {"run-ahead" if a.ra and a.r8("_net_runahead_cap") else "lockstep"}, delay {a.r8("_net_delay")})')
+    if JOY: check(kl.blocked * 10 <= kl.n, f'the joystick: {kl.blocked} moves not made in 6 frames, {kl.n} made (one in ten at most)')
     check(kl.done(), f'{"KEYLAG" if isinstance(kl, KeyLag) else "TONELAG"}: {kl.n} moves timed')
+if JOY == 'FLOAT': check(joy_reads and not joy_seen, f'JOY=FLOAT: no key from a joystick that is not there ({joy_seen} of {joy_reads} frames)')
 for m in MS: DRIVE.pop(m, None); m.keys(())
 if BREAK_AT:
     until(lambda: a.has('MATCH RUNNING - YOU PLAY NEXT'), 600, 'A: back in its lobby')

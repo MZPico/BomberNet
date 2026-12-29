@@ -169,6 +169,10 @@ What turned out differently from the plan:
 - Joysticks: Kempston, Fuller and Cursor are selectable, the two Sinclair
   sticks are always there as key sets. Which inputs a joystick kind allows is
   now the platform's decision (`plat_input_allowed`).
+  A Kempston or Fuller port without its interface floats, so the border
+  only tells whether one is there; one that is there is read whenever the
+  keys are wanted (up to 0.4.0 the stick was read in the border only, and
+  hardly ever in a match with a slower machine, whose frames all run late).
 - Sound follows the MZ in pitch and length; the MZ blocks during a tone too,
   so the frame budget is the same. On the 48K, during play, only a frame's
   first tone sounds, at a third of its length (issue #63; see "Frame time
