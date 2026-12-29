@@ -481,8 +481,10 @@ delay 2, 18 moves (`KEYLAG=18 B_SLOW=8 tools/lockstep_zx.py`, median):
 | ZX 48K | 93 ms | 45 ms | 61 ms | 8 ms |
 
 Not on the Atari XL: its figures are sprites and its picture is drawn anew
-every frame, so there are no cells to move (#181). The tests that count a
-machine's flushes as its frames leave out those with `flush_again` set.
+every frame, so there are no cells to move (#181). Not on the Apple II
+either: its network build has no room for it, and it is seldom the machine
+that waits. The tests that count a machine's flushes as its frames leave out
+those with `flush_again` set.
 
 ## Not changed
 
