@@ -141,22 +141,7 @@ its title within 90 s says on the page that the join was not made. The page
 carries its `BUILD_ID` (`<meta name="bombernet-build">`, written by
 `tools/build_web.py`), which mz-catalog's validate compares with the title's
 `rooms.build`. mzpico.com's BomberNet
-page lists the open rooms (GET `/net/rooms`) with a Join button for each,
-and Copy link: the same address, for a friend.
-
-**Inviting** (#170): while a room's lobby is on the screen the page shows
-INVITE (top left; `web_state`'s `room`, the code as the lobby's row 0 names
-it). It gives the page's own address with `?join=`, and its `&lang=` and
-`&relay=` if it has them: in the share sheet on a touch screen whose browser
-has one, else on the clipboard, else in a box to copy by hand. It works for
-a private room (LISTED NO) too, so the button says that anyone with the link
-can join. Not in a match: a page left for a chat would forfeit it after 5 s.
-Not on a page opened from a file, which has no address to give.
-A room gone or full by the time the link is used: the game says ROOM NOT
-FOUND OR FULL, and the page offers PLAY, the room that is always open
-(`web_state`'s `gone`). The link's preview in a chat (the `og:` tags) names
-no room and no player; it is in English, as the page is one file for all
-languages. `tools/web_invite.py` tests all this.
+page lists the open rooms (GET `/net/rooms`) with a Join button for each.
 
 **Touch controls** (on a touch screen, or `?touch=1`): a d-pad, BOMB (SPACE,
 and RETURN too: key set A fires with RETURN when two players share the
