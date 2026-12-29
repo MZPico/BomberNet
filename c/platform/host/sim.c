@@ -565,9 +565,11 @@ static void setup_from_env(void) {
  * (tools/lockstep_zx.py PREDDUMP: 6 bytes run-ahead, abort, dropped, pred_from, pred_n, net_slot; net_table 4,
  * players 64, its key ring 64 (16 frames), under 16, bonus_present 1, the 48K's
  * tone_played 1 (PLAT_TONE_BUSY: its step sound waits; FFh: a 128K, none), heard_to 2 (a run-ahead build's: the newest
- * frame played aloud), own_again 1 (own_first's call), then the draw
+ * frame played aloud), own_again 1 (own_first's call), bombs 40, bomb_anim 1,
+ * map_layer 1000, then the draw
  * buffer 1000, dirty 96, player_flash 1, pred_owed 4 (the steps sounded ahead), own_rec 32, pred_moved 1, pred_at 8
  * before and after). Exit status 1 on a difference. */
+#define PC_HDR (6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 + 1 + 40 + 1 + 1000)
 #define PC_ST (1000 + 96 + 1 + 4 + 32 + 1 + 8)
 #ifdef OWN_FIRST
 #define PC_REC(post) memcmp(own_rec, (post) + 1101, 32)
@@ -576,12 +578,12 @@ static void setup_from_env(void) {
 #endif
 extern uint8_t under[MAX_PLAYERS * 4], player_flash, pred_owed[MAX_PLAYERS];
 static int predcheck(const char *path) {
-  static uint8_t r[6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 + 1 + 2 * PC_ST];
+  static uint8_t r[PC_HDR + 2 * PC_ST];
   unsigned long n = 0, bad = 0, moved = 0, sounded = 0, skipped = 0, skipped_heard = 0, again = 0;
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); return 2; }
   while (fread(r, 1, sizeof r, f) == sizeof r) {
-    const uint8_t *pre = r + 6 + 4 + 64 + 64 + 16 + 1 + 1 + 2 + 1, *post = pre + PC_ST;
+    const uint8_t *pre = r + PC_HDR, *post = pre + PC_ST;
     unsigned k;
     net_slot = r[5];
     memcpy(net_table, r + 6, 4);
@@ -604,6 +606,7 @@ static int predcheck(const char *path) {
 #ifdef OWN_FIRST
     memcpy(own_rec, pre + 1101, 32); own_again = r[158];
 #endif
+    memcpy(bombs, r + 159, 40); bomb_anim = r[199]; memcpy(map_layer, r + 200, 1000);
     if (r[4] > PRED_WIN) { skipped++; continue; }
     if (!r[1] && !r[2]) { pred_from = r[3]; pred_n = r[4]; predict_players(); }
     if (memcmp(pre, post, 1097)) moved++;

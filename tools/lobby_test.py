@@ -10,7 +10,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, lost_match, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, ra_roundend, tonelen
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, owndrop, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -26,7 +26,7 @@ state hashes are compared between the machines that played it.
   NETSIM_ALT=...                  machines B and D run this build instead (an older release's: a mixed room)
   LOBBY_DIAG=0                    the relay's log of the diagnostics not checked (machines of an older release)
 """
-import os, random, re, signal, subprocess, sys, threading, time, socket, tempfile
+import concurrent.futures, os, random, re, signal, subprocess, sys, threading, time, socket, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
@@ -1403,6 +1403,41 @@ def stepsound(port):
         for m in (a, b): m.close()
 
 
+def owndrop(port):
+    """our own bomb shown before its frame is agreed (core/player.c own_drop): a run-ahead machine (A) and a lockstep
+    one (B, slower: A waits in its frames) walk and drop bombs at delay 2, then 8. Nearly every bomb is in a picture
+    before its frame, none is gone again for a picture until it explodes, one that does not come is rare (a death, a
+    round's end), and its drop pose blinks once"""
+    build_ra()
+    def play(k, room):
+        r = Relay(port + 88 + 4 * k, RELAY_COUNTDOWN_S=2, RELAY_DELAY=room)
+        try:
+            a, b = Machine('A', port + 88 + 4 * k, binary=NETSIM_RA), Machine('B', port + 88 + 4 * k, ms=60)
+            code = host(a); join(b, code)
+            start(a, (a, b))
+            rng, t = random.Random(3 + k), time.time()
+            while time.time() - t < 45 and not a.title() and min(int(m.get('drops').split(',')[0]) for m in (a, b)) < 5:
+                for m in (a, b): m.cmd(f'mkeys {rng.choice((UP, DOWN, LEFT, RIGHT)) | (SPACE if rng.random() < .3 else 0):x}')
+                time.sleep(rng.choice((.13, .25, .4)))
+            res = []
+            for m in (a, b):
+                own, early, extra, gaps, blinks = (int(x) for x in m.get('drops').split(','))
+                print(f'  room delay {room}, {m.name}: {own} own bombs, {early} shown before their frame, {extra} shown that did '
+                      f'not come, {gaps} cells gone for a picture, {blinks} blinks', flush=True)
+                res.append((m.name, room, own, early, extra, gaps, blinks))
+            compare((a, b), 'the match')
+            return res
+        finally:
+            r.close()
+    with concurrent.futures.ThreadPoolExecutor() as ex: runs = list(ex.map(play, (0, 1), (2, 8)))   # (side by side)
+    for run in runs:
+        for name, room, own, early, extra, gaps, blinks in run:
+            assert own >= 3, f'{name}: only {own} bombs'
+            assert early >= own - 1 and extra <= 2, f'{name}, delay {room}: {early} of {own} bombs shown early, {extra} not come'
+            assert gaps == 0, f'{name}, delay {room}: {gaps} bomb cells gone for a picture'
+            assert early - 1 <= blinks <= early + 3, f'{name}, delay {room}: {blinks} blinks for {early} bombs'
+
+
 def stepsound8(port):
     """the step shown before the wait (netplay.c own_first) at the input delay's most, 8: a frame more is predicted
     there than after a frame, 9, all of them in the key ring (game.h PRED_WIN; with 8 places the key just sent stood
@@ -1572,7 +1607,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'ra_roundend': ra_roundend,
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'owndrop': owndrop, 'ra_roundend': ra_roundend,
              'tonelen': tonelen}
 
 # ---------------- the title's and the entries' keys ----------------

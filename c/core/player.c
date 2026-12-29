@@ -248,13 +248,13 @@ void players_colours(void) {
     if (!p->active || p->life_lost) continue;
     c = i; own = 0;
     x = p->x; y = p->y;
+#ifdef OWN_SHOWN
+    if (pred_moved & bit) { x = pred_at[0][i]; y = pred_at[1][i]; }
+#endif
     if (player_flash & bit) c |= PLAYER_FLASH;
     else if (p->state >= P_DYING) ;
     else if (blink && OWN(i)) {
       c |= PLAYER_FLASH; own = 1;
-#ifdef OWN_SHOWN
-      if (pred_moved & bit) { x = pred_at[0][i]; y = pred_at[1][i]; }
-#endif
 #ifndef PLAT_FULL_FRAME
       if ((own_blink & 7) == 4) {         /* the last frame on (not every one: no flicker between flush and colour) */
         forget |= bit; fx[i] = x; fy[i] = y;
@@ -369,7 +369,62 @@ uint8_t pred_from, pred_n;
 uint8_t own_ok, own_again;
 own_rec_t own_rec[MAX_PLAYERS];
 #endif
+#ifdef OWN_FIRST
+/* A bomb of ours shown before its frame is agreed (display only; #180): the prediction meets a fire key it has sent,
+ * the figure at drop_at: 1 and the bomb in the picture, under the figure, when place_bomb (bomb.c) would put one
+ * there as things are now. It is drawn anew from the keys at every call, so one that does not come (its player dead,
+ * the cell or the last record taken) is gone with the next picture. */
+uint8_t drop_at[2];                       /* x, y */
+static const uint8_t fig_off[4] = {0, 1, SCREEN_W, SCREEN_W + 1}, fig_add[4] = {0, 1, 16, 17};
+NOINLINE static void drop_draw(void) {
+  static uint8_t k, *c;
+  c = draw_at(drop_at[0], drop_at[1]);
+  for (k = 0; k < 4; k++)                 /* (another figure, fire: stay) */
+    if (c[fig_off[k]] == C_SPACE) c[fig_off[k]] = (uint8_t)(C_BOMB_TILE + bomb_anim + fig_add[k]);
+  mark_tile(drop_at[0], drop_at[1]);
+}
+#ifdef HOST
+#pragma weak host_drop
+void host_drop(uint8_t x, uint8_t y);     /* (a test's hook: netsim.c's bombs) */
+#endif
+NOINLINE uint8_t own_drop(void) {
+  static uint8_t i;
+  if (is_2x2_clear(map_at(drop_at[0], drop_at[1])) != C_SPACE) return 0;
+  for (i = 0; i < BOMB_SLOTS; i++)
+    if (bombs[i].state == BOMB_FREE) {
+      drop_draw();
+#ifdef HOST
+      if (host_drop) host_drop(drop_at[0], drop_at[1]);
+#endif
+      return 1;
+    }
+  return 0;
+}
+/* the bombs dropped in the frame just played: in the map, in the picture only from the next frame on (draw_bombs comes
+ * before place_bombs). Their keys are agreed, so not among those above: drawn here, or they would be gone for a frame. */
+void own_dropped(void) {
+  static uint8_t i;
+  static bomb_t *b;
+  for (i = 0, b = bombs; i < BOMB_SLOTS; i++, b++)
+    if (b->state == BOMB_TICK1 && b->timer == 0) { drop_at[0] = b->x; drop_at[1] = b->y; drop_draw(); }
+}
+#endif
+
 #ifndef PLAT_ASM_PREDICT
+#ifdef OWN_FIRST
+static own_rec_t *o;
+NOINLINE static void fig_put(uint8_t in) {   /* the figure o in the picture, the cells under it kept; or out: back what
+                                             was under it where the figure still is (not where another covers it) */
+  static uint8_t k, code, *c;
+  c = draw_at(o->x, o->y);
+  for (k = 0; k < 4; k++) {
+    code = (uint8_t)(o->code + fig_add[k]);
+    if (in) { o->over[k] = c[fig_off[k]]; c[fig_off[k]] = code; }
+    else if (c[fig_off[k]] == code)       /* (a bonus picked up in this frame, check_pickups: not back) */
+      c[fig_off[k]] = (!bonus_present && (o->over[k] & 0xee) == C_BONUS_TILE) ? C_SPACE : o->over[k];
+  }
+}
+#else
 static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (u 0), or back what was under it
                                              where the figure still is (not where a player drawn later covers it) */
   static uint8_t k;
@@ -380,12 +435,13 @@ static void put4(uint8_t *c, uint8_t code, const uint8_t *u) {   /* the figure (
       c[off[k]] = (!bonus_present && (u[k] & 0xee) == C_BONUS_TILE) ? C_SPACE : u[k];
   }
 }
+#endif
 
 void predict_players(void) {
   static uint8_t i, k, t, n, bit, beat, pitch, *u;
   static player_t *p;
 #ifdef OWN_FIRST
-  static own_rec_t *o;
+  static uint8_t fire;
 #else
   if (!pred_n) return;                    /* nothing ahead (a run-ahead machine showing all it sent): the steps
                                              owed kept, as the assembly keeps them */
@@ -395,10 +451,25 @@ void predict_players(void) {
     u += 4;                               /* (this one's are u - 4: draw_players' order) */
     t = net_table[i];
     if ((t >> 2) != net_slot || p->state >= P_DYING) continue;
+#ifdef OWN_FIRST
+    o = &own_rec[i];
+    if (!own_again) {                     /* where the agreed frame has it; own_again: where the last call left it */
+      o->x = p->x; o->y = p->y;
+      o->code = (player_flash & bit) ? p->tile_a : p->tile_b;   /* the code draw_player drew */
+      memcpy(o->over, u - 4, 4);
+    }
+    fig_put(0);                           /* the figure out (its tile is marked: by draw_player, by the last call) */
+    if (!own_again) own_dropped();
+    fire = player_flash & bit;            /* (nothing ahead: the pose of the frame shown) */
+#endif
     pred_q.x = p->x; pred_q.y = p->y; pred_q.anim = p->anim;
     beat = tmr_player_anim.counter ? 2 : 0;   /* the next frame's beat (players_anim_step: every second frame) */
     for (n = 0, k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
       pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
+#ifdef OWN_FIRST
+      fire = 0;                           /* the newest key's: the drop pose and its colour, as the bomb is dropped */
+      if (pred_q.keys & KEY_SPACE) { drop_at[0] = pred_q.x; drop_at[1] = pred_q.y; fire = own_drop(); }   /* (before the step) */
+#endif
       if (move_player(&pred_q) && PRED_UNHEARD(k)) {
         n++; pitch = pred_q.anim;         /* (the step's pitch: its frame's animation bit) */
 #ifdef HOST
@@ -433,20 +504,15 @@ void predict_players(void) {
     pred_sx[i] = pred_q.x; pred_sy[i] = pred_q.y; pred_seen[i] = 1;
 #endif
 #ifdef OWN_FIRST
-    o = &own_rec[i];
-    if (!own_again) {                     /* where the agreed frame has it; own_again: where the last call left it */
-      o->x = p->x; o->y = p->y;
-      o->code = (player_flash & bit) ? p->tile_a : p->tile_b;   /* the code draw_player drew */
-      memcpy(o->over, u - 4, 4);
+    if (fire && !own_again && o->blinked) fire = 0;   /* (its blink: the picture before the wait had it) */
+    if (!own_again) { o->code = p->tile_b; player_flash &= (uint8_t)~bit; }   /* (an agreed drop's pose: shown with its key) */
+    o->blinked = own_again ? fire : 0;
+    if (fire) { o->code = p->tile_a; player_flash |= bit; }
+    if (fire || pred_q.x != o->x || pred_q.y != o->y) {
+      pred_moved |= bit; pred_at[0][i] = pred_q.x; pred_at[1][i] = pred_q.y;   /* (the colours' cells: players_colours) */
     }
-    if (pred_q.x == o->x && pred_q.y == o->y) continue;
-    pred_moved |= bit; pred_at[0][i] = pred_q.x; pred_at[1][i] = pred_q.y;   /* (the blink's cells: players_colours) */
-    player_flash &= (uint8_t)~bit;        /* (the drop pose's colour would go to the agreed cells: none) */
-    put4(draw_at(o->x, o->y), o->code, o->over);   /* (its tile is marked: by draw_player, by the last call) */
     o->x = pred_q.x; o->y = pred_q.y;
-    { const uint8_t *c = draw_at(o->x, o->y);
-      o->over[0] = c[0]; o->over[1] = c[1]; o->over[2] = c[SCREEN_W]; o->over[3] = c[SCREEN_W + 1]; }
-    put4(draw_at(o->x, o->y), o->code, 0);
+    fig_put(1);
 #else
     if (pred_q.x == p->x && pred_q.y == p->y) continue;
 #ifdef OWN_SHOWN

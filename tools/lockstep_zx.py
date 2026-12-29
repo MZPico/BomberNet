@@ -39,6 +39,9 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
   JOY=FLOAT B_SLOW=8 ...                 A's player 1 on a Kempston, but no interface: port 1Fh floats (while the ULA
                                          fetches, four T-states of eight in the picture, a stick's directions; else
                                          FFh): A must see no key; JOY=FLOATFULLER: a Fuller
+  BOMBS=1 ...                            both machines' players wander and drop bombs at random (PREDDUMP's: own_drop)
+  FIRELAG=6 ...                          A's player 1 drops a bomb where it stands and runs from it: the time from fire
+                                         going down to its drop pose on the screen (READ_MAX as KEYLAG's)
   JOY=FIRE B_SLOW=8 ...                  A's player 1 on a Kempston, fire held, the direction changing every 11 ms: fire
                                          must be one press (a change in the middle of a reading let it go)
   TONELAG=40 ...                         A's player 1 taps a direction now and then, nobody else moves: the
@@ -777,6 +780,54 @@ class KeyLag:
               f'read -> written median {rd[len(rd) // 2]:.0f} ms', flush=True)
 
 
+class FireLag(KeyLag):
+    """FIRELAG: A's player 1 rests, taps fire where it stands (the drop pose there: the first flush that writes its
+    cells is timed, as KeyLag's step), then runs to a cell out of the bomb's reach and rests again"""
+    REACH = 6                                               # (chars: the blast's 5 and one more)
+
+    def __init__(self, m, n):
+        KeyLag.__init__(self, m, n); self.path = []; self.wait = 0
+
+    def pos(self):                                          # (as shown, the keys sent in it: no turn missed)
+        xy, alive = KeyLag.pos(self)
+        r = self.m.rd('_own_rec', 32)[self.player * 8:]
+        return ((r[0], r[1]) if alive and self.state == 'flee' else xy), alive
+
+    def flee(self, sh, xy):
+        """the way (keys) to the nearest cell out of a bomb's reach at xy: around a corner or far off"""
+        q, seen = [(xy, [])], {xy}
+        for at, way in q:
+            if not (abs(at[0] - xy[0]) < 2 and abs(at[1] - xy[1]) < self.REACH or abs(at[1] - xy[1]) < 2 and abs(at[0] - xy[0]) < self.REACH): return way
+            if len(way) > 14: continue
+            for _, dx, dy, k in self.DIRS:
+                to = (at[0] + dx, at[1] + dy)
+                if to not in seen and not any(sh[(to[1] + j) * 40 + to[0] + i] in (0x80, 0x88, 0x89) for i in (0, 1) for j in (0, 1)):
+                    seen.add(to); q.append((to, way + [(k, to)]))
+        return []
+
+    def drive(self, m, f):
+        xy, alive = self.pos()
+        if not alive: self.state, self.rest, self.key, self.want = 'rest', 12, None, None
+        elif self.state == 'held':                          # fire down for two flushes, then away
+            self.held += 1
+            if self.held >= 2: self.state, self.wait = 'flee', 45
+        elif self.state == 'flee':
+            self.wait -= 1
+            while self.path and xy == self.path[0][1]: self.path.pop(0)
+            self.key = self.path[0][0] if self.path else None
+            if self.wait <= 0: self.state, self.rest, self.want = 'rest', self.rng.randint(3, 6), None
+        else:
+            self.rest -= 1
+            if self.rest <= 0:
+                sh = m.rd('_shadow_vram', 960); self.path = self.flee(sh, xy)
+                if self.path:
+                    self.key, self.state, self.pos0, self.held = 'SPACE', 'held', xy, 0
+                    self.press = (self.reads[-1] if self.reads else m.z.now(), None)
+                    self.want = {((xy[0] + i) // 4, xy[1] + j) for i in (0, 1) for j in (0, 1)}
+                else: self.blocked += 1; self.rest = 10
+        return {self.key} if self.key else set()
+
+
 class ToneLag:
     """TONELAG: A's player 1 (key set A) waits until all is still (2 x delay + 8 frames), then taps a
     free direction: down at a flush, up after the game's next key read (one frame's keys: one step);
@@ -851,6 +902,14 @@ if KEYS:
     for m in MS: DRIVE[m] = recorded(0 if m is a else 2)
 else:
     DRIVE[a], DRIVE[b] = walker('P'), walker('O')            # both walk: inputs cross the network
+    if E('BOMBS'):
+        def wanderer(seed):
+            g, k = __import__('random').Random(seed), [set()]
+            def drive(m, f):
+                if f % 5 == 0: k[0] = {g.choice('PAQO')} | ({'SPACE'} if g.random() < .3 else set())
+                return k[0]
+            return drive
+        DRIVE[a], DRIVE[b] = wanderer(1), wanderer(2)
     if E('TONELEN'): DRIVE[a] = lambda m, f: {'PAQO'[f // 12 % 4]}   # (A walks round: right, down, left, up; more steps)
 if JOY:                                                     # A's player 1: joystick 1
     if JOY not in ('KEMPSTON', 'FULLER', 'FLOAT', 'FLOATFULLER', 'FIRE'): sys.exit('JOY: KEMPSTON, FULLER, FLOAT, FLOATFULLER or FIRE')
@@ -870,6 +929,8 @@ if JOY:                                                     # A's player 1: joys
 kl = None
 if E('KEYLAG'):
     kl = KeyLag(a, int(E('KEYLAG'))); kl.rest = 40 if JOY else kl.rest; DRIVE[a] = kl.drive
+elif E('FIRELAG'):
+    kl = FireLag(a, int(E('FIRELAG'))); DRIVE[a] = kl.drive
 elif E('TONELAG'):
     kl = ToneLag(a, int(E('TONELAG'))); DRIVE[a] = kl.drive
     for m in MS:
@@ -918,6 +979,7 @@ while min(done.values()) < N and a.z.now() < end:
             hdr += a.rd('_heard_to', 2) if a.ra else b'\0\0'      # (the run-ahead: the newest frame played aloud)
             hdr += a.rd('_own_again', 1)                    # (1: own_first's call, before the wait)
             pd_again += hdr[-1]
+            hdr += a.rd('_bombs', 40) + a.rd('_bomb_anim', 1) + a.rd('_map_layer', 1000)   # (own_drop: may a bomb go there)
             pd_open = (a.z.read16(a.z.sp), a.z.sp, hdr + pd_state(a)); a.z.set_breakpoint(pd_open[0])
         elif PDF and m is a and pd_open is not None and pc == pd_open[0] and a.z.sp == pd_open[1] + 2:
             PDF.write(pd_open[2] + pd_state(a)); pd_n += 1; pd_open = None

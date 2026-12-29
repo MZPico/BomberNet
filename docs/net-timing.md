@@ -489,6 +489,32 @@ either: its network build has no room for it, and it is seldom the machine
 that waits. The tests that count a machine's flushes as its frames leave out
 those with `flush_again` set.
 
+### Our own bomb at once (after 0.4.0, #180)
+
+A bomb appeared only with its agreed frame, the input delay and the wait
+after fire. Now `predict_players`, stepping through the keys sent, calls
+`own_drop` (core/player.c) at each one with fire: when `place_bomb` would
+put a bomb there as things are now (a free record, a clear cell), it is
+drawn under the figure, in cells that are empty, and the newest key's drop
+pose and its colour come with it, once. Display only: the bomb's record,
+its fuse and the explosion stay the agreed game's.
+
+Nothing is kept between calls: each picture draws the bombs of the keys not
+yet agreed anew, so one that does not come (its player dead, the cell or
+the last record taken) is gone with the next picture. In the frame that
+drops a bomb the map has it but the picture not yet (`draw_bombs` comes
+before `place_bombs`): `own_dropped` draws it there, or its cells would be
+empty for one frame.
+
+Fire down to the drop pose on the screen, as above (`FIRELAG=6`, median):
+
+| | without | now | from the key's reading: without | now |
+|---|---|---|---|---|
+| ZX Spectrum Next | 223 ms | 34 ms | 200 ms | 1 ms |
+| ZX 48K | 225 ms | 45 ms | 197 ms | 8 ms |
+
+It comes with `OWN_FIRST`, so not on the Atari XL (#181) and the Apple II.
+
 ## Not changed
 
 - Mixed versions still play (the delay is announced by the host), but 0.1.1
