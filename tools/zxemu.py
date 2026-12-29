@@ -385,7 +385,7 @@ class ZX(zx.Spectrum):
         self.bank6 = bank6
         self.hit = False
         self.bps = set()                           # our breakpoints (set_breakpoint): the stops step() reports
-        self.ports = {}                            # low port byte -> value: joystick interfaces
+        self.ports = {}                            # low port byte -> value (or a function giving it): joystick interfaces
         self.spectranet = spectranet
         self.relay = relay
         self.cut = False                           # True: the network link goes silent, the connection kept open
@@ -429,7 +429,7 @@ class ZX(zx.Spectrum):
         if self.spectranet and (addr & 0xffff) == 0x033b:
             return 0xf8 | (self.border_colour & 7)     # the control register mirrors the border
         low = addr & 0xff
-        if low in self.ports: return self.ports[low]
+        if low in self.ports: return self.ports[low]() if callable(self.ports[low]) else self.ports[low]
         if low & 1: return 0xff                    # no device on this port
         return self._Spectrum__on_input(addr)      # keyboard and tape (port FEh)
 
