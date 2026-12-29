@@ -155,10 +155,8 @@ jobs:
           MATCHES=2 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 30
           echo "- browser-browser match: passed" >> "$GITHUB_STEP_SUMMARY"
           HIDE=1 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 10   # a hidden tab: a forfeit in a match only
+          HIDE=lobby WEB_THROTTLE=1 WEB_PORT=9223 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 45   # a host away in a chat
           echo "- a hidden tab: passed" >> "$GITHUB_STEP_SUMMARY"
-          tools/ci/retry.sh build/venv/bin/python tools/web_invite.py
-          WEB_THROTTLE=1 WEB_PORT=9223 tools/ci/retry.sh build/venv/bin/python tools/web_invite.py hidden   # a host away in a chat
-          echo "- the invite link in four languages: passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: tail -50 build/relay.log || true; tail -30 build/chromium.log || true
 

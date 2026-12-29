@@ -15,6 +15,8 @@ their state hashes (every 16th frame) are compared, and the pace measured.
                                         front) for 8 s in the lobby, which must keep it in the room, then in the
                                         match after SECS: the host must forfeit 5 s on, as with BREAK (plat_web.c,
                                         #118), back in the room's lobby, while the joiner plays on
+  HIDE=lobby WEB_THROTTLE=1 WEB_PORT=9223   no match: the host's tab hidden for SECS (45: the relay drops a machine
+                                        silent for 30 s) in its lobby, its timers slowed as a browser does it; then the joiner joins
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -96,6 +98,10 @@ def finish(host, join, secs=120):
 if __name__ == '__main__':
     port = webpage.serve(os.path.join(ROOT, 'build', 'web'))
     host, join = Web(port, 'host'), Web(port, 'join')
+    lobby = os.environ.get('HIDE') == 'lobby'
+    if lobby:
+        if not webpage.THROTTLE: sys.exit('HIDE=lobby: WEB_THROTTLE=1 and a WEB_PORT of its own')
+        host.t.eval('window.AudioContext = window.webkitAudioContext = undefined; 1')   # (Chromium may not slow a tab with sound)
     try:
         menu(host, 1, int(os.environ.get('LOCAL_HOST', 1)), dm=int(os.environ.get('MATCHES', 1)) > 1)   # (finish: a deathmatch;
                                                                 # in co-op the joiner's player stood until an enemy came)
@@ -106,6 +112,12 @@ if __name__ == '__main__':
             if host.state().get('title') == '1' and len(code) == 4 and code.isalpha(): break
             time.sleep(0.2)
         print('host room', code, flush=True)
+        if lobby:
+            host.t.eval('window.ticks = 0; setInterval(() => ticks++, 10); 1')
+            join.t.call('Page.bringToFront'); host.hide(True); time.sleep(1)
+            n = host.t.eval('ticks'); time.sleep(SECS)
+            rate = (host.t.eval('ticks') - n) / SECS
+            if rate > 5: sys.exit(f'the hidden tab is not slowed down: {rate:.0f} timer ticks a second')
         menu(join, 2, int(os.environ.get('LOCAL_JOIN', 1))); join.tap('Space')   # join: the code entry (blank)
         time.sleep(0.5)
         for ch in code: join.tap(ch)
@@ -114,6 +126,12 @@ if __name__ == '__main__':
             if join.state().get('slot') == '1': break
             time.sleep(0.2)
         time.sleep(2)
+        if lobby:
+            st = join.state()
+            ok = st.get('slot') == '1' and st.get('code', '').strip() == code and join.t.eval('!!Module.bombernetWs')
+            print(f'the host hidden {SECS} s in its lobby ({rate:.1f} timer ticks a second): the joiner '
+                  + ('is in the room' if ok else f'is NOT in the room: {st}'), flush=True)
+            sys.exit(0 if ok else 1)
         bad = 0
         if os.environ.get('HIDE'):                    # hidden in the lobby: nothing happens
             host.hide(True); time.sleep(8); host.hide(False)
