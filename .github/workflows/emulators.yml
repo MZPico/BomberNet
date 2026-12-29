@@ -392,7 +392,8 @@ jobs:
         run: |
           python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
           CFLAGS_BBC=-DBBC_NETTIME LLVM_MOS=~/llvm-mos python3 tools/build_bbc.py --out build/bbcnt
-          LLVM_MOS=~/llvm-mos python3 tools/check_sizes.py build/bbcnt
+          BBC_LOW_SPARE=0 LLVM_MOS=~/llvm-mos python3 tools/check_sizes.py build/bbcnt   # (its soft stack's room; the 1 KB of low
+                                                                                          # memory is the release build's to keep: build.yml)
           m='tools/ci/with_relay.sh RELAY_COUNTDOWN_S=2 -- tools/ci/retry.sh python3 tools/bbc_match.py'
           printf '%s\n' "match_2 [400]: $m 30" "match_4 [400]: LOCAL_HOST=2 LOCAL_JOIN=2 $m 30" \
             "forfeit [400]: FORFEIT=1 $m 15" "cut [400]: CUT=1 $m 15" \
