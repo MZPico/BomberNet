@@ -16,4 +16,5 @@ extern uint8_t a2_ntsc;         /* 60 Hz (plat_apple2.c) */
 #define PLAT_CLOCK_QUARTER (a2_ntsc ? 15 : 12)
 extern uint8_t a2_tone_played;  /* the speaker: the first tone of a game frame only (plat_apple2.c) */
 #define PLAT_TONE_BUSY a2_tone_played
+#define PLAT_NO_OWN_FIRST 1     /* no room for it in the network build, and at 1 MHz it is seldom the one that waits (core/game.h) */
 #endif
