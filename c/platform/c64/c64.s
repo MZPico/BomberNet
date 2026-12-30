@@ -653,8 +653,8 @@ nmi_busy:       .zero 1         ; the NMI handler runs
 nmi_pend:       .zero 1         ; FLAG2s that came meanwhile
 eng_wbuf0:      .zero 4 + WMAX
 eng_wbuf1:      .zero 4 + WMAX
-        .balign 256
-eng_rx:         .zero RXMAX
+; (eng_rx, the ring, RXMAX bytes from a page's start: at C700h, under the soft stack: bomber.ld. Among the
+; variables its page cost up to 255 bytes before it and as many before them all: 277 in the release build)
 
         .section .bss.c64_ticks,"aw",@nobits
         .global c64_ticks
