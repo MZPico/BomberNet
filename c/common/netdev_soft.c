@@ -243,7 +243,14 @@ static void bin_input(const uint8_t *b, uint8_t n) {
 /* A JSON line takes 10 to 20 ms on a 3.5 MHz Z80, and the lobby's burst
  * after a match is many: the keys pressed meanwhile are held for the game's
  * next read (input_hold, core/input.c), which a slow lobby loop would miss. */
+#ifdef HOST
+#pragma weak host_line
+void host_line(void);                   /* (a test's hook: netsim.c's ltap, a tap while a line is taken) */
+#endif
 static void line(const char *l) {
+#ifdef HOST
+  if (host_line) host_line();
+#endif
   input_hold();
   s_unheard = 0;                        /* the relay is there (a pong too: handle_line ignores it) */
   handle_line(l);

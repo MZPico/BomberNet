@@ -604,8 +604,8 @@ static uint8_t lobby_source(uint8_t s) {
  * read on either side of it, a key pressed or let go in the wait would count
  * twice (a typed Q, then its edge as UP; CAPS SHIFT + SPACE let go, then SPACE) */
 static uint8_t lobby_brk, lobby_chr;
-static uint8_t lobby_frame(void) {
-  uint8_t k, edge, r;
+static uint8_t lobby_read(void) {       /* the keys read; returns the new key edges */
+  uint8_t k, edge;
   lb_now = 0;
   k = lobby_source(INPUT_KBD_A);
   if (menu_inputs[0] != INPUT_KBD_A) k |= lobby_source(menu_inputs[0]);   /* player 1's joystick too (a joystick host starts) */
@@ -614,14 +614,25 @@ static uint8_t lobby_frame(void) {
   if (lobby_chr == 13) { k |= KEY_SPACE; lb_now |= KEY_SPACE; }   /* RETURN/ENTER is SPACE (held: as a key held) */
   edge = k & ~menu_prev_keys;         /* before title_menu records this frame's keys */
   lobby_keys = k;
-  menu_locked = 1;
-  title_frame();
-  menu_locked = 0;
+  return edge;
+}
+static void lobby_rows(void) {          /* the lines into the box */
+  uint8_t r;
   for (r = 0; r < LB_ROWS; r++) {
     uint8_t *p = draw_at(MENU_X + 2, MENU_Y + 1 + r);
     if (lobby_hl & (1 << r)) { memset(p - 1, T_INV_SPACE, LB_COLS + 2); title_text_inv(p, lobby_lines[r]); }   /* a bar */
     else title_text(p, lobby_lines[r]);
   }
+}
+static void lobby_title(void) {         /* the picture out and the next one's title, its box empty */
+  menu_locked = 1;
+  title_frame();
+  menu_locked = 0;
+}
+static uint8_t lobby_frame(void) {
+  uint8_t edge = lobby_read();
+  lobby_title();
+  lobby_rows();
   return edge;
 }
 
@@ -787,6 +798,49 @@ static uint8_t lobby(void) {
                                          down since before (lb_held): the match read another fire key (CR) or
                                          another input; one let go in the first wait is up from then on */
   for (;;) {
+    /* A frame: the picture out and its wait, the keys read and sent at once, the relay's messages taken, their
+     * lines drawn for the next picture. (Until 0.4.0 the keys went out a frame's wait after their read, and lines
+     * were shown a frame after they came: on a link slower than a few ms a key's answer was on the screen 4 lobby
+     * frames after the key, now 2; #188.) lobby_title leaves the box empty, lobby_rows draws the lines into it.
+     * The presses held while the relay's lines were taken (netdev_soft.c line, input_hold: a tap in a burst of
+     * them, a room's rows) are the next read's: present_frame drops what is held, so they are put back, but for
+     * a key down since that read (the Spectrum's SPACE that BREAK dropped stays dropped). */
+    k = input_held[INPUT_KBD_A]; r = input_held[menu_inputs[0]];
+    lobby_title();
+    input_held[INPUT_KBD_A] |= k & (uint8_t)~input_last[INPUT_KBD_A];
+    input_held[menu_inputs[0]] |= r & (uint8_t)~input_last[menu_inputs[0]];
+    lobby_read();
+    memset(input_held, 0, sizeof input_held);   /* read: what is held from here on is the next read's */
+    k = lobby_keys;
+    lb_held &= lb_now;                /* let go, at a read or in between: a press again (SPACE held from a
+                                         match, let go and pressed again before the lobby's next read) */
+    k &= (uint8_t)~lb_held;
+    if (lb_deaf != 255) lb_deaf++;
+    if (lobby_brk) {
+      k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE: its SPACE counts */
+      lb_held |= (uint8_t)(lobby_keys & KEY_SPACE);   /* only after it was let go, CAPS SHIFT let go first or not) */
+      if (lb_brk) {
+        if (!(lb_flags & FLAG_BREAK)) { lobby_leave(0); return 0; }
+        if (lb_deaf >= LB_DEAF) { lobby_leave(BYE_DEAF); return 0; }
+        k |= KEY_BREAK;               /* one press, sent: it acts again only after a release */
+        lb_brk = 0;
+      }
+    } else lb_brk = 1;
+    r = k & (uint8_t)~lb_keys;        /* the presses going up; in a member's countdown only BREAK acts (the
+                                         countdown's end would answer the others: FLAGS off, rows; a host that
+                                         joined, armed to remove, gets no tone for disarming) */
+    if ((lb_flags & FLAG_BREAK) && menu_net != NET_HOST) r &= KEY_BREAK;
+    if (r) lb_ack = LB_ACK;
+    else if (lb_ack) lb_ack--;
+    if (k != lb_keys || lb_count != lb_acked) {
+      lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys = k; lb_msg[2] = lb_acked = lb_count;
+      net_msg_send(RELAY, lb_msg, 3);
+      lb_quiet = 0;
+    } else if (++lb_quiet >= LB_IDLE) {
+      lb_msg[0] = UP_IDLE;
+      net_msg_send(RELAY, lb_msg, 1);
+      lb_quiet = 0;
+    }
     while ((len = net_msg_recv(&from, lb_msg)) != 0) {
       if (from != RELAY) continue;
       lb_count++; lb_heard = 1; lb_deaf = 0;
@@ -825,6 +879,7 @@ static uint8_t lobby(void) {
       lb_ack = lb_ans = 0;
     }
     if (lb_go) {                      /* leave the list, join the room; full meanwhile: the list again */
+      lobby_rows();                   /* (the list stays on the screen while the room is joined) */
       lobby_leave(0);
       r = lobby_join(net_code);
       if (r == 7) { lb_ack = 0; r = lobby_join("LIST"); }   /* (the list's lines answer nothing) */
@@ -849,40 +904,10 @@ static uint8_t lobby(void) {
       lobby_message("RELAY TOO OLD", "");
       return 0;
     }
-    lobby_frame();
+    lobby_rows();
 #ifdef HOST
     if (getenv("SIM_LOBBY_DEBUG")) fprintf(stderr, "lobby state=%u count=%u flags=%u setup=%u row5=%s\n", lb_st.state, lb_count, lb_flags, lb_setup, lobby_lines[5]);
 #endif
-    k = lobby_keys;
-    lb_held &= lb_now;                /* let go, at a read or in between: a press again (SPACE held from a
-                                         match, let go and pressed again before the lobby's next read) */
-    k &= (uint8_t)~lb_held;
-    if (lb_deaf != 255) lb_deaf++;
-    if (lobby_brk) {
-      k &= (uint8_t)~KEY_SPACE;       /* (on the Spectrum BREAK is CAPS SHIFT + SPACE: its SPACE counts */
-      lb_held |= (uint8_t)(lobby_keys & KEY_SPACE);   /* only after it was let go, CAPS SHIFT let go first or not) */
-      if (lb_brk) {
-        if (!(lb_flags & FLAG_BREAK)) { lobby_leave(0); return 0; }
-        if (lb_deaf >= LB_DEAF) { lobby_leave(BYE_DEAF); return 0; }
-        k |= KEY_BREAK;               /* one press, sent: it acts again only after a release */
-        lb_brk = 0;
-      }
-    } else lb_brk = 1;
-    r = k & (uint8_t)~lb_keys;        /* the presses going up; in a member's countdown only BREAK acts (the
-                                         countdown's end would answer the others: FLAGS off, rows; a host that
-                                         joined, armed to remove, gets no tone for disarming) */
-    if ((lb_flags & FLAG_BREAK) && menu_net != NET_HOST) r &= KEY_BREAK;
-    if (r) lb_ack = LB_ACK;
-    else if (lb_ack) lb_ack--;
-    if (k != lb_keys || lb_count != lb_acked) {
-      lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys = k; lb_msg[2] = lb_acked = lb_count;
-      net_msg_send(RELAY, lb_msg, 3);
-      lb_quiet = 0;
-    } else if (++lb_quiet >= LB_IDLE) {
-      lb_msg[0] = UP_IDLE;
-      net_msg_send(RELAY, lb_msg, 1);
-      lb_quiet = 0;
-    }
   }
 }
 

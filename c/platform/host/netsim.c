@@ -12,6 +12,8 @@
  *   tap <hex>        these keys of plat_keys_a's down and up again within the next frame's wait,
  *                    which calls input_hold then, as a real machine's does: a press shorter than a
  *                    frame, never down when the game reads its keys
+ *   ltap <hex>       these keys of plat_keys_a's down and up again while the next line of the relay's is taken
+ *                    (netdev_soft.c line: a tap in the lobby's burst of rows; "T linetap" when done)
  *   gap <hex>        these keys of plat_keys_a's, down, up and down again within the next frame's wait
  *   brk 0|1          BREAK up or down (plat_break; plat_key_char gives 0x1b)
  *   type <LETTERS>   typed one by one, each down for 2 frames and up for 2
@@ -55,7 +57,11 @@ extern uint8_t net_win_over;
 extern char lobby_lines[8][31];
 extern uint8_t lobby_hl;
 
-static uint8_t keys_a, keys_b, break_down, ret_down, tap_keys, gap_keys;
+static uint8_t keys_a, keys_b, break_down, ret_down, tap_keys, gap_keys, ltap_keys;
+void input_hold(void);
+void host_line(void) {                           /* ltap: the keys down and up again while a relay's line is taken */
+  if (ltap_keys && title_mode) { uint8_t k = keys_a; keys_a |= ltap_keys; input_hold(); keys_a = k; ltap_keys = 0; puts("T linetap"); }
+}
 static unsigned tones, oktones;                  /* plat_tone calls: the entry's error tone; the others */
 static char typing[16];
 static uint8_t type_pos, type_tick;
@@ -190,6 +196,7 @@ static int command(char *l) {
   else if (!strcmp(a, "ret") && b) ret_down = (uint8_t)atoi(b);
   else if (!strcmp(a, "tap") && b) tap_keys = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "gap") && b) gap_keys = (uint8_t)strtoul(b, 0, 16);
+  else if (!strcmp(a, "ltap") && b) ltap_keys = (uint8_t)strtoul(b, 0, 16);
   else if (!strcmp(a, "type") && b) { strncpy(typing, b, sizeof(typing) - 1); type_pos = 0; type_tick = 0; }
   else if (!strcmp(a, "set") && b && c) {
     uint8_t v = (uint8_t)atoi(c);

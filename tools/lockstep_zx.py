@@ -39,6 +39,10 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
   JOY=FLOAT B_SLOW=8 ...                 A's player 1 on a Kempston, but no interface: port 1Fh floats (while the ULA
                                          fetches, four T-states of eight in the picture, a stick's directions; else
                                          FFh): A must see no key; JOY=FLOATFULLER: a Fuller
+  LOBBYLAG=24 ...                        the host taps DOWN and UP in the lobby: the time from a key going down to its
+                                         cursor bar elsewhere on the screen (LOBBY_MAX=ms: the median at most)
+  LINK_MS=6 ...                          the relay through a link 6 ms long each way (a relay on the same machine
+                                         answers within a lobby frame's work, which no real link does)
   BOMBS=1 ...                            both machines' players wander and drop bombs at random (PREDDUMP's: own_drop)
   FIRELAG=6 ...                          A's player 1 drops a bomb where it stands and runs from it: the time from fire
                                          going down to its drop pose on the screen (READ_MAX as KEYLAG's), and how long
@@ -118,6 +122,15 @@ from zxemu import ZX, sym_from_map
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
 E = os.environ.get
 relay = None if E('RELAY') in ('real', 'staging') else ('127.0.0.1', int(E('RELAY_PORT', 8765)))
+if E('LINK_MS') and relay:                                  # a link LINK_MS ms long each way (tools/ci/delay_proxy.py, at the
+    import atexit, subprocess                               # relay's port + 2)
+    _px = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ci', 'delay_proxy.py'),
+                            str(relay[1] + 2), str(relay[1]), E('LINK_MS')])
+    atexit.register(_px.kill)
+    relay = (relay[0], relay[1] + 2)
+    for _ in range(50):
+        try: __import__('socket').create_connection(relay, 0.2).close(); break
+        except OSError: time.sleep(0.1)
 STAGING = b'BNRELAY\0' + b'staging.mzpico.com'.ljust(46, b'\0') + (80).to_bytes(2, 'little')
 PLAYERS, LOCAL_B = int(E('PLAYERS', 2)), int(E('LOCAL_B', 1))
 MATCHES, CODE, JOIN, SITOUT, CANCEL, AWAY = int(E('MATCHES', 0)), E('CODE', ''), E('JOIN', ''), E('SITOUT'), E('CANCEL'), E('AWAY')
@@ -550,6 +563,42 @@ if NAME:
     until(lambda: b.rows()[1] == a.rows()[1], 100, 'B: A\'s row')
     check(a.rows()[1].startswith(f'1 {NAME:<8} ') and b.rows()[1] == a.rows()[1] and a.rows()[2].startswith('2 ZX'),
           f'the name in A\'s row on both machines ({a.rows()[1]!r}), B\'s row the machine ({a.rows()[2].strip()!r})')
+
+if E('LOBBYLAG'):                                           # the host's cursor bar: key down -> the bar elsewhere on the screen
+    def lobby_lag(n):
+        rng = __import__('random').Random(1)
+        mp = open(a.map).read()                             # the lobby's read of its keys (0.4.0: at lobby_frame's start)
+        IR = a.S('_lobby_read' if re.search(r'^_lobby_read\s', mp, re.M) else '_lobby_frame')
+        a.z.set_breakpoint(IR)
+        bar = lambda: tuple(r_ for r_ in range(8) if a.rd('_draw_buf', 1000)[(10 + r_) * 40 + 4] == 0xa9)   # (T_INV_SPACE in the
+                                                            # box's rows, MENU_Y + 1 on, column MENU_X + 1: at a flush, its picture)
+        reads, trials, shown, key, rest, t_press, was, frames_, held = [], [], None, None, 6, None, None, [], 0
+        while len(trials) < n:
+            for m in MS:
+                pc = m.step()
+                if m is not a: continue
+                if pc == IR:
+                    reads.append(a.z.now())
+                    if key and t_press[1] is None: t_press = (t_press[0], a.z.now())
+                elif pc == a.F:
+                    frames_.append(a.z.now()); now = bar()
+                    if key and t_press[1] is not None and now != was:
+                        trials.append((t_press[0], t_press[1], a.z.now())); a.z.release(key); key, rest = None, rng.randint(5, 9)
+                    elif key:
+                        held += 1
+                        if held > 40: sys.exit(f'FAIL: LOBBYLAG: the bar did not move in 40 frames (rows {a.rows()})')
+                    else:
+                        rest -= 1
+                        if rest <= 0:                       # down at a flush: a press any time since the read before acts the same
+                            key, was, held = ('A', 'Q')[len(trials) % 2], now, 0   # DOWN, then UP
+                            t_press = (reads[-1], None); a.z.press(key)
+        samp = sorted((tw - rng.uniform(tp, tr)) / 3546.9 for i in range(20000) for tp, tr, tw in [trials[i % len(trials)]])
+        loop = sorted((y - x) / 3546.9 for x, y in zip(frames_, frames_[1:]))
+        med = samp[len(samp) // 2]
+        print(f'LOBBYLAG: {len(trials)} presses, key down -> the bar moved on the screen: min {samp[0]:.0f} ms, median {med:.0f}, '
+              f'90% {samp[int(len(samp) * .9)]:.0f}, max {samp[-1]:.0f}; a lobby frame {loop[len(loop) // 2]:.0f} ms', flush=True)
+        if E('LOBBY_MAX'): check(med <= float(E('LOBBY_MAX')), f'LOBBY_MAX: the bar moves in {med:.0f} ms (median; {E("LOBBY_MAX")} at most)')
+    lobby_lag(int(E('LOBBYLAG')))
 
 if CANCEL:
     until(lambda: a.has('SPACE START'), 300, 'A: SPACE START')

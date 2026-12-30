@@ -75,6 +75,12 @@ first_48k: $RJ -- env B_SLOW=8 KEYLAG=20 READ_MAX=30 QUIET=1 $L
 # long enough to see: a Next that waits a moment for a 48K showed it for 6 ms (65, 55)
 drop_next: $RJ -- env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 B_STOP=150 FIRELAG=8 READ_MAX=30 POSE_MIN=30 QUIET=1 $L
 drop_48k: $RJ -- env B_SLOW=8 FIRELAG=5 READ_MAX=30 POSE_MIN=30 QUIET=1 $L
+# the lobby's cursor bar on the screen soon after its key: sent as read, the relay's lines shown as they come
+# (core/bomber.c lobby), over a link 6 ms long each way (LINK_MS; 0.4.0: 340 and 212 ms, now 191 and 121). The link's
+# 6 ms are the host's, the times the emulated machine's: on a slow runner the link looks shorter, down to none (the
+# 48K then 113 ms, 0.4.0 262). The limits hold either way (60, 90)
+lobby_48k: $RJ -- env LINK_MS=6 LOBBYLAG=24 LOBBY_MAX=250 QUIET=1 $L 60
+lobby_next: $RJ -- env LINK_MS=6 $N128 A_NEXT=1 B_MB03=1 LOBBYLAG=16 LOBBY_MAX=170 QUIET=1 $L 60
 # the CPC (36)
 cpc_match: $R -- $PY tools/lockstep_cpc.py 300
 # the lasting room: matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit (27 .. 6)

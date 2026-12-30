@@ -10,7 +10,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, lost_match, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, owndrop, ra_roundend, tonelen
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, owndrop, linetap, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -653,6 +653,30 @@ def spaceafter(port):
     a.cmd('brk 0'); a.cmd('keys 10')                        # (netsim: one key change a frame) SPACE the next frame
     time.sleep(0.3); a.keys(0)
     wait(lambda: a.has('BREAK CANCELS') or not a.title(), 10, 'A: the countdown again')
+
+
+def linetap(port):
+    """a tap that comes and goes while the lobby takes a line of the relay's (netsim's ltap; on a Z80 a line is 10 to 20
+    ms, a room's rows a burst of them): held for the lobby's next read (netdev_soft.c line, input_hold), the host's
+    DOWN moves its cursor bar. (A lobby that showed its picture between taking the lines and reading the keys lost
+    it: present_frame drops what is held)"""
+    a, b = Machine('A', port), Machine('B', port)
+    code = host(a); join(b, code)
+    wait(lambda: a.has('SPACE START') and a.has('2 PC'), 10, 'A: SPACE START')
+    time.sleep(1)
+    moved = 0
+    for i in range(6):
+        hl0, n0 = list(a.hl), len(a.log)
+        a.cmd(f'ltap {DOWN:x}' if i % 2 == 0 else f'ltap {UP:x}')
+        t = time.time()
+        while time.time() - t < 4 and not any('T linetap' in x for x in a.log[n0:]):
+            if time.time() - t > 0.5: b.tap(DOWN, 0.1)      # (a key of B's: lines for A from the relay)
+            time.sleep(0.05)
+        assert any('T linetap' in x for x in a.log[n0:]), 'no line of the relay\'s came for the tap'
+        time.sleep(0.8)
+        moved += hl0 != list(a.hl)
+    print(f'  {moved} of 6 taps within a line moved the bar', flush=True)
+    assert moved == 6, f'{6 - moved} of 6 taps within a relay\'s line lost'
 
 
 def shorttap(port):
@@ -1612,7 +1636,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'owndrop': owndrop, 'ra_roundend': ra_roundend,
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'linetap': linetap, 'owndrop': owndrop, 'ra_roundend': ra_roundend,
              'tonelen': tonelen}
 
 # ---------------- the title's and the entries' keys ----------------
