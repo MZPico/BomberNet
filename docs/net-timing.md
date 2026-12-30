@@ -528,6 +528,39 @@ Its cost: every picture takes our figures out and puts them back. The ZX
 48K with two local players 0.7 -> 1.5 ms a frame at d = 2, 1.2 -> 2.3 at
 d = 8; sim6502 with four local players 2650 -> 5140 cycles.
 
+### The lobby's keys at once (after 0.4.0, #188)
+
+The relay runs the lobby's menu: a key goes up (KEYS), the changed lines
+come back. The lobby's frame read the keys, showed the last picture, waited
+out the frame and only then sent them; lines that had come were drawn after
+the picture was out, and shown a frame later. A key's answer was on the
+screen about 4 lobby frames after the key. Now a frame shows its picture
+and waits, reads the keys and sends them at once, takes the relay's
+messages and draws their lines for the next picture (`lobby`,
+core/bomber.c): about 2 frames. The relay and the protocol are as they
+were.
+
+Key down to the cursor bar elsewhere on the screen, over a link 6 ms long
+each way (`LINK_MS=6 LOBBYLAG=24 tools/lockstep_zx.py`, median; tests
+`lobby_48k`, `lobby_next`):
+
+| | 0.4.0 | now | a lobby frame |
+|---|---|---|---|
+| ZX 48K | 340 ms | 191 ms | 88 ms |
+| ZX Spectrum Next | 212 ms | 121 ms | 60 ms |
+
+A relay on the same machine answers within the frame's work, which the 48K
+then shows a frame sooner (262 -> 113 ms; the Next's numbers are the same):
+no real link does. (The times end where the flush with the bar starts: the
+title flush's own time is in none of them.) A longer link's round trip comes on top. The bar itself
+still waits for the relay (#188, step 2).
+
+A tap that comes and goes while the lobby takes the relay's lines (a
+room's rows are a burst of them, 10 to 20 ms each on a Z80) is held for
+the next read, as in 0.4.0: the frame's picture comes between, and
+`present_frame` drops what is held, so the lobby puts it back (test
+`linetap`).
+
 ## Not changed
 
 - Mixed versions still play (the delay is announced by the host), but 0.1.1
