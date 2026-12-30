@@ -1078,6 +1078,7 @@ if E('TONELEN'):                                            # A's channel A: vol
 if kl:
     sp = a.z.turbo() * 3.5
     kl.report(f'A ({sp:.1f} MHz, {"run-ahead" if a.ra and a.r8("_net_runahead_cap") else "lockstep"}, delay {a.r8("_net_delay")})')
+    if isinstance(kl, FireLag) and (E('POSE_MIN') or E('POSE_MAX')): check(kl.poses, 'POSE_MIN, POSE_MAX: a drop pose timed')
     if isinstance(kl, FireLag) and kl.poses:
         print(f'A: {len(kl.poses)} drop poses on the screen for min {min(kl.poses):.0f} ms, median {sorted(kl.poses)[len(kl.poses) // 2]:.0f}, max {max(kl.poses):.0f}', flush=True)
         if E('POSE_MIN'): check(min(kl.poses) >= float(E('POSE_MIN')), f'POSE_MIN: every drop pose stays {E("POSE_MIN")} ms or more (the shortest {min(kl.poses):.0f})')
