@@ -120,7 +120,8 @@ def check_pc(d):
 
 MSX = 0xC000   # an MSX-DOS program: from 0100h to the BDOS (D606h on an MSX1 with one drive under MSX-DOS 1, C-BIOS;
                # lower with more drives, a Nextor or a network ROM), the stack below it: C000h keeps about 5 KB for
-               # those and the stack
+               # those and the stack. (The flush's cache of groups, 4 KB, takes what is free there at the start,
+               # plat_msx.c tpa_check: no part of the program's end)
 
 
 Z80 = 'the stack (down from FFFFh) wants it under'
