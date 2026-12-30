@@ -8,7 +8,9 @@ the list room, aliases and the failed-join limit.
 Usage:
   test_rooms.py --list                the tests' names (ONLY=t_kinds,t_window test_rooms.py: only those)
   test_rooms.py                       starts relay.py with the short settings
-                                      below on a free port, tests it, stops it
+                                      below, tests it, stops it (its ports:
+                                      RELAY_PORT when set, with RELAY_TCP_PORT
+                                      or the next one; else two free ones)
   test_rooms.py ws://HOST:PORT/net    a relay already running with SETTINGS
                                       (uvicorn believes X-Forwarded-For from 127.0.0.1)
                                       or the production relay (mz-catalog's net.js, under
@@ -2578,10 +2580,20 @@ async def main():
         print(f"   ({t.__name__}: {time.monotonic() - t0:.0f} s)", flush=True)   # (tools/ci/test_relay.sh balances its shards by these)
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def free_ports():
+    """two ports free now, and not the same one (both held until both are known: one closed before the other is
+    asked for can be handed out again, 1 pair in 14,000 here)"""
+    with socket.socket() as a, socket.socket() as b:
+        a.bind(("127.0.0.1", 0)); b.bind(("127.0.0.1", 0))
+        return a.getsockname()[1], b.getsockname()[1]
+
+
+def listening(port):
+    try:
+        socket.create_connection(("127.0.0.1", port), 0.2).close()
+        return True
+    except OSError:
+        return False
 
 
 if __name__ == "__main__":
@@ -2590,20 +2602,40 @@ if __name__ == "__main__":
         sys.exit(0)
     proc = None
     if URL is None:
-        port, tcp = free_port(), free_port()
-        env = dict(os.environ, **SETTINGS, RELAY_TCP_PORT=str(tcp))
+        # A relay of our own. Its ports: RELAY_PORT and RELAY_TCP_PORT when set (tools/ci/par.py gives every task its
+        # own, under the range the system hands out), else two that are free now. Free now is not free a moment
+        # later: two results of bind(0) can be the same port, another run's of this script beside us or, as it was
+        # written, this run's own two; the relay then could not bind one, and every test failed with "connection
+        # refused" (#182; rooms_3's log in CI: "address already in use"). So the relay is watched coming up, and
+        # one that did not gets another pair. A pair that answers before our relay is started is somebody else's
+        # (a relay of the developer's at RELAY_PORT, one left behind): never tested in ours' place.
         here = os.path.dirname(os.path.abspath(__file__))
-        log = open(os.environ.get("RELAY_LOG", os.devnull), "w")
-        proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "relay:app", "--host", "127.0.0.1", "--port", str(port)],
-                                cwd=here, env=env, stdout=log, stderr=subprocess.STDOUT)
-        URL, TCP = f"ws://127.0.0.1:{port}/net", ("127.0.0.1", tcp)
-        for _ in range(100):
-            try:
-                socket.create_connection(("127.0.0.1", port), 0.2).close()
-                socket.create_connection(TCP, 0.2).close()
-                break
-            except OSError:
+        given = os.environ.get("RELAY_PORT")
+        pairs = ([(int(given), int(os.environ.get("RELAY_TCP_PORT", int(given) + 1)))] if given else []) + [None] * 3
+        log_path = os.environ.get("RELAY_LOG", os.devnull)
+        log = open(log_path, "w")                    # (every try's lines: why one did not start)
+        for n, pair in enumerate(pairs):
+            port, tcp = pair or free_ports()
+            more = ": other ports" if n + 1 < len(pairs) else ""
+            if listening(port) or listening(tcp):
+                print(f"-- ports {port} and {tcp} are taken{more}", flush=True)
+                continue
+            env = dict(os.environ, **SETTINGS, RELAY_TCP_PORT=str(tcp))
+            proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "relay:app", "--host", "127.0.0.1", "--port", str(port)],
+                                    cwd=here, env=env, stdout=log, stderr=subprocess.STDOUT)
+            up = False
+            for _ in range(100):
+                if proc.poll() is not None: break    # (it could not bind: the port taken meanwhile)
+                if listening(port) and listening(tcp):
+                    time.sleep(0.2)                  # (it binds the TCP port first: gone again if the other failed)
+                    up = proc.poll() is None
+                    break
                 time.sleep(0.1)
+            if up: break
+            proc.terminate(); proc.wait(); proc = None
+            print(f"-- the relay did not start on ports {port} and {tcp}{more}", flush=True)
+        if proc is None: sys.exit(f"the relay did not start (its log: {log_path})")
+        URL, TCP = f"ws://127.0.0.1:{port}/net", ("127.0.0.1", tcp)
     try:
         asyncio.run(main())
     finally:
