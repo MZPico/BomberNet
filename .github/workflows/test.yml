@@ -56,7 +56,7 @@ jobs:
       - name: QEMU and Zig
         run: |
           tools/ci/apt.sh qemu-user-static
-          python3 -m venv build/venv && build/venv/bin/pip install -q ziglang
+          tools/ci/pip.sh ziglang
       - run: tools/test_portable.sh
 
   web:
@@ -100,7 +100,7 @@ jobs:
           fetch-depth: 0                        # the v0.3.1 tag: its relay, for RELAY TOO OLD (tools/lobby_test.py)
       - name: the relay, the networked machines on the PC
         run: |
-          python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
+          tools/ci/pip.sh -r relay/requirements.txt
           tools/ci/test_relay.sh build
       # side by side (tools/ci/test_relay.sh): the relay's protocol, its lasting rooms (relay/test_rooms.py, in groups),
       # the software network device (binary input lines), each scenario of the lasting rooms' lobby with
@@ -154,7 +154,7 @@ jobs:
           echo "to build: ${t[*]:-nothing (kept)}"
           if [ ${#t[@]} -gt 0 ]; then docker pull -q "$Z88DK_IMAGE" && tools/ci/test_z80.sh build "${t[@]}"; fi &
           b=$!
-          python3 -m venv build/venv && build/venv/bin/pip install -q "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow -r relay/requirements.txt
+          tools/ci/pip.sh "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow -r relay/requirements.txt
           wait $b
       # side by side (tools/ci/test_z80.sh), each match with a relay of its own: replays (Spectrum, CPC), the 128K's
       # run-ahead snapshot, matches of 2 and 4 players with the stack watermark (48K, 128K, Next at 50 and 60 Hz),
@@ -199,8 +199,8 @@ jobs:
         run: tools/ci/picopad_toolchain.sh ~/picopad-tc
       - name: the relay, the matches' Python
         run: |
-          python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
-          build/venv/bin/pip install -q numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
+          tools/ci/pip.sh -r relay/requirements.txt
+          tools/ci/pip.sh numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
       - name: every test, side by side (tools/ci/test_picopad.sh)
         run: ARM_GNU=~/picopad-tc/arm-gnu tools/ci/test_picopad.sh -j 4
       - if: failure()

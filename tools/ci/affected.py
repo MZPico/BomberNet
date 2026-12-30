@@ -69,6 +69,7 @@ RULES = [
     (r'^c/platform/(mz|zx|cpc|msx|atari|c64|amiga|pc|web|bbc|apple2|picopad)/', None, "the platform's own code"),
     (r'^c/platform/atarist/', P('st'), "the ST's own code"),
     (r'^c/platform/host/tcp_posix\.c$', P(['host', 'picopad']), "tcp.h over POSIX sockets: the host programs, the Picopad's desktop build"),
+    (r'^c/platform/host/sim\.c$', P('host') | P('zx', ['replay']), "the host simulator: the host programs, and the Spectrum's tests (it redoes the prediction's calls: SIM_PREDCHECK)"),
     (r'^c/platform/(host|sim6502)/', P('host'), 'the host programs'),
     (r'^c/cpu/z80/', P(['mz', 'zx', 'cpc', 'msx']), 'the Z80 code'),
     (r'^c/cpu/6502/', P(['atari', 'c64', 'bbc', 'apple2']), 'the 6502 code'),
@@ -148,7 +149,8 @@ JOBS = {
                                           # file, the desktop build's matches (tools/crossplay.py picopad ...)
         'relay': J('host', 'net', ['tools/ci/test_relay.sh', 'tools/ci/softnet.sh', 'tools/softnet_test.sh', 'tools/build_netsim.sh',
                                    'tools/lobby_test.py', 'relay/test_relay.py', 'relay/test_rooms.py', *PAR]),
-        'z80': J(['zx', 'cpc'], RN, ['recordings', 'tools/ci/test_z80.sh', *PAR, *Z80B]),
+        'z80': J(['zx', 'cpc'], RN, ['recordings', 'tools/ci/test_z80.sh', *PAR, *Z80B,   # and the host simulators that redo the
+                                     'tools/ci/predcheck.sh', 'tools/build_host.sh', 'tools/host_sources.sh']),   # prediction's calls (its pred_ tasks)
     },
     'emulators': {   # each one builds what it plays, replays dm4.bnr and plays a match through tools/ci/relay.sh
         'pc': J('pc', RN, [APT, DISP, RELAY, RETRY]),

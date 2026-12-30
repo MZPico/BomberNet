@@ -4,7 +4,8 @@
 #                                             tree's build/zx, build/zx128, build/cpc; v0.3.1's build/v031/build/zx
 #   tools/ci/test_z80.sh [par.py options]     every test, side by side (tools/ci/par.py: -j N, --shard I/N, --only REGEX);
 #                                             each match with a relay of its own (tools/ci/with_relay.sh)
-# Needs build/venv with relay/requirements.txt and the emulators (zx, z80, numpy, pillow; versions: toolchains.env).
+# Needs build/venv with relay/requirements.txt and the emulators (zx, z80, numpy, pillow; versions: toolchains.env),
+# and a C compiler: every run builds the host simulators first (c/build/sim, c/build/sim_ra: the pred_ tasks).
 # The list: the longest first (seconds on a CI runner, alone, in the comments). Each task's time limit: 240 s (PAR_TIMEOUT;
 # the longest seen 82); with the job's setup (about 120 s) short of test.yml's timeout-minutes (15), its PAR_END beyond.
 set -e
@@ -32,6 +33,10 @@ L="$PY tools/lockstep_zx.py"
 N128="A_BUILD=build/zx128 B_BUILD=build/zx128"
 P4="PLAYERS=4 LOCAL_A=2 LOCAL_B=2 KEYS=tests/recordings/dm4.bnr"
 export PAR_TIMEOUT=${PAR_TIMEOUT:-240}
+# the host simulators that redo the prediction's calls (the pred_ tasks, tools/ci/predcheck.sh): a lockstep machine's
+# and a run-ahead one's
+tools/build_host.sh > /dev/null && tools/build_host.sh -DPLAT_RUNAHEAD -o build/sim_ra > /dev/null || { echo "the host simulators did not build"; exit 1; }
+PD=tools/ci/predcheck.sh
 exec python3 tools/ci/par.py --port "${Z80_PORT:-21000}" "$@" - <<EOF
 # co-op: a stage's end, its bonus count, under the run-ahead (66)
 ra_coop: $R -- env MODE=0 CLEAR_AT=60 A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 QUIET=1 LEAD_MIN=2 $L 900
@@ -81,6 +86,16 @@ drop_48k: $RJ -- env B_SLOW=8 FIRELAG=5 READ_MAX=30 POSE_MIN=30 QUIET=1 $L
 # 48K then 113 ms, 0.4.0 262). The limits hold either way (60, 90)
 lobby_48k: $RJ -- env LINK_MS=6 LOBBYLAG=24 LOBBY_MAX=250 QUIET=1 $L 60
 lobby_next: $RJ -- env LINK_MS=6 $N128 A_NEXT=1 B_MB03=1 LOBBYLAG=16 LOBBY_MAX=170 QUIET=1 $L 60
+# the own-player prediction's Z80 assembly against the C, call by call (cpu/z80/loops.c predict_players, core/player.c):
+# both players walk and drop bombs, a slower B makes A's frames wait (the step before the wait); every second call
+# as on a bonus picked up, two of three with fire forced into the keys sent (PREDFORCE); a 48K at delays 2 and 8, a
+# Next with the run-ahead (70, 70, 80, 80)
+pred_48k: $RJ -- $PD c/build/sim env BOMBS=1 PREDFORCE=1 B_SLOW=8 WALL_FLUSH_MS=400 QUIET=1 $L 300
+pred_48k_d8: tools/ci/with_relay.sh RELAY_DELAY=8 -- $PD c/build/sim env BOMBS=1 PREDFORCE=1 B_SLOW=8 WALL_FLUSH_MS=400 QUIET=1 $L 300
+pred_next: $RJ -- $PD c/build/sim_ra env $N128 A_NEXT=1 B_MB03=1 BOMBS=1 PREDFORCE=1 B_SLOW=8 WALL_FLUSH_MS=400 QUIET=1 $L 300
+# and a Next that leads a 48K half the time (its guesses shown: fewer frames left to predict, none at times; a
+# frame played aloud already, heard_to, is rare in it: 1 call in 275)
+pred_next_lead: $RJ -- $PD c/build/sim_ra env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 BOMBS=1 PREDFORCE=1 WALL_FLUSH_MS=400 QUIET=1 $L 300
 # the CPC (36)
 cpc_match: $R -- $PY tools/lockstep_cpc.py 300
 # the lasting room: matches in a row, a chosen code, the list, sitting out, cancelling, AWAY, a forfeit (27 .. 6)

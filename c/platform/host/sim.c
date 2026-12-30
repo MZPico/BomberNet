@@ -638,7 +638,8 @@ static int predcheck(const char *path) {
 #endif
   if (skipped_heard)                      /* (build it with -DPLAT_RUNAHEAD for a run-ahead machine's dump) */
     printf("predcheck: %lu calls with frames played aloud already among those predicted: this build has no heard_to\n", skipped_heard);
-  return n && !bad ? 0 : 1;
+  if (n < 100 || !moved) printf("predcheck: too little to go by (100 calls at least, some that changed the picture)\n");
+  return n >= 100 && moved && !bad ? 0 : 1;
 }
 
 #endif
