@@ -82,5 +82,5 @@ for sec in ('.hifont', '.hitext'):
 dend = int(re.search(r'^([0-9a-f]+) \w __data_end$', nm, re.M).group(1), 16)
 if dend > HIBUF: sys.exit(f'the loaded program ends at ${dend:04X}, over the load buffer ${HIBUF:04X}')
 open(xex, 'ab').write(segs)
-print(f'{xex}: {os.path.getsize(xex)} bytes, $2000-${end:04X}, under the ROM {hi} bytes'
+print(f'{xex}: {os.path.getsize(xex)} bytes, $2000-${end:04X} ({LIMIT - end} bytes free under ${LIMIT:04X}), under the ROM {hi} bytes'
       + f' ({" ".join(flags)})')

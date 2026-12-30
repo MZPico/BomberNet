@@ -483,10 +483,14 @@ delay 2, 18 moves (`KEYLAG=18 B_SLOW=8 tools/lockstep_zx.py`, median):
 | ZX Spectrum Next | 98 ms | 34 ms | 61 ms | 2 ms |
 | ZX 48K | 93 ms | 45 ms | 61 ms | 8 ms |
 
-Not on the Atari XL: its figures are sprites and its picture is drawn anew
-every frame, so there are no cells to move (#181). Not on the Apple II
-either: its network build has no room for it, and it is seldom the machine
-that waits. The tests that count a machine's flushes as its frames leave out
+Not on the Atari XL and the Apple II: their network builds have no room for
+it. The Atari's would need 470 bytes for the step and 794 with our own bomb
+(below), and has 110 free under its stack and 557 under the ROM (#181);
+both are seldom the machine that waits. (The Atari's figures are sprites:
+after 0.4.0 (#193) each is put where the prediction drew its figure,
+`pred_at`. 0.4.0 put it at the agreed place, where the figure's cells were
+no longer: half a figure or none while a player of ours walked in a network
+match.) The tests that count a machine's flushes as its frames leave out
 those with `flush_again` set.
 
 ### Our own bomb at once (after 0.4.0, #180)
@@ -516,7 +520,7 @@ Fire down to the drop pose on the screen, as above (`FIRELAG=6`, median):
 | ZX Spectrum Next | 223 ms | 34 ms | 200 ms | 1 ms |
 | ZX 48K | 225 ms | 45 ms | 197 ms | 8 ms |
 
-It comes with `OWN_FIRST`, so not on the Atari XL (#181) and the Apple II.
+It comes with `OWN_FIRST`, so not on the Atari XL and the Apple II.
 Its cost: every picture takes our figures out and puts them back. The ZX
 48K with two local players 0.7 -> 1.5 ms a frame at d = 2, 1.2 -> 2.3 at
 d = 8; sim6502 with four local players 2650 -> 5140 cycles.

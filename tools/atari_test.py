@@ -3,7 +3,8 @@
 its verdict: the build replays its recording from the title on, checks every
 hash, and at the end turns the border green (all equal), yellow (all equal,
 some frames over 60 ms of the emulated machine's time) or red (a hash
-differed, from that frame on). The border is read from a screenshot.
+differed, from that frame on; an ATARI_PREDICT build: or a sprite was not
+where its figure was drawn). The border is read from a screenshot.
 
   tools/atari_test.py [build/atari/bomber.xex] [--png out.png]
 
@@ -60,6 +61,6 @@ try:
 finally:
     p.kill()
 if not v: sys.exit(f'no verdict after {time.time() - t0:.0f} s (log: build/atari/atari800.log, screen: {png})')
-print(f'{os.path.basename(xex)}: hashes {"MISMATCH" if v == "red" else "all equal"}'
+print(f'{os.path.basename(xex)}: {"hashes MISMATCH, or (ATARI_PREDICT) a sprite not where its figure is" if v == "red" else "hashes all equal"}'
       f'{", some frames over 60 ms" if v == "yellow" else ""}; screenshot {png}; {time.time() - t0:.0f} s')
 sys.exit(1 if v == 'red' else 0)
