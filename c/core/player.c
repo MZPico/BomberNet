@@ -230,7 +230,7 @@ uint8_t pred_moved, pred_at[2][MAX_PLAYERS];
 uint8_t pred_was;
 #endif
 void players_colours(void) {
-  static uint8_t i, c, bit, x, y, blink, own;   /* static: smaller code on the Z80 (sccz80 above all) */
+  static uint8_t i, c, bit, x, y, blink;   /* static: smaller code on the Z80 (sccz80 above all) */
 #ifndef PLAT_PLAYER_SPRITES
   static uint8_t k, *d;
   static const uint8_t cell4[4] = {0, 1, SCREEN_W, SCREEN_W + 1};
@@ -246,7 +246,7 @@ void players_colours(void) {
   for (i = 0, bit = 1; i < MAX_PLAYERS; i++, bit <<= 1) {
     p = &players[i];
     if (!p->active || p->life_lost) continue;
-    c = i; own = 0;
+    c = i;
     x = p->x; y = p->y;
 #ifdef OWN_SHOWN
     if (pred_moved & bit) { x = pred_at[0][i]; y = pred_at[1][i]; }
@@ -254,7 +254,7 @@ void players_colours(void) {
     if (player_flash & bit) c |= PLAYER_FLASH;
     else if (p->state >= P_DYING) ;
     else if (blink && OWN(i)) {
-      c |= PLAYER_FLASH; own = 1;
+      c |= PLAYER_FLASH;
 #ifndef PLAT_FULL_FRAME
       if ((own_blink & 7) == 4) {         /* the last frame on (not every one: no flicker between flush and colour) */
         forget |= bit; fx[i] = x; fy[i] = y;
@@ -269,7 +269,7 @@ void players_colours(void) {
     for (k = 0; k < 4; k++)               /* the blink: only the cells that show this figure (codes tile_a .. +3,
                                              +16 .. +19: tile_b is tile_a + 2), not those of another figure over
                                              it, which would blink with it and could keep the colour */
-      if (!own || !((uint8_t)(d[cell4[k]] - p->tile_a) & 0xec)) plat_player_colour(x + (k & 1), y + (k >> 1), c);
+      if (p->state >= P_DYING || !((uint8_t)(d[cell4[k]] - p->tile_a) & 0xec)) plat_player_colour(x + (k & 1), y + (k >> 1), c);
 #endif
   }
 #ifndef PLAT_FULL_FRAME
@@ -354,12 +354,12 @@ MOVE_SCOPE MOVED move_player(player_t *p) ASM_ARGS {
  * position and rhythm (pred_q, through move_player) over the pred_n frames
  * from pred_from whose keys this machine has sent and the others have not
  * agreed yet (pred_ring), against the walls as they are now; enemies, the
- * other players and the coming bombs left out. When it ends elsewhere, only
+ * other players left out, of the coming bombs only ours shown (own_drop). When it ends elsewhere, only
  * the picture changes: the agreed figure's cells get back what was under them
  * (put_player_char kept it) where the figure still is, the figure is drawn at
  * the guess and its tile marked (the next frame's composite_frame restores
  * the map in both), and its drop pose loses its colour (it would go to the
- * agreed cells). A wrong guess shows as a jump when the agreed frames arrive.
+ * agreed cells; OWN_FIRST: the pose comes with the key that drops the bomb). A wrong guess shows as a jump when the agreed frames arrive.
  * The Z80 has it in assembly (cpu/z80/loops.c, PLAT_ASM_PREDICT). */
 #ifdef HOST
 uint8_t pred_sx[MAX_PLAYERS], pred_sy[MAX_PLAYERS], pred_seen[MAX_PLAYERS];
@@ -441,7 +441,7 @@ void predict_players(void) {
   static uint8_t i, k, t, n, bit, beat, pitch, *u;
   static player_t *p;
 #ifdef OWN_FIRST
-  static uint8_t fire;
+  static uint8_t fire, was;
 #else
   if (!pred_n) return;                    /* nothing ahead (a run-ahead machine showing all it sent): the steps
                                              owed kept, as the assembly keeps them */
@@ -461,14 +461,18 @@ void predict_players(void) {
     fig_put(0);                           /* the figure out (its tile is marked: by draw_player, by the last call) */
     if (!own_again) own_dropped();
     fire = player_flash & bit;            /* (nothing ahead: the pose of the frame shown) */
+    was = 0;
 #endif
     pred_q.x = p->x; pred_q.y = p->y; pred_q.anim = p->anim;
     beat = tmr_player_anim.counter ? 2 : 0;   /* the next frame's beat (players_anim_step: every second frame) */
     for (n = 0, k = pred_from; k != (uint8_t)(pred_from + pred_n); k++) {
       pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
 #ifdef OWN_FIRST
-      fire = 0;                           /* the newest key's: the drop pose and its colour, as the bomb is dropped */
-      if (pred_q.keys & KEY_SPACE) { drop_at[0] = pred_q.x; drop_at[1] = pred_q.y; fire = own_drop(); }   /* (before the step) */
+      if (!(pred_q.keys & KEY_SPACE)) fire = was = 0;   /* fire: the newest key's drop pose and its colour, with the bomb */
+      else if (!was) {                    /* (fire in the key before too: one read sent for two frames, the delay going
+                                             up. One bomb: place_bomb refuses the second, a step on or not) */
+        was = 1; drop_at[0] = pred_q.x; drop_at[1] = pred_q.y; fire = own_drop();   /* (before the step) */
+      }
 #endif
       if (move_player(&pred_q) && PRED_UNHEARD(k)) {
         n++; pitch = pred_q.anim;         /* (the step's pitch: its frame's animation bit) */
@@ -504,9 +508,12 @@ void predict_players(void) {
     pred_sx[i] = pred_q.x; pred_sy[i] = pred_q.y; pred_seen[i] = 1;
 #endif
 #ifdef OWN_FIRST
-    if (fire && !own_again && o->blinked) fire = 0;   /* (its blink: the picture before the wait had it) */
+    k = (uint8_t)(pred_from + pred_n);    /* names the newest key: its pose in the picture before the wait and in the
+                                             one after it, not in a later one that has sent nothing new (a run-ahead
+                                             machine whose agreed frame stands, the delay going down) */
+    if (o->blinked == k) fire = 0;
+    else if (!own_again) o->blinked = fire ? k : (uint8_t)(k - 1);   /* (k - 1: none, also 256 frames on) */
     if (!own_again) { o->code = p->tile_b; player_flash &= (uint8_t)~bit; }   /* (an agreed drop's pose: shown with its key) */
-    o->blinked = own_again ? fire : 0;
     if (fire) { o->code = p->tile_a; player_flash |= bit; }
     if (fire || pred_q.x != o->x || pred_q.y != o->y) {
       pred_moved |= bit; pred_at[0][i] = pred_q.x; pred_at[1][i] = pred_q.y;   /* (the colours' cells: players_colours) */

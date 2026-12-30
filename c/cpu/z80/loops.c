@@ -386,13 +386,14 @@ hr_done:
  * the C one); a figure that ends elsewhere is moved there in
  * the picture: the agreed cells get back what was under them where the
  * figure still is, the figure drawn at the guess, its groups marked, its drop
- * pose colour dropped; a bonus picked up in the frame not put back (not on
+ * pose colour dropped (OWN_FIRST: the pose of the newest key that drops a bomb, once); a bonus picked up in the frame not put back (not on
  * the run-ahead build: no room); a bomb of ours at a fire key sent (own_drop). pp_v: 0-1 the player's pred_owed, 2 keys, 3 x, 4 y,
  * 5 the beat (2: the animation bit turns after this frame), 6 anim (a player record's
  * places), 7 the ring column, 8 the steps taken, 9-10 the under pointer, 11 the bit,
  * 12 the newest step's animation (its pitch). */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
-static uint8_t pp_v[16];                       /* (13-14: its own_rec; 15: fire, the newest key drops a bomb) */
+static uint8_t pp_v[17];                       /* (13-14: its own_rec; 15: fire, the newest key drops a bomb; 16: the key
+                                                  before had fire) */
 extern uint8_t pred_owed[MAX_PLAYERS];        /* (core/player.c: the steps sounded ahead) */
 #ifdef PLAT_TONE_BUSY_AT
 extern uint8_t PLAT_TONE_BUSY_VAR;            /* (the platform's: a tone now would not be heard, or cut one) */
@@ -578,6 +579,9 @@ pp_from:
     ld   c,a
     xor  a
     ld   (_pp_v+8),a                           ; the steps taken
+#ifdef OWN_FIRST
+    ld   (_pp_v+16),a
+#endif
     ld   a,(_tmr_player_anim)                  ; 1: the next frame beats (players_anim_step)
     add  a,a
     ld   (_pp_v+5),a
@@ -707,25 +711,34 @@ pp_heard:
 #ifdef OWN_FIRST
     ld   hl,(_pp_v+13)
     ld   de,7
-    add  hl,de                                 ; blinked
+    add  hl,de                                 ; blinked: the key whose pose was shown
     ld   a,(_pp_v+15)
     ld   c,a                                   ; fire
+    ld   a,(_pred_from)
+    ld   b,a
+    ld   a,(_pred_n)
+    add  a,b                                   ; names the newest key
+    cp   (hl)
+    jr   nz,pp_first
+    ld   c,0                                   ; shown before the wait and after it: not again
+    jr   pp_seen
+pp_first:
+    ld   b,a
     ld   a,(_own_again)
     or   a
-    jr   z,pp_net
-    ld   (hl),c
+    jr   nz,pp_seen
+    or   c
+    ld   a,b
+    jr   nz,pp_mark
+    dec  a                                     ; (none)
+pp_mark:
+    ld   (hl),a
+pp_seen:
     ld   de,-5
-    add  hl,de                                 ; its code: stays
-    jr   pp_pose
-pp_net:
-    ld   a,(hl)
+    add  hl,de                                 ; its code
+    ld   a,(_own_again)
     or   a
-    jr   z,pp_new
-    ld   c,0                                   ; the picture before the wait had the blink
-pp_new:
-    ld   (hl),0
-    ld   de,-5
-    add  hl,de
+    jr   nz,pp_pose                            ; (stays)
     ld   a,(ix+13)
     ld   (hl),a
     ld   a,(_pp_v+11)
@@ -897,7 +910,13 @@ pp_fire:                                       ; the fire key of frame C: the bo
     call pp_key
     and  KEY_SPACE
     pop  de
+    ld   hl,_pp_v+16
+    ld   b,(hl)
+    ld   (hl),a
     jr   z,pp_nofire
+    inc  b
+    dec  b
+    jr   nz,pp_dup                             ; the key before too: one read sent twice, one bomb (player.c)
 #ifdef PLAT_RUNAHEAD
     ld   de,(_pp_v+3)
 #endif
@@ -908,6 +927,7 @@ pp_fire:                                       ; the fire key of frame C: the bo
     ld   a,l
 pp_nofire:
     ld   (_pp_v+15),a
+pp_dup:
     pop  bc
     ret
 #endif
