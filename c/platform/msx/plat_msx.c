@@ -336,7 +336,8 @@ static uint8_t rdslt_bios_2b(void) __naked {   /* the main BIOS's byte at 002Bh 
  * says so and goes back to DOS rather than overwrite its variables.
  * What is free between the variables and that 1 KB is the flush's cache of
  * composed groups (fm_cache: 64 bytes an entry, 64 of them when 4 KB are
- * there, as on every MSX until the program ends past about C200h; else
+ * there, which is while the program ends 1400h or more under the BDOS:
+ * by about C200h with the BDOS at D606h, sooner with a lower one; else
  * 32, 16 .. 1): the program's own bytes are not spent on it. */
 static uint16_t fm_cache;                  /* the cache: after the variables */
 static uint8_t fm_cmask;                    /* its entries - 1 (a power of two) */
@@ -376,10 +377,18 @@ tc_set:
     ld   (_fm_cmask),a
     ret
 tc_low:
-    ld   de,tc_msg
-    ld   c,9                ; BDOS: the string
+    ld   hl,tc_msg          ; a character at a time (BDOS 2): the string is in page 1, where MSX-DOS 1 has
+tc_chr:                     ; its disk ROM while a BDOS call runs, and function 9 printed the ROM
+    ld   a,(hl)
+    cp   0x24
+    jp   z,0
+    push hl
+    ld   e,a
+    ld   c,2
     call 5
-    jp   0
+    pop  hl
+    inc  hl
+    jr   tc_chr
 tc_msg:
     defm "BomberNet needs about 1 KB more memory below the BDOS (fewer drives or partitions)."
     defb 13,10,0x24

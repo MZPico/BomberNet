@@ -42,7 +42,8 @@ Mock-ups: `docs/img/msx-win32-coop4.png`, `docs/img/msx-screen5-coop4.png`.
 
 `BOMBER.COM` (zsdcc, step 1b, no network): 39,816 bytes, 0100h to
 9C88h, the variables (9 KB: the group cache's 4 KB and the player
-colours' map among them) in the file, zeroed as it loads. MSX-DOS 1 on an
+colours' map among them) in the file, zeroed as it loads. (The cache has
+left the program since #198: section 9, Memory.) MSX-DOS 1 on an
 MSX1 with one drive (C-BIOS) puts the BDOS at D606h: **14.7 KB free** above
 the program for the network (about 6-7 KB of code and 1.5 KB of buffers
 on the CPC) and the stack, which starts below the BDOS.
@@ -274,7 +275,8 @@ What step 2 must keep, and step 1 keeps already:
   area; the ESP ROM takes its 30 bytes below HIMEM at its first call (above
   the BDOS under MSX-DOS: not the game's). MSX-DOS starts after every ROM
   has initialised: nothing to defer.
-- **Memory:** the network costs about 8 KB: `BOMBER.COM` ends at BC70h,
+- **Memory:** the network costs about 8 KB: `BOMBER.COM` ended at BC70h
+  then (step 2a),
   912 bytes under the size check's C000h, 6.5 KB under the BDOS at D606h (an
   MSX1 with one drive) for the stack and a lower BDOS. Under 1 KB left (more
   drives or partitions, MSX-DOS 2, Nextor) the game says so at its start and
@@ -282,11 +284,14 @@ What step 2 must keep, and step 1 keeps already:
   (It does since #198: the cache is no variable of the
   program's any more. It takes what is free between the variables and the
   stack's 1 KB at the start, `tpa_check`: its 64 entries while 4 KB are
-  there, as on every MSX until the program ends past about C200h, else 32,
+  there, which is while the program ends 1400h or more under the BDOS (by
+  about C200h with the BDOS at D606h, sooner with a lower one), else 32,
   16 .. 1. The program ends at AF7Ch, 4.2 KB under the size check's C000h
   where it had 177 bytes. A replay of dm4 takes the same time with 64
   entries as before, and with 8 or 2 its slowest frame, a stage's start,
-  0.6 and 0.7 s for 0.5.)
+  0.6 and 0.7 s for 0.5. The message of too little memory printed the disk
+  ROM's bytes on MSX-DOS 1: its text is in page 1; it goes out a character
+  at a time now.)
 
 Tested in openMSX 22.0+ (`OPENMSX_COMMIT`) with `-ext smxwifi` (the SM-X
 Wi-Fi: an emulated ESP32 on the host's sockets) and DucaSP's
