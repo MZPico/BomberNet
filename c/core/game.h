@@ -341,15 +341,14 @@ uint8_t net_runahead_lead(void);              /* frames the screen is ahead of t
 #endif
 extern uint8_t pred_ring[PRED_WIN][4];        /* our keys sent, by frame & (PRED_WIN - 1) (NET_BYTES each) */
 extern uint8_t pred_from, pred_n;            /* predict_players: the frames to apply, from pred_from (its low byte) */
-#ifndef PLAT_PLAYER_SPRITES                   /* (a sprite's colour is the player's, wherever it is: no cells needed) */
 #define OWN_SHOWN 1
 extern uint8_t pred_moved;                    /* predict_players: a bit per figure it drew elsewhere, at pred_at; */
-extern uint8_t pred_at[2][MAX_PLAYERS];       /* x, then y (players_colours clears the bits: the blink's cells) */
-#endif
+extern uint8_t pred_at[2][MAX_PLAYERS];       /* x, then y (players_colours clears the bits: the blink's cells; a platform
+                                                 with sprites for the figures puts its sprite there, PLAT_PLAYER_SPRITES) */
 void predict_players(void);                   /* the local figures after pred_n more frames */
 /* OWN_FIRST: a match's frame that has to wait for the others' keys shows the step of the key it has just sent before it
  * waits (own_first, netplay.c): the last picture is still in draw_buf, and only our figures move in it. */
-#if !defined(PLAT_FULL_FRAME) && defined(OWN_SHOWN) && !defined(PLAT_NO_OWN_FIRST)
+#if !defined(PLAT_FULL_FRAME) && !defined(PLAT_PLAYER_SPRITES) && !defined(PLAT_NO_OWN_FIRST)   /* (cells to move, and marks) */
 #define OWN_FIRST 1
 extern uint8_t pred_was;                      /* pred_moved of the picture shown (players_colours) */
 extern uint8_t own_ok;                        /* draw_buf holds the picture net_predict finished: own_first may move our figures in it */

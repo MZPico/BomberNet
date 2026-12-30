@@ -122,7 +122,7 @@ and sim6502 are the test programs'.
 | `PLAT_RUNAHEAD` | none | the run-ahead (`docs/rollback-plan.md`): the snapshot, the guessed frames; needs `plat_frame_idle` | amiga, st, pc, web, zx128, picopad |
 | `PLAT_SNAP_BANK` | none | the run-ahead's snapshot in a RAM bank (`snap_bank_save`/`_restore`, `c/platform/zx/snap_bank.c`) | zx128 |
 | `PLAT_FULL_FRAME` | none | no dirty marks: `composite_frame` copies the whole field and the flush compares all of it (short of memory, not of time) | atari |
-| `PLAT_PLAYER_SPRITES` | none | `plat_player_colour` colours a sprite, wherever the figure is (no prediction cells) | atari |
+| `PLAT_PLAYER_SPRITES` | none | the figures are sprites: `plat_player_colour` colours one, wherever it is; the platform puts a sprite where its figure is shown (`pred_at` when `pred_moved` has its bit: the own-player prediction, else the player's place) | atari |
 | `PLAT_ONE_INPUT` | none | the machine may have one usable input only (`plat_input_allowed`): with one, offline (NETWORK OFF) MODE stays COOP, as a deathmatch needs two players (`core/bomber.c`, `menu_validate`; the menu only) | picopad |
 | `PLAT_NET_NO_ADAPT` | none | as the host, keeps the lobby's input delay (still reports and follows as a joiner): code saved | zx (48K and 128K) |
 | `PLAT_TONE_BUSY` | `0` | a tone now would cut one still sounding or not be heard: the prediction's step sound waits (`core/player.c`) | amiga, st, pc, apple2, host, picopad |

@@ -87,6 +87,11 @@ uint16_t test_bad;                        /* the first record whose hash differs
 uint16_t test_late;                       /* game frames that took longer than 60 ms */
 static uint16_t t_start, t_fl, t_n, t_max;      /* frame work */
 static uint32_t t_flush, t_work;
+#ifdef ATARI_PREDICT                      /* -DATARI_PREDICT=d: the recording's next d frames as keys sent and not yet
+                                             agreed, every player ours (the own-player prediction, without a network) */
+static uint16_t spr_bad;                  /* pictures in which a sprite was not its figure */
+static uint8_t spr_any;                   /* the prediction drew a figure elsewhere at all (else the count means nothing) */
+#endif
 #endif
 #ifdef NETTEST_TIME
 extern uint16_t atari_sio_time, atari_sio_fails;   /* tcp_fujinet.c: SIO time since the last frame, failures */
@@ -338,25 +343,35 @@ void plat_tone(uint16_t ratio, uint8_t len) {
 #define SPRITE(c) (atari_sprite_shape + (atari_sprite_index[c] << 3))
 static uint8_t shown_cells[4][4];                     /* the codes each sprite shows now */
 static void sprites_field(void) {                     /* each player's shape where the core drew it */
-  uint8_t p, r, *m, *sc, c0, c1, c2, c3;
+  uint8_t p, r, x, y, *m, *sc, c0, c1, c2, c3;
   const uint8_t *a, *b;
   for (p = 0; p < MAX_PLAYERS; p++) {
     player_t *pl = &players[p];
     uint8_t *cell;
     m = PLAYER_MEM(p) + FIELD_TOP;
-    if (!pl->active || pl->life_lost || pl->y >= HUD_ROW - 1) {
+    x = pl->x; y = pl->y;
+    if (pred_moved & (uint8_t)(1 << p)) { x = pred_at[0][p]; y = pred_at[1][p]; }   /* our own, where the keys sent take it:
+                                                     the prediction drew the figure there (core/player.c predict_players) */
+    if (!pl->active || pl->life_lost || y >= HUD_ROW - 1) {
       if (shown_y[p] != 0xff) { memset(m + (shown_y[p] << 3), 0, 16); shown_y[p] = 0xff; }
       continue;
     }
-    cell = draw_at(pl->x, pl->y);
+    cell = draw_at(x, y);
     c0 = cell[0]; c1 = cell[1]; c2 = cell[SCREEN_W]; c3 = cell[SCREEN_W + 1];
     sc = shown_cells[p];
-    atari_hpos[p] = HPOS(pl->x);
-    if (shown_y[p] == pl->y && sc[0] == c0 && sc[1] == c1 && sc[2] == c2 && sc[3] == c3) continue;
+    atari_hpos[p] = HPOS(x);
+#if defined(ATARI_TEST) && defined(ATARI_PREDICT)
+#define FIG(c) (atari_sprite_index[(c)[0]] && atari_sprite_index[(c)[1]] && atari_sprite_index[(c)[SCREEN_W]] && atari_sprite_index[(c)[SCREEN_W + 1]])
+    if (pl->state < P_DYING && (pred_moved & (uint8_t)(1 << p)) && !FIG(cell)) {   /* no figure under the sprite, */
+      const uint8_t *o = (x == pl->x && y == pl->y) ? draw_at(pred_at[0][p], pred_at[1][p]) : draw_at(pl->x, pl->y);
+      if (FIG(o)) spr_bad++;                          /* and one where the sprite is not (not: a box over both) */
+    }
+#endif
+    if (shown_y[p] == y && sc[0] == c0 && sc[1] == c1 && sc[2] == c2 && sc[3] == c3) continue;
     if (shown_y[p] != 0xff) memset(m + (shown_y[p] << 3), 0, 16);
     sc[0] = c0; sc[1] = c1; sc[2] = c2; sc[3] = c3;
-    shown_y[p] = pl->y;
-    m += pl->y << 3;
+    shown_y[p] = y;
+    m += y << 3;
     a = SPRITE(c0); b = SPRITE(c1);
     for (r = 0; r < 8; r++) m[r] = (uint8_t)(a[r] << 4 | b[r]);
     a = SPRITE(c2); b = SPRITE(c3);
@@ -426,6 +441,17 @@ void flush_screen(void) {
   frames++;
   if (!title_mode && rec_pos + 6 <= REC_LEN) {     /* the hash checked: a mismatch turns the border red */
     if (hash_period && (rec[rec_pos + 4] | (uint16_t)(rec[rec_pos + 5] << 8)) != state_hash && !test_bad) test_bad = rec_pos;
+#ifdef ATARI_PREDICT
+    if (rec_pos + 6 * ATARI_PREDICT <= REC_LEN) {
+      uint8_t f;
+      net_slot = 0;
+      for (f = 0; f < 4; f++) net_table[f] = f;
+      for (f = 0; f < ATARI_PREDICT; f++) memcpy(pred_ring[f], rec + rec_pos + 6 * f, 4);
+      pred_from = 0; pred_n = ATARI_PREDICT;
+      predict_players();
+      if (pred_moved) spr_any = 1;
+    }
+#endif
     memcpy(replay_keys, rec + rec_pos, 4); rec_pos += 6;
   }
 #endif
@@ -477,10 +503,17 @@ void flush_screen(void) {
   else if (rec_pos + 6 > REC_LEN)                     /* the whole recording replayed identically: */
   {
     REG(0x2c8) = test_late ? 0xe8 : 0xb4;             /* green, or yellow when frames were late */
+#ifdef ATARI_PREDICT
+    if (spr_bad || !spr_any) REG(0x2c8) = 0x26;       /* red: a sprite that was not its figure (or the prediction
+                                                         never moved one: nothing was tested) */
+#endif
     memset(atari_screen + 960 + 20, 0, 20);           /* late frames, average work, its flush, the longest */
     memset(atari_hud_hpos, 0, 4);
     show3(960 + 24, test_late); show3(960 + 28, (uint16_t)(t_work / t_n));
     show3(960 + 32, (uint16_t)(t_flush / t_n)); show3(960 + 36, t_max);
+#ifdef ATARI_PREDICT
+    show3(960 + 20, spr_bad);
+#endif
   }
 #endif
 }

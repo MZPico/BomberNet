@@ -155,11 +155,12 @@ white $0E, blue $78.
   (a DLI); the legend's five icons in their MZ colours by the four sprites
   and the missiles as a fifth. Mode 2 cannot colour the menu's text.
 - Players: the four hardware sprites (single-line PMG), their shapes taken
-  from the codes the core drew at their place, rebuilt only when these
-  change. On the status line the same sprites colour each player's lives
-  icon and count (`plat_hud_colour`). The player's number before the score
-  stays white: it is not next to the icon, and four sprites have no room
-  for a second piece each.
+  from the codes the core drew at their place (a player of ours in a
+  network match: where the own-player prediction drew it, `pred_at`),
+  rebuilt only when these change. On the status line the same sprites
+  colour each player's lives icon and count (`plat_hud_colour`). The
+  player's number before the score stays white: it is not next to the icon,
+  and four sprites have no room for a second piece each.
 - The vertical blank is ours (VVBLKI), not the OS's: the clock, the
   hardware registers from the OS's shadows, the key debounce delay and
   SIO's timer 1, a tenth of the OS's two stages. The OS stays on for the
@@ -187,6 +188,12 @@ white $0E, blue $78.
   frames, average frame work, its flush, the longest frame. `--frames n`
   takes only the first n frames (500 frames do not fit beside the program
   any more; 400 do).
+  `CFLAGS_ATARI=-DATARI_PREDICT=3` runs the own-player prediction in the
+  replay, without a network: the recording's next 3 frames are the keys sent
+  and not yet agreed, every player ours. Red also when a sprite was shown
+  where its figure is not while the figure stood elsewhere (0.4.0: the
+  sprite at the agreed place, the figure drawn ahead of it), its count
+  before the other figures.
   `CFLAGS_ATARI=-DTEST_HASH_OFF` times a standalone game (no hash, nothing
   checked).
 
