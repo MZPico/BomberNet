@@ -770,6 +770,10 @@ def join_room(m, slot, code, from_list=False):
     if not from_list:
         m.wr('_net_code', code)                                         # (the PC, ST and Amiga read it from a file in the entry)
         if not until(lambda: code_of(m) == code, 1500, *everyone): sys.exit(f'{nm(m)}: the code not taken ({code_of(m)})')
+        # and counted by the entry: written into memory while the entry counts its letters, it is a code of one to
+        # three for that frame, and the fire below gets the error tone (where a TV frame ends in the program moves
+        # with every build: #192's MZ-800 failed here every time)
+        if not until(lambda: shows(m, 'SPACE JOIN'), 1500, *everyone): sys.exit(f'{nm(m)}: the code not shown: {lines(m)}')
     tap(m, 'fire')
     if from_list:
         if not until(lambda: shows(m, 'OPEN ROOMS') and shows(m, code.decode()), 1500, *everyone):
