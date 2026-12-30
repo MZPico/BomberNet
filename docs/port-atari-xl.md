@@ -193,7 +193,11 @@ white $0E, blue $78.
   and not yet agreed, every player ours. Red also when a sprite was shown
   where its figure is not while the figure stood elsewhere (0.4.0: the
   sprite at the agreed place, the figure drawn ahead of it), its count
-  before the other figures.
+  before the other figures. Every frame is then also one that waits: the
+  step of a key further, in a second flush (`own_first`, core/netplay.c;
+  the cells of our figures only), with the same check; red too when that
+  step never moved a figure. With it dm4's average frame, four players
+  ours, is 53 ms (44 with the prediction alone).
   `CFLAGS_ATARI=-DTEST_HASH_OFF` times a standalone game (no hash, nothing
   checked).
 
@@ -241,7 +245,7 @@ RAM under it usable (`c/platform/atari/hiram.ld`):
 
 | | |
 |---|---|
-| $2000-$B1FF | the program (network build: to about $AC00) |
+| $2000-$B1FF | the program (network build: to about $B0B0; it is compiled with `-Oz`, which leaves 336 bytes here and 1187 under the ROM where `-Os` left 110 and 557 without the step before the wait, #181. A frame's work in the replays: dm4 40.4 -> 40.6 ms, coop4 42.2 -> 42.9; the longest frame, a stage's start, 66 -> 86 and 92 -> 117 ms) |
 | $B200-$B3FF | the C stack (from $B400 down) |
 | $B400 | the screen |
 | $B800 | sprites; their unused first $300 bytes hold the network device's variables |

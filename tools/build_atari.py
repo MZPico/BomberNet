@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Atari XL/XE build (llvm-mos, atari8-dos target): build/atari/bomber.xex.
 
-  tools/build_atari.py [--net | --bench] [--test recording.bnr [--frames n]] [-O2|-Os]
+  tools/build_atari.py [--net | --bench] [--test recording.bnr [--frames n]] [-O2|-Os|-Oz]   (-Oz with --net, else -Os)
 
 --net: the network over FujiNet (netdev_soft.c, ws.c, tcp_fujinet.c). The
 network device and WebSocket code, and tcp_fujinet.c's tcp_open, tcp_send
@@ -21,7 +21,10 @@ import os, re, subprocess, sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SDK = os.environ.get('LLVM_MOS', os.path.expanduser('~/src/llvm-mos-dl/llvm-mos'))
 out = os.path.join(ROOT, 'build', 'atari'); os.makedirs(out, exist_ok=True)
-opts = [a for a in sys.argv[1:] if a.startswith('-O')] or ['-Os']
+# the network build at -Oz: its room (1.3 KB more under the stack, 0.6 KB under the ROM than at -Os). In the replays
+# the average frame's work is 0.3 % (dm4) and 1.5 % (coop4: 329 -> 334 timer units) longer, the longest frame, a
+# stage's first, a quarter (docs/port-atari-xl.md)
+opts = [a for a in sys.argv[1:] if a.startswith('-O')] or (['-Oz'] if '--net' in sys.argv else ['-Os'])
 flags = list(opts) + os.environ.get('CFLAGS_ATARI', '').split()
 if '--test' in sys.argv:
     data = open(sys.argv[sys.argv.index('--test') + 1], 'rb').read()

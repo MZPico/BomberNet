@@ -334,7 +334,7 @@ uint8_t net_runahead_lead(void);              /* frames the screen is ahead of t
 #ifdef PLAT_RUNAHEAD
 #define PRED_WIN 16                           /* netplay.c's own_keys */
 #define pred_ring own_keys
-#elif defined(PLAT_NO_OWN_FIRST) || defined(PLAT_FULL_FRAME)
+#elif defined(PLAT_NO_OWN_FIRST)
 #define PRED_WIN 8                            /* NET_DELAY_MAX frames ahead at most */
 #else
 #define PRED_WIN 16                           /* one more in own_first (before the wait), and a power of two */
@@ -348,7 +348,7 @@ extern uint8_t pred_at[2][MAX_PLAYERS];       /* x, then y (players_colours clea
 void predict_players(void);                   /* the local figures after pred_n more frames */
 /* OWN_FIRST: a match's frame that has to wait for the others' keys shows the step of the key it has just sent before it
  * waits (own_first, netplay.c): the last picture is still in draw_buf, and only our figures move in it. */
-#if !defined(PLAT_FULL_FRAME) && !defined(PLAT_PLAYER_SPRITES) && !defined(PLAT_NO_OWN_FIRST)   /* (cells to move, and marks) */
+#if !defined(PLAT_NO_OWN_FIRST)
 #define OWN_FIRST 1
 extern uint8_t pred_was;                      /* pred_moved of the picture shown (players_colours) */
 extern uint8_t own_ok;                        /* draw_buf holds the picture net_predict finished: own_first may move our figures in it */
@@ -359,7 +359,9 @@ void own_dropped(void);                       /* the bombs of the frame just pla
 typedef struct { uint8_t x, y, code, over[4], blinked; } own_rec_t;   /* (8 bytes: the assembly's too) */
 extern own_rec_t own_rec[MAX_PLAYERS];        /* where a figure of ours is shown, the code it is shown with, the cells under it;
                                                  blinked: a drop pose shown before the wait, not again after it */
+#ifndef PLAT_FULL_FRAME
 extern uint8_t hud_line[SCREEN_W];             /* the status line as it is shown (bomber.c) */
+#endif
 extern uint8_t flush_again;                   /* 1 in own_first's flush: not a frame's (the tests that count the flushes) */
 #ifndef PLAT_SHOW_NOW                         /* own_first's picture to the screen at once, where only the frame sync does it */
 #define PLAT_SHOW_NOW()

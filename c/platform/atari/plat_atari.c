@@ -91,6 +91,8 @@ static uint32_t t_flush, t_work;
                                              agreed, every player ours (the own-player prediction, without a network) */
 static uint16_t spr_bad;                  /* pictures in which a sprite was not its figure */
 static uint8_t spr_any;                   /* the prediction drew a figure elsewhere at all (else the count means nothing) */
+static uint8_t spr_first;                 /* this frame predicted: its step before the wait to come (plat_frame_sync) */
+static uint8_t spr_again;                 /* that step moved a figure at all */
 #endif
 #endif
 #ifdef NETTEST_TIME
@@ -285,6 +287,21 @@ void input_hold(void) {
 }
 
 void plat_frame_sync(void) {                          /* 60 ms: 3 PAL frames, or 4,3,4,3,4 NTSC ones (3.6) */
+#if defined(ATARI_TEST) && defined(ATARI_PREDICT)   /* every frame as one that waits: our figures a key further before it,
+                                                       as core/netplay.c own_first does (the picture is on the screen) */
+  if (spr_first) {
+    spr_first = 0;
+    memcpy(pred_ring[ATARI_PREDICT], rec + rec_pos - 6 + 6 * ATARI_PREDICT, 4);   /* (rec_pos: a frame on since) */
+    pred_n = ATARI_PREDICT + 1;
+    own_again = 1; predict_players(); own_again = 0;
+    if (pred_moved) {
+      spr_again = 1;
+      pred_moved |= pred_was;
+      flush_again = 1; flush_screen(); flush_again = 0;
+      players_colours();
+    }
+  }
+#endif
   uint8_t need = 3;
   if (ntsc) { need = (ntsc_step & 1) ? 3 : 4; if (++ntsc_step == 5) ntsc_step = 0; }
 #ifdef ATARI_TEST
@@ -341,7 +358,7 @@ void plat_tone(uint16_t ratio, uint8_t len) {
 
 /* ---- screen ---- */
 #define SPRITE(c) (atari_sprite_shape + (atari_sprite_index[c] << 3))
-static uint8_t shown_cells[4][4];                     /* the codes each sprite shows now */
+static uint8_t shown_cells[4][4], shown_x[4];          /* the codes each sprite shows now, its column */
 static void sprites_field(void) {                     /* each player's shape where the core drew it */
   uint8_t p, r, x, y, *m, *sc, c0, c1, c2, c3;
   const uint8_t *a, *b;
@@ -360,6 +377,7 @@ static void sprites_field(void) {                     /* each player's shape whe
     c0 = cell[0]; c1 = cell[1]; c2 = cell[SCREEN_W]; c3 = cell[SCREEN_W + 1];
     sc = shown_cells[p];
     atari_hpos[p] = HPOS(x);
+    shown_x[p] = x;
 #if defined(ATARI_TEST) && defined(ATARI_PREDICT)
 #define FIG(c) (atari_sprite_index[(c)[0]] && atari_sprite_index[(c)[1]] && atari_sprite_index[(c)[SCREEN_W]] && atari_sprite_index[(c)[SCREEN_W + 1]])
     if (pl->state < P_DYING && (pred_moved & (uint8_t)(1 << p)) && !FIG(cell)) {   /* no figure under the sprite, */
@@ -434,15 +452,45 @@ static void title_icons(void) {
 
 static void colours_back(void) { uint8_t k; for (k = 0; k < 4; k++) REG(0x2c0 + k) = player_colours[k]; }
 
+/* own_first's flush (core/netplay.c), before a wait: our figures a key further in the last picture, no frame of its own.
+ * A key is a step at most, and its bomb is dropped where the figure stood: only the four cells a figure of ours left
+ * and the four it stands on now can differ (the whole field would take 16 ms, the wait's worth). The status line
+ * stays (its row in draw_buf is cleared), and so do the other players' colours: one's drop pose keeps its blue.
+ * (Not written: with two players of ours, a bomb of one that the other's figure stood on when its key was sent and
+ * has left since. It comes with the next frame's flush, a wait later.) */
+static void flush_four(uint8_t x, uint8_t y) {
+  static const uint8_t off[4] = {0, 1, SCREEN_W, SCREEN_W + 1};
+  uint16_t i = row_off[y] + x;
+  const uint8_t *d = draw_buf + i;
+  uint8_t *sh = shadow_vram + i, *sc = atari_screen + i, k, j, a;
+  for (k = 0; k < 4; k++) {                           /* (three pointers and a byte's index: (zp),y) */
+    j = off[k];
+    a = d[j];
+    sh[j] = a;
+    sc[j] = atari_field_code[a];
+  }
+}
+static void flush_own(void) {
+  uint8_t p;
+  for (p = 0; p < MAX_PLAYERS; p++) {
+    if (!(pred_moved & (uint8_t)(1 << p))) continue;
+    if (shown_y[p] != 0xff) flush_four(shown_x[p], shown_y[p]);
+    flush_four(pred_at[0][p], pred_at[1][p]);
+    REG(0x2c0 + p) = player_colours[p];               /* ours: players_colours sets its blink or its drop pose's again */
+  }
+}
+
 void flush_screen(void) {
   uint16_t i;
+  if (flush_again) { flush_own(); goto sprites; }     /* (one call of sprites_field: two would be two copies or a
+                                                         function of its own, 160 bytes) */
   flushes++;
 #ifdef ATARI_TEST
   frames++;
   if (!title_mode && rec_pos + 6 <= REC_LEN) {     /* the hash checked: a mismatch turns the border red */
     if (hash_period && (rec[rec_pos + 4] | (uint16_t)(rec[rec_pos + 5] << 8)) != state_hash && !test_bad) test_bad = rec_pos;
 #ifdef ATARI_PREDICT
-    if (rec_pos + 6 * ATARI_PREDICT <= REC_LEN) {
+    if (rec_pos + 6 * (ATARI_PREDICT + 1) <= REC_LEN) {
       uint8_t f;
       net_slot = 0;
       for (f = 0; f < 4; f++) net_table[f] = f;
@@ -450,6 +498,7 @@ void flush_screen(void) {
       pred_from = 0; pred_n = ATARI_PREDICT;
       predict_players();
       if (pred_moved) spr_any = 1;
+      spr_first = 1;
     }
 #endif
     memcpy(replay_keys, rec + rec_pos, 4); rec_pos += 6;
@@ -477,7 +526,9 @@ void flush_screen(void) {
   t_fl = now();
 #endif
   if (!(own_blink && net_active)) colours_back();     /* a drop pose's flash: back before the flush, as it was */
+sprites:
   sprites_field();
+  if (flush_again) return;
   atari_flush_game();
   colours_back();                                     /* the own blink's after it: players_colours sets it again at
                                                          once (else every VBI in the flush showed the player's colour) */
@@ -504,8 +555,9 @@ void flush_screen(void) {
   {
     REG(0x2c8) = test_late ? 0xe8 : 0xb4;             /* green, or yellow when frames were late */
 #ifdef ATARI_PREDICT
-    if (spr_bad || !spr_any) REG(0x2c8) = 0x26;       /* red: a sprite that was not its figure (or the prediction
-                                                         never moved one: nothing was tested) */
+    if (spr_bad || !spr_any || !spr_again) REG(0x2c8) = 0x26;       /* red: a sprite that was not its figure (or the prediction
+                                                         never moved one, before the wait neither:
+                                                         nothing was tested) */
 #endif
     memset(atari_screen + 960 + 20, 0, 20);           /* late frames, average work, its flush, the longest */
     memset(atari_hud_hpos, 0, 4);
