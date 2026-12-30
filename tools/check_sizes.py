@@ -61,6 +61,7 @@ def check_cpc(d):
 
 C64_STACK = 0xD000 - 256   # llvm-mos's soft stack grows down from __stack (D000h): 146 bytes deep in a
                            # network lobby and match (C64_NETTIME, December 2026), 256 kept for it
+C64_RING = C64_STACK - 2048   # under it the network's receive ring (bomber.ld eng_rx, C700h): the variables' limit
 
 
 def check_c64(d):
@@ -74,8 +75,8 @@ def check_c64(d):
     m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
     if not m: return ('C64', False, 'no __heap_start in the ELF (LLVM_MOS: the SDK)')
     end = int(m.group(1), 16)
-    return ('C64', end <= C64_STACK, f'program and variables end at {end:04X}h, the soft stack wants it under '
-                                     f'{C64_STACK:04X}h ({C64_STACK - end:+d} bytes)')
+    return ('C64', end <= C64_RING, f'program and variables end at {end:04X}h, the receive ring (under the soft stack) '
+                                    f'wants it under {C64_RING:04X}h ({C64_RING - end:+d} bytes)')
 
 
 BBC_STACK = 0xE000 - 1024   # the Master's variables in HAZEL ($C000-$DFFF), the soft stack down from $E000: 1 KB kept

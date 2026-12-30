@@ -13,5 +13,10 @@ SECTIONS {
     .c64_font : AT(__data_end) { KEEP(*(.c64_font)) } >charset
 }
 __c64_font_load = LOADADDR(.c64_font);
+/* The network's receive ring (c64.s eng_rx: 2 KB from a page's start, never zeroed: its head and tail are) has its
+ * place by address, C700h-CEFFh, under the soft stack's page (CF00h-CFFFh; tools/check_sizes.py). Among the
+ * variables its alignment cost up to 255 bytes before it and as many before the variables. */
+eng_rx = 0xC700;
+ASSERT(__heap_start <= eng_rx, "the variables reach the network's receive ring (C700h)")
 ASSERT(SIZEOF(.c64_font) == 2048, "the character set is 2048 bytes")
 ASSERT(__c64_font_load + SIZEOF(.c64_font) <= 0xD000, "the character set must load below the I/O ($D000)")

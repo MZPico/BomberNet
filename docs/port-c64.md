@@ -245,7 +245,11 @@ first version pushed the next command only from `tcp_recv` or `tcp_send`,
 which made a message a frame or two late each way: a lobby delay of
 300 ms.) Only one device is used, so the Ultimate's driver uses the WiC64
 engine's ring and write buffer. The program is 41.0 KB with both drivers,
-ending at $C724.
+ending at $C724. (Since #195 the ring has its place by address, $C700-$CEFF
+under the soft stack's page, and the variables end under it: among them its
+start on a page cost up to 255 bytes before it and as many before them all,
+277 in the release build. `tools/check_sizes.py` checks the end against
+$C700.)
 
 No emulator has the command interface's network target, so the local VICE
 patch has one (`src/c64/uci_net.c`, on with `UCI_EMU=1`; tools:
