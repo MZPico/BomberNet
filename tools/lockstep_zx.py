@@ -742,8 +742,9 @@ class KeyLag:
             self.rest -= 1
             if self.rest <= 0:
                 sh = m.rd('_shadow_vram', 960)              # what the screen shows: what the move tests
-                free = [d for d in self.DIRS if not any(sh[(xy[1] + d[2] + j) * 40 + xy[0] + d[1] + i] in (0x80, 0x88, 0x89)
-                                                         for i in (0, 1) for j in (0, 1))]
+                free = [d for d in self.DIRS if xy[1] + d[2] < 22 and    # (row 23, the bottom wall: the status line is shown
+                        not any(sh[(xy[1] + d[2] + j) * 40 + xy[0] + d[1] + i] in (0x80, 0x88, 0x89)   # on it, PLAT_ROWS 24)
+                                for i in (0, 1) for j in (0, 1))]
                 if free:
                     d = self.rng.choice(free); self.key, self.state, self.pos0, self.held = d[3], 'held', xy, 0
                     self.press = (self.reads[-1] if self.reads else m.z.now(), None)   # (the read before, the read after)
@@ -811,7 +812,7 @@ class FireLag(KeyLag):
             if len(way) > 14: continue
             for _, dx, dy, k in self.DIRS:
                 to = (at[0] + dx, at[1] + dy)
-                if to not in seen and 0 <= to[0] < 39 and 0 <= to[1] < 23 and not any(sh[(to[1] + j) * 40 + to[0] + i] in (0x80, 0x88, 0x89) for i in (0, 1) for j in (0, 1)):
+                if to not in seen and 0 <= to[0] < 39 and 0 <= to[1] < 22 and not any(sh[(to[1] + j) * 40 + to[0] + i] in (0x80, 0x88, 0x89) for i in (0, 1) for j in (0, 1)):
                     seen.add(to); q.append((to, way + [(k, to)]))
         return []
 
