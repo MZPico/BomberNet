@@ -331,10 +331,11 @@ jobs:
           tools/ci/retry.sh python3 tools/atari_test.py
           echo "- Atari replay: passed" >> "$GITHUB_STEP_SUMMARY"
       # the own-player prediction without a network (ATARI_PREDICT: the recording's next 3 frames as keys sent and not
-      # yet agreed): every sprite where its figure is drawn, the hashes as before (red otherwise)
+      # yet agreed; and a key further in a second flush, as before a network wait): every sprite where its figure is
+      # drawn, the hashes as before (red otherwise)
       - name: replay with the prediction
         run: |
-          CFLAGS_ATARI=-DATARI_PREDICT=3 LLVM_MOS=$HOME/llvm-mos python3 tools/build_atari.py --test tests/recordings/dm4.bnr
+          CFLAGS_ATARI=-DATARI_PREDICT=3 LLVM_MOS=$HOME/llvm-mos python3 tools/build_atari.py --test tests/recordings/dm4.bnr -Oz   # (-Oz: as the network build, the release)
           tools/ci/retry.sh python3 tools/atari_test.py
           echo "- Atari replay with the prediction: passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
