@@ -15,7 +15,7 @@ their state hashes (every 16th frame) are compared, and the pace measured.
                                         front) for 8 s in the lobby, which must keep it in the room, then in the
                                         match after SECS: the host must forfeit 5 s on, as with BREAK (plat_web.c,
                                         #118), back in the room's lobby, while the joiner plays on
-  HIDE=lobby WEB_THROTTLE=1 WEB_PORT=9223   no match: the host's tab hidden for SECS (45: the relay drops a machine
+  HIDE=lobby WEB_THROTTLE=1 WEB_PORT=9223   no match: the host's tab hidden for SECS (70: the relay drops a machine
                                         silent for 30 s) in its lobby, its timers slowed as a browser does it; then the joiner joins
 """
 import os, sys, time

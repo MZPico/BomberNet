@@ -77,7 +77,7 @@ jobs:
           tools/ci/apt.sh dosbox-x xvfb x11-utils xdotool ffmpeg
           tools/ci/displays.sh
           tools/ci/relay.sh
-          build/venv/bin/pip install -q numpy
+          tools/ci/pip.sh numpy
       - name: replays (VGA, EGA, CGA)
         run: |
           export WATCOM=~/openwatcom
@@ -145,7 +145,7 @@ jobs:
           tools/ci/apt.sh xvfb x11-utils
           tools/ci/displays.sh
           tools/ci/relay.sh
-          build/venv/bin/pip install -q websockets
+          tools/ci/pip.sh websockets
       - name: two browsers in a match
         env:
           CHROMIUM: google-chrome
@@ -155,7 +155,7 @@ jobs:
           MATCHES=2 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 30
           echo "- browser-browser match: passed" >> "$GITHUB_STEP_SUMMARY"
           HIDE=1 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 10   # a hidden tab: a forfeit in a match only
-          HIDE=lobby WEB_THROTTLE=1 WEB_PORT=9223 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 45   # a host away in a chat
+          HIDE=lobby WEB_THROTTLE=1 WEB_PORT=9223 tools/ci/retry.sh build/venv/bin/python tools/web_match.py 70   # a host away in a chat (70 s: at 45 it sometimes passed without the fix it guards, #182)
           echo "- a hidden tab: passed" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: tail -50 build/relay.log || true; tail -30 build/chromium.log || true
@@ -398,7 +398,7 @@ jobs:
       # second match after it, also with modems that answer as stardot's (90-200 s each)
       - name: matches
         run: |
-          python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
+          tools/ci/pip.sh -r relay/requirements.txt
           CFLAGS_BBC=-DBBC_NETTIME LLVM_MOS=~/llvm-mos python3 tools/build_bbc.py --out build/bbcnt
           BBC_LOW_SPARE=0 LLVM_MOS=~/llvm-mos python3 tools/check_sizes.py build/bbcnt   # (its soft stack's room; the 1 KB of low
                                                                                           # memory is the release build's to keep: build.yml)
@@ -470,7 +470,7 @@ jobs:
         run: |
           LLVM_MOS=~/llvm-mos python3 tools/build_apple2.py --net
           tools/ci/relay.sh
-          build/venv/bin/pip install -q numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
+          tools/ci/pip.sh numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
       # Apple II against Apple II, each on the fake FujiNet (tools/apple2/fakefn.py) through the local relay, in real
       # time: a match (the hashes and the maps compared), two played to their end, a cut link, a forfeit (BYE)
       - name: matches
@@ -567,7 +567,7 @@ jobs:
       # 2 and 4 players, a forfeit, a cut link on an MSX1, the extension in slot 1 and in slot 2; 2 players on an MSX2
       - name: matches
         run: |
-          python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt
+          tools/ci/pip.sh -r relay/requirements.txt
           m='tools/ci/with_relay.sh RELAY_COUNTDOWN_S=2 -- tools/ci/retry.sh python3 tools/msx_match.py'
           printf '%s\n' "match_2 [300]: SLOT=1 $m 30" "match_4 [300]: SLOT=2 LOCAL_HOST=2 LOCAL_JOIN=2 $m 30" \
             "forfeit [300]: FORFEIT=1 $m 15" "cut [300]: CUT=1 $m 15" "msx2 [300]: MACHINE=C-BIOS_MSX2_EU_DISK $m 20" |
@@ -624,7 +624,7 @@ jobs:
           tools/ci/apt.sh dosbox-x xvfb x11-utils xdotool ffmpeg libsdl2-dev mtools   # (SDL2, mtools: the Picopad's desktop build)
           tools/ci/displays.sh
           tools/ci/relay.sh
-          build/venv/bin/pip install -q numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
+          tools/ci/pip.sh numpy websockets pillow "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION"   # (crossplay.py imports every machine)
       - name: the match
         run: |
           WATCOM=~/openwatcom EMSDK=~/emsdk tools/ci/retry.sh build/venv/bin/python tools/crossplay.py 300 ${{ matrix.pair }} | tail -3
@@ -699,7 +699,7 @@ jobs:
             docker pull -q "$Z88DK_IMAGE" && PATH="$PWD/tools/ci/z88dk:$PATH" tools/ci/test_mz.sh build "${{ matrix.test }}"
           else echo "the builds: kept"; fi &
           b=$!
-          python3 -m venv build/venv && build/venv/bin/pip install -q -r relay/requirements.txt "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow
+          tools/ci/pip.sh -r relay/requirements.txt "zx==$ZX_EMU_VERSION" "z80==$Z80_EMU_VERSION" numpy pillow
           tools/ci/displays.sh
           wait $b
       # side by side (tools/ci/test_mz.sh), each match with a relay of its own and a second chance (tools/ci/retry.sh):

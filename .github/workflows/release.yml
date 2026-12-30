@@ -130,7 +130,7 @@ jobs:
           # every file must be its build's, byte for byte (the MZ-800's and the browser's never change); then each
           # set's containers read by tools of their own and the relay they name (tools/ci/check_release.py)
           tools/ci/apt.sh mtools dosfstools $([ "${{ steps.vice.outputs.cache-hit }}" = true ] || echo vice)
-          python3 -m venv /tmp/amitools && /tmp/amitools/bin/pip install -q "amitools==$AMITOOLS_VERSION"
+          VENV=/tmp/amitools tools/ci/pip.sh "amitools==$AMITOOLS_VERSION"
           export XDFTOOL=/tmp/amitools/bin/xdftool C1541=$(ls ~/vice-dist/bin/c1541 2>/dev/null || command -v c1541)
           mkdir -p check/production check/staging
           cp dist/* check/production/ && cp dist/* check/staging/
