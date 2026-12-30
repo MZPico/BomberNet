@@ -469,9 +469,10 @@ void predict_players(void) {
       pred_q.keys = pred_ring[k & (PRED_WIN - 1)][t & 3];
 #ifdef OWN_FIRST
       if (!(pred_q.keys & KEY_SPACE)) fire = was = 0;   /* fire: the newest key's drop pose and its colour, with the bomb */
-      else if (!was) {                    /* (fire in the key before too: one read sent for two frames, the delay going
-                                             up. One bomb: place_bomb refuses the second, a step on or not) */
-        was = 1; drop_at[0] = pred_q.x; drop_at[1] = pred_q.y; fire = own_drop();   /* (before the step) */
+      else if (!was) {                    /* (was: the key before dropped one, so this is one read sent for two frames,
+                                             the delay going up. One bomb: place_bomb refuses the second, a step on or
+                                             not; after one that could not be dropped it tries again) */
+        drop_at[0] = pred_q.x; drop_at[1] = pred_q.y; fire = was = own_drop();   /* (before the step) */
       }
 #endif
       if (move_player(&pred_q) && PRED_UNHEARD(k)) {

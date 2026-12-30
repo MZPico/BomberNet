@@ -227,7 +227,7 @@ static void read_commands(void) {
 #ifdef OWN_FIRST
 /* The S line's bombs (core/player.c own_drop): ours dropped in the agreed game; those shown before their frame; shown
  * and never dropped; bomb cells gone for one picture; our drop poses (a pose: the pictures in a row with it), the most pictures one took.
- * drop_seen: 1 drawn, 2 in a picture shown; drop_age: the agreed frames since. */
+ * drop_seen: 1 drawn (own_drop said so), 2 in a picture shown with its four cells filled; drop_age: the agreed frames since. */
 static unsigned long bombs_own, bombs_early, bombs_extra, bombs_gaps, bombs_blinks, bombs_long;
 static uint8_t drop_seen[SCREEN_H][SCREEN_W], drop_age[SCREEN_H][SCREEN_W];
 void host_drop(uint8_t x, uint8_t y) { if (!drop_seen[y][x]) drop_seen[y][x] = 1; drop_age[y][x] = 0; }
@@ -236,7 +236,10 @@ static void bombs_shown(void) {                    /* at a flush, own_first's to
   static uint8_t p1[HUD_ROW * SCREEN_W], p2[HUD_ROW * SCREEN_W];
   unsigned i;
   for (i = 0; i < HUD_ROW * SCREEN_W; i++) {
-    if (drop_seen[i / SCREEN_W][i % SCREEN_W] == 1) drop_seen[i / SCREEN_W][i % SCREEN_W] = 2;
+    if (drop_seen[i / SCREEN_W][i % SCREEN_W] == 1 && draw_buf[i] != C_SPACE && draw_buf[i + 1] != C_SPACE &&
+        draw_buf[i + SCREEN_W] != C_SPACE && draw_buf[i + SCREEN_W + 1] != C_SPACE)   /* (the bomb, or a figure on it:
+                                                                                         no cell of it left empty) */
+      drop_seen[i / SCREEN_W][i % SCREEN_W] = 2;
     if (IS_BOMB(p2[i]) && p1[i] == C_SPACE && IS_BOMB(draw_buf[i])) bombs_gaps++;
   }
   for (i = 0; i < MAX_PLAYERS; i++) {

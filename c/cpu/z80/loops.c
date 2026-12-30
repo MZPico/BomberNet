@@ -393,7 +393,7 @@ hr_done:
  * 12 the newest step's animation (its pitch). */
 extern uint8_t under[MAX_PLAYERS * 4], player_flash;   /* (core/player.c) */
 static uint8_t pp_v[17];                       /* (13-14: its own_rec; 15: fire, the newest key drops a bomb; 16: the key
-                                                  before had fire) */
+                                                  before dropped one) */
 extern uint8_t pred_owed[MAX_PLAYERS];        /* (core/player.c: the steps sounded ahead) */
 #ifdef PLAT_TONE_BUSY_AT
 extern uint8_t PLAT_TONE_BUSY_VAR;            /* (the platform's: a tone now would not be heard, or cut one) */
@@ -910,13 +910,10 @@ pp_fire:                                       ; the fire key of frame C: the bo
     call pp_key
     and  KEY_SPACE
     pop  de
-    ld   hl,_pp_v+16
-    ld   b,(hl)
-    ld   (hl),a
     jr   z,pp_nofire
-    inc  b
-    dec  b
-    jr   nz,pp_dup                             ; the key before too: one read sent twice, one bomb (player.c)
+    ld   a,(_pp_v+16)
+    or   a
+    jr   nz,pp_dup                             ; the key before dropped one: one read sent twice, one bomb (player.c)
 #ifdef PLAT_RUNAHEAD
     ld   de,(_pp_v+3)
 #endif
@@ -927,6 +924,7 @@ pp_fire:                                       ; the fire key of frame C: the bo
     ld   a,l
 pp_nofire:
     ld   (_pp_v+15),a
+    ld   (_pp_v+16),a
 pp_dup:
     pop  bc
     ret
