@@ -1407,7 +1407,9 @@ def owndrop(port):
     """our own bomb shown before its frame is agreed (core/player.c own_drop): a run-ahead machine (A) and a lockstep
     one (B, slower: A waits in its frames) walk and drop bombs at delay 2, then 8. Nearly every bomb is in a picture
     before its frame, none is gone again for a picture until it explodes, one that does not come is rare (a death, a
-    round's end), and its drop pose blinks once"""
+    round's end), and each has one drop pose, two pictures long at most (the one before a wait and the one after it).
+    (Early: A always waits for B here. A run-ahead machine whose lead is the whole delay shows the bomb with the
+    frame it guesses, which is not counted as early)"""
     build_ra()
     def play(k, room):
         r = Relay(port + 88 + 4 * k, RELAY_COUNTDOWN_S=2, RELAY_DELAY=room)
@@ -1421,21 +1423,24 @@ def owndrop(port):
                 time.sleep(rng.choice((.13, .25, .4)))
             res = []
             for m in (a, b):
-                own, early, extra, gaps, blinks = (int(x) for x in m.get('drops').split(','))
+                own, early, extra, gaps, blinks, longest = (int(x) for x in m.get('drops').split(','))
                 print(f'  room delay {room}, {m.name}: {own} own bombs, {early} shown before their frame, {extra} shown that did '
-                      f'not come, {gaps} cells gone for a picture, {blinks} blinks', flush=True)
-                res.append((m.name, room, own, early, extra, gaps, blinks))
-            compare((a, b), 'the match')
+                      f'not come, {gaps} cells gone for a picture, {blinks} drop poses, {longest} pictures the longest', flush=True)
+                res.append((m.name, room, own, early, extra, gaps, blinks, longest))
+            try: compare((a, b), 'the match')
+            except AssertionError:                          # (a look at a round's start: its hash anew on one machine,
+                time.sleep(1); compare((a, b), 'the match, a second look')   # not yet on the other)
             return res
         finally:
             r.close()
     with concurrent.futures.ThreadPoolExecutor() as ex: runs = list(ex.map(play, (0, 1), (2, 8)))   # (side by side)
     for run in runs:
-        for name, room, own, early, extra, gaps, blinks in run:
+        for name, room, own, early, extra, gaps, blinks, longest in run:
             assert own >= 3, f'{name}: only {own} bombs'
             assert early >= own - 1 and extra <= 2, f'{name}, delay {room}: {early} of {own} bombs shown early, {extra} not come'
             assert gaps == 0, f'{name}, delay {room}: {gaps} bomb cells gone for a picture'
-            assert early - 1 <= blinks <= early + 3, f'{name}, delay {room}: {blinks} blinks for {early} bombs'
+            assert own - 1 <= blinks <= own + extra + 1, f'{name}, delay {room}: {blinks} drop poses for {own} bombs'
+            assert longest <= 2, f'{name}, delay {room}: a drop pose {longest} pictures long'
 
 
 def stepsound8(port):

@@ -349,7 +349,7 @@ the agreed position get back what was under them (kept by
 `put_player_char`), the figure is drawn at the guess and its tile marked.
 The simulation, the hash and every machine's state are untouched, so a
 machine with it plays one without it. Bombs and pickups stay on the agreed
-timeline: a bomb appears where fire was pressed, d frames later. A machine
+timeline (since #180 our own bomb is in the picture at once, below). A machine
 with the run-ahead (PC, browser, Amiga, ST, a Next or an eLeMeNt at turbo)
 predicts from the frame it shows over what it has sent beyond it (its lead
 is the guessed frames only: 0 when the others' keys are in time).
@@ -496,7 +496,10 @@ after fire. Now `predict_players`, stepping through the keys sent, calls
 `own_drop` (core/player.c) at each one with fire: when `place_bomb` would
 put a bomb there as things are now (a free record, a clear cell), it is
 drawn under the figure, in cells that are empty, and the newest key's drop
-pose and its colour come with it, once. Display only: the bomb's record,
+pose and its colour come with it: in the picture before a wait and in the
+one after it, so that a fast machine's short wait still shows it, and in no
+later one (`own_rec.blinked` names the key). A read sent for two frames (the
+delay going up) is one bomb. Display only: the bomb's record,
 its fuse and the explosion stay the agreed game's.
 
 Nothing is kept between calls: each picture draws the bombs of the keys not
@@ -514,6 +517,9 @@ Fire down to the drop pose on the screen, as above (`FIRELAG=6`, median):
 | ZX 48K | 225 ms | 45 ms | 197 ms | 8 ms |
 
 It comes with `OWN_FIRST`, so not on the Atari XL (#181) and the Apple II.
+Its cost: every picture takes our figures out and puts them back. The ZX
+48K with two local players 0.7 -> 1.5 ms a frame at d = 2, 1.2 -> 2.3 at
+d = 8; sim6502 with four local players 2650 -> 5140 cycles.
 
 ## Not changed
 

@@ -226,9 +226,9 @@ static void read_commands(void) {
 
 #ifdef OWN_FIRST
 /* The S line's bombs (core/player.c own_drop): ours dropped in the agreed game; those shown before their frame; shown
- * and never dropped; bomb cells gone for one picture; the pictures with a drop pose of ours.
+ * and never dropped; bomb cells gone for one picture; our drop poses (a pose: the pictures in a row with it), the most pictures one took.
  * drop_seen: 1 drawn, 2 in a picture shown; drop_age: the agreed frames since. */
-static unsigned long bombs_own, bombs_early, bombs_extra, bombs_gaps, bombs_blinks;
+static unsigned long bombs_own, bombs_early, bombs_extra, bombs_gaps, bombs_blinks, bombs_long;
 static uint8_t drop_seen[SCREEN_H][SCREEN_W], drop_age[SCREEN_H][SCREEN_W];
 void host_drop(uint8_t x, uint8_t y) { if (!drop_seen[y][x]) drop_seen[y][x] = 1; drop_age[y][x] = 0; }
 #define IS_BOMB(c) (((c) & 0xe0) == 0x60)
@@ -239,8 +239,12 @@ static void bombs_shown(void) {                    /* at a flush, own_first's to
     if (drop_seen[i / SCREEN_W][i % SCREEN_W] == 1) drop_seen[i / SCREEN_W][i % SCREEN_W] = 2;
     if (IS_BOMB(p2[i]) && p1[i] == C_SPACE && IS_BOMB(draw_buf[i])) bombs_gaps++;
   }
-  for (i = 0; i < MAX_PLAYERS; i++)
-    if ((player_flash >> i & 1) && net_table[i] >> 2 == net_slot) bombs_blinks++;
+  for (i = 0; i < MAX_PLAYERS; i++) {
+    static uint8_t run[MAX_PLAYERS];
+    if (!(player_flash >> i & 1) || net_table[i] >> 2 != net_slot) { run[i] = 0; continue; }
+    if (!run[i]++) bombs_blinks++;
+    if (run[i] > bombs_long) bombs_long = run[i];
+  }
   memcpy(p2, p1, sizeof p1); memcpy(p1, draw_buf, sizeof p1);
 }
 static void bombs_agreed(void) {
@@ -275,8 +279,8 @@ static void report(void) {
            players[0].active, players[1].active, players[2].active, players[3].active, net_win_over, tones, oktones);
 #ifdef OWN_PREDICT
 #ifdef OWN_FIRST
-  snprintf(s + strlen(s), sizeof(s) - strlen(s), " drops %lu,%lu,%lu,%lu,%lu", bombs_own, bombs_early, bombs_extra, bombs_gaps,
-           bombs_blinks);
+  snprintf(s + strlen(s), sizeof(s) - strlen(s), " drops %lu,%lu,%lu,%lu,%lu,%lu", bombs_own, bombs_early, bombs_extra, bombs_gaps,
+           bombs_blinks, bombs_long);
 #endif
   {                                              /* the steps' sounds (core/player.c host_step): shown, sounded ahead,
                                                     of those come, the frames early summed, sounded when made, the

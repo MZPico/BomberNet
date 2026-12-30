@@ -41,7 +41,8 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
                                          FFh): A must see no key; JOY=FLOATFULLER: a Fuller
   BOMBS=1 ...                            both machines' players wander and drop bombs at random (PREDDUMP's: own_drop)
   FIRELAG=6 ...                          A's player 1 drops a bomb where it stands and runs from it: the time from fire
-                                         going down to its drop pose on the screen (READ_MAX as KEYLAG's)
+                                         going down to its drop pose on the screen (READ_MAX as KEYLAG's), and how long
+                                         the pose stays (POSE_MIN, POSE_MAX: ms)
   JOY=FIRE B_SLOW=8 ...                  A's player 1 on a Kempston, fire held, the direction changing every 11 ms: fire
                                          must be one press (a change in the middle of a reading let it go)
   TONELAG=40 ...                         A's player 1 taps a direction now and then, nobody else moves: the
@@ -61,8 +62,8 @@ gone; a Next's tv_need at another rate) apart, and their mean length in ms; a ru
                                          its state before and the picture after, for the C version to redo
                                          (SIM_PREDCHECK=build/pd.bin c/build/sim; a run-ahead machine's with
                                          tools/build_host.sh -DPLAT_RUNAHEAD -o build/sim_ra); PREDFORCE=1: every second
-                                         call made a bonus pickup under each figure (a test only: the picture
-                                         changes, not the state)
+                                         call made a bonus pickup under each figure, two of three with fire in the
+                                         keys sent (a test only: the picture changes, not the state)
   PROF=_net_send,_ws_poll,...            A's time per game frame in each of these functions, entry to
                                          return (calls they make included; _flush_screen: without the extra one before a wait)
   MACHINES=4 ...                         four Spectrums (A hosts, B, C, D join; all A_BUILD)
@@ -787,6 +788,15 @@ class FireLag(KeyLag):
 
     def __init__(self, m, n):
         KeyLag.__init__(self, m, n); self.path = []; self.wait = 0
+        self.PC = m.S('_players_colours'); m.z.set_breakpoint(self.PC)   # (after every flush, own_first's too)
+        self.pose_on, self.poses = None, []
+
+    def hit(self, pc):
+        KeyLag.hit(self, pc)
+        if pc != self.PC: return
+        on = self.m.r8('_player_flash') >> self.player & 1   # the picture just flushed has the drop pose
+        if on and self.pose_on is None: self.pose_on = self.m.z.now()
+        elif not on and self.pose_on is not None: self.poses.append((self.m.z.now() - self.pose_on) / 3546.9); self.pose_on = None
 
     def pos(self):                                          # (as shown, the keys sent in it: no turn missed)
         xy, alive = KeyLag.pos(self)
@@ -801,7 +811,7 @@ class FireLag(KeyLag):
             if len(way) > 14: continue
             for _, dx, dy, k in self.DIRS:
                 to = (at[0] + dx, at[1] + dy)
-                if to not in seen and not any(sh[(to[1] + j) * 40 + to[0] + i] in (0x80, 0x88, 0x89) for i in (0, 1) for j in (0, 1)):
+                if to not in seen and 0 <= to[0] < 39 and 0 <= to[1] < 23 and not any(sh[(to[1] + j) * 40 + to[0] + i] in (0x80, 0x88, 0x89) for i in (0, 1) for j in (0, 1)):
                     seen.add(to); q.append((to, way + [(k, to)]))
         return []
 
@@ -969,7 +979,12 @@ while min(done.values()) < N and a.z.now() < end:
             else:
                 dr, fr, n, ring = 0, a.r16('_net_frame') & 255, (a.r8('_ahead') + 1) & 255, a.rd('_pred_ring', 64)
             pd_bonus = a.r8('_bonus_present')
-            if E('PREDFORCE') and pd_n & 1:                 # PREDFORCE=1: every second call as if each figure stood on a
+            pd_ring = None
+            if E('PREDFORCE') and pd_n % 3 != 2:            # and fire in every key sent, or in every second one (own_drop:
+                pd_ring = ('_own_keys' if a.ra else '_pred_ring', ring)   # one read sent twice is one bomb); put back after
+                ring = bytes(v | 0x10 if pd_n % 3 == 0 or i // 4 % 2 == 0 else v for i, v in enumerate(ring))
+                a.wr(pd_ring[0], ring)
+            if E('PREDFORCE') and pd_n & 1 and not a.ra:    # PREDFORCE=1: every second call as if each figure stood on a
                 a.wr('_under', [0x0a, 0x0b, 0x1a, 0x1b] * 4)   # bonus, picked up in the frame (the assembly's rare branch)
                 a.wr('_bonus_present', [pd_n & 2])          # or not (bonus_present is put back after the call: it is hashed)
             hdr = bytes([1 if a.ra else 0, a.r8('_net_abort'), dr, fr, n, a.r8('_net_slot')]) + a.rd('_net_table', 4) \
@@ -984,6 +999,7 @@ while min(done.values()) < N and a.z.now() < end:
         elif PDF and m is a and pd_open is not None and pc == pd_open[0] and a.z.sp == pd_open[1] + 2:
             PDF.write(pd_open[2] + pd_state(a)); pd_n += 1; pd_open = None
             a.wr('_bonus_present', [pd_bonus])
+            if pd_ring: a.wr(*pd_ring)
         if m is a and pc is not None:                       # A's own quanta, to time its frames
             if pc in PROF and work:
                 ret = a.z.read16(a.z.sp)
@@ -1061,6 +1077,10 @@ if E('TONELEN'):                                            # A's channel A: vol
 if kl:
     sp = a.z.turbo() * 3.5
     kl.report(f'A ({sp:.1f} MHz, {"run-ahead" if a.ra and a.r8("_net_runahead_cap") else "lockstep"}, delay {a.r8("_net_delay")})')
+    if isinstance(kl, FireLag) and kl.poses:
+        print(f'A: {len(kl.poses)} drop poses on the screen for min {min(kl.poses):.0f} ms, median {sorted(kl.poses)[len(kl.poses) // 2]:.0f}, max {max(kl.poses):.0f}', flush=True)
+        if E('POSE_MIN'): check(min(kl.poses) >= float(E('POSE_MIN')), f'POSE_MIN: every drop pose stays {E("POSE_MIN")} ms or more (the shortest {min(kl.poses):.0f})')
+        if E('POSE_MAX'): check(max(kl.poses) <= float(E('POSE_MAX')), f'POSE_MAX: no drop pose stays over {E("POSE_MAX")} ms (the longest {max(kl.poses):.0f})')
     if E('READ_MAX'): check(kl.read_ms <= float(E('READ_MAX')), f'READ_MAX: a key read is on the screen in {kl.read_ms:.0f} ms (median; {E("READ_MAX")} at most)')
     if JOY: check(not kl.blocked, f'the joystick: {kl.blocked} moves not made in the delay + 4 frames, {kl.n} made')
     check(kl.done(), f'{"KEYLAG" if isinstance(kl, KeyLag) else "TONELAG"}: {kl.n} moves timed')
