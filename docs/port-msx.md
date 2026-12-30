@@ -279,6 +279,14 @@ What step 2 must keep, and step 1 keeps already:
   MSX1 with one drive) for the stack and a lower BDOS. Under 1 KB left (more
   drives or partitions, MSX-DOS 2, Nextor) the game says so at its start and
   returns to DOS; the group cache (4 KB) could shrink if that is ever met.
+  (It does since #198: the cache is no variable of the
+  program's any more. It takes what is free between the variables and the
+  stack's 1 KB at the start, `tpa_check`: its 64 entries while 4 KB are
+  there, as on every MSX until the program ends past about C200h, else 32,
+  16 .. 1. The program ends at AF7Ch, 4.2 KB under the size check's C000h
+  where it had 177 bytes. A replay of dm4 takes the same time with 64
+  entries as before, and with 8 or 2 its slowest frame, a stage's start,
+  0.6 and 0.7 s for 0.5.)
 
 Tested in openMSX 22.0+ (`OPENMSX_COMMIT`) with `-ext smxwifi` (the SM-X
 Wi-Fi: an emulated ESP32 on the host's sockets) and DucaSP's

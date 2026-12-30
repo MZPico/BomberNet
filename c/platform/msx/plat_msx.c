@@ -333,15 +333,49 @@ static uint8_t rdslt_bios_2b(void) __naked {   /* the main BIOS's byte at 002Bh 
  * drive, lower with more drives, MSX-DOS 2 or Nextor's partitions); the stack
  * grows down from there towards the variables: under 1 KB between them (the
  * game's stack is a few hundred bytes deep in a network match) and the game
- * says so and goes back to DOS rather than overwrite its variables */
+ * says so and goes back to DOS rather than overwrite its variables.
+ * What is free between the variables and that 1 KB is the flush's cache of
+ * composed groups (fm_cache: 64 bytes an entry, 64 of them when 4 KB are
+ * there, as on every MSX until the program ends past about C200h; else
+ * 32, 16 .. 1): the program's own bytes are not spent on it. */
+static uint16_t fm_cache;                  /* the cache: after the variables */
+static uint8_t fm_cmask;                    /* its entries - 1 (a power of two) */
 static void tpa_check(void) __naked {
   __asm
     EXTERN __BSS_END_tail
+    ld   hl,__BSS_END_tail
+    ld   (_fm_cache),hl
+#ifdef MSX_TPA_TEST
+    ld   hl,MSX_TPA_TEST    ; (a test: as with the BDOS there, a small cache)
+#else
     ld   hl,(0x0006)
-    ld   de,__BSS_END_tail+1024
+#endif
+    ld   de,__BSS_END_tail+1024+64
     or   a
     sbc  hl,de
-    ret  nc
+    jr   c,tc_low
+    ld   de,64              ; HL: the bytes past one entry
+    add  hl,de
+    ld   a,h                ; entries: the bytes / 64, 64 at most, down to a power of two
+    cp   0x10
+    ld   a,63
+    jr   nc,tc_set          ; 4 KB or more
+    add  hl,hl
+    add  hl,hl              ; H = the bytes / 64 (1 .. 63)
+    ld   a,h
+    ld   b,0x20             ; the highest bit set in it
+tc_bit:
+    cp   b
+    jr   nc,tc_pow
+    srl  b
+    jr   tc_bit
+tc_pow:
+    ld   a,b
+    dec  a
+tc_set:
+    ld   (_fm_cmask),a
+    ret
+tc_low:
     ld   de,tc_msg
     ld   c,9                ; BDOS: the string
     call 5
@@ -541,9 +575,9 @@ static uint16_t fm_out, fm_lasttab;        /* where the group is composed (fm_bu
 /* Groups already composed, by their four cells: a playfield has about 20
  * distinct groups and repeats them (the Spectrum's cache, there of the
  * screen bytes; here of the composed 48 bytes, kept until the tables
- * change). 64 entries of 64 bytes: valid, the 4 cells, 3 spare, 48 bytes.
- * Not for the bar's row: its colours differ. */
-static uint8_t fm_cache[64 * 64];
+ * change). Entries of 64 bytes: valid, the 4 cells, 3 spare, 48 bytes; 64
+ * of them where the memory is (tpa_check: fm_cache, fm_cmask). Not for the
+ * bar's row: its colours differ. */
 uint8_t msx_groups;                        /* groups drawn (measurements) */
 
 void flush_screen(void) __naked {
@@ -578,9 +612,11 @@ fm_t:
     jr   z,fm_tsame
     ld   hl,(_fm_tab)
     ld   (_fm_lasttab),hl
-    ld   hl,_fm_cache
+    ld   hl,(_fm_cache)
     ld   de,64
-    ld   b,64
+    ld   a,(_fm_cmask)
+    inc  a
+    ld   b,a
 fm_cclr:
     ld   (hl),0
     add  hl,de
@@ -815,7 +851,8 @@ fm_group:
     ld   c,(hl)
     rlc  c
     xor  c
-    and  63
+    ld   hl,_fm_cmask
+    and  (hl)               ; (63, or fewer entries: tpa_check)
     ld   h,0                ; entry: cache + 64 * hash
     rrca
     rrca
@@ -825,7 +862,7 @@ fm_group:
     ld   a,l
     and  0xc0
     ld   l,a
-    ld   de,_fm_cache
+    ld   de,(_fm_cache)
     add  hl,de
     push hl
     ld   a,(hl)
