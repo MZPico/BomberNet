@@ -307,6 +307,7 @@ changed on purpose and how fast it runs: `original.md`.
 | `net-timing.md` | network timing measurements, the delay rule, the own figure ahead of the delay |
 | `rollback-plan.md` | the run-ahead of the fast machines |
 | `testing-0.4.0.md`, `whats-new-0.4.0.md` | 0.4.0: the testers' notes, the release notes' text |
+| `testing-0.4.1.md` | 0.4.1: the testers' notes |
 | `port-zx-spectrum.md` | the ZX Spectrum port: feasibility, plan, measurements, FuseX |
 | `port-amstrad-cpc.md` | the Amstrad CPC port with the M4 board: feasibility and plan |
 | `port-atari-xl.md` | the Atari XL/XE port, the first 6502 one: plan and progress |

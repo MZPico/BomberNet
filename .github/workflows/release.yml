@@ -166,7 +166,7 @@ jobs:
           - Every file here but two already points at staging.mzpico.com, port 80: the MZ-800's .mzf takes the relay from its card (below; unset, it goes to the public relay), and the browser zip uses the relay of the site it is served from. The PC also takes \`/RELAY=staging.mzpico.com:80\` (its README.TXT still names the public relay).
           - **MZ-800 with an MZPico:** set the relay on the card, in mzpico.ini: \`[cloud]\` \`net_relay = staging.mzpico.com\` and \`net_port = 80\`; remove the two lines to go back to the public relay. A Unicard plays through a relay of your own only.
           - **Browser:** the zip uses the relay of the site it is served from; play it at https://staging.mzpico.com/bombernet/.
-          - What to try and how to report: [docs/testing-0.4.0.md](https://github.com/${{ github.repository }}/blob/$GITHUB_REF_NAME/docs/testing-0.4.0.md); reports through the [test report](https://github.com/${{ github.repository }}/issues/new?template=test-report.yml) form.
+          - What to try and how to report: [docs/testing-0.4.1.md](https://github.com/${{ github.repository }}/blob/$GITHUB_REF_NAME/docs/testing-0.4.1.md); reports through the [test report](https://github.com/${{ github.repository }}/issues/new?template=test-report.yml) form.
 
           **Experimental** machines are new and tested in emulators only (the Picopad on a desktop computer), not yet on real ones.
 
