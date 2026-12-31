@@ -10,7 +10,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, lost_match, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, owndrop, linetap, ra_roundend, tonelen
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, owndrop, linetap, localbar, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -653,6 +653,87 @@ def spaceafter(port):
     a.cmd('brk 0'); a.cmd('keys 10')                        # (netsim: one key change a frame) SPACE the next frame
     time.sleep(0.3); a.keys(0)
     wait(lambda: a.has('BREAK CANCELS') or not a.title(), 10, 'A: the countdown again')
+
+
+def localbar(port):
+    """the host's cursor bar moves on its own screen with the key, before the relay's lines say so (MENU, lobby version
+    2; core/bomber.c lb_pred): A reaches the relay over a link 0.25 s long each way (tools/ci/delay_proxy.py). DOWN
+    and UP move the bar within a few frames, the relay's highlight follows half a second later and agrees; past the
+    last row it stays; a key in a countdown, which the relay does not take, leaves the bar where the relay has it;
+    DOWN then UP, and DOWN, DOWN, UP, before any answer end where the relay will, and stay there through the late
+    answers; out of the room, no bar of ours is left in the code entry.
+    With a relay of lobby version 1 (RELAY_LOBBY_VERSION) the bar moves only with the relay's lines"""
+    def run(k, version):
+        p = port + 10 + 10 * k                  # (in the task's own hundred: tools/ci/par.py)
+        r = Relay(p, RELAY_COUNTDOWN_S=3, RELAY_LOBBY_VERSION=version)
+        px = subprocess.Popen([PY, os.path.join(HERE, 'ci', 'delay_proxy.py'), str(p + 2), str(p), '250'])
+        try:
+            wait(lambda: socket.socket().connect_ex(('127.0.0.1', p + 2)) == 0, 5, 'the delay proxy')
+            a, b = Machine('A', p + 2), Machine('B', p)
+            code = host(a); join(b, code)
+            wait(lambda: a.has('SPACE START') and a.has('2 PC') and a.hl[0], 15, 'A: its lobby, the cursor on MODE')
+            bar = lambda: int(a.get('bar'), 16)
+            wait(lambda: bar() == 1, 5, 'A: the bar on row 0')
+            out = []
+            for key, want in ((DOWN, 0x04), (DOWN, 0x40), (UP, 0x04), (UP, 0x01)):   # MODE, B's row, LISTED and back
+                t = time.time(); a.tap(key, 0.1)
+                wait(lambda: bar() == want, 3, f'A: the bar at {want:02x} (it is at {bar():02x})')
+                t_bar = time.time() - t
+                wait(lambda: sum(h << i for i, h in enumerate(a.hl)) == want, 5, f'the relay\'s highlight at {want:02x}')
+                out.append((t_bar, time.time() - t))
+                time.sleep(0.3)
+                assert bar() == want, f'the bar left {want:02x} again: {bar():02x}'
+            print(f'  lobby version {version}: key -> the bar on the screen ' + ', '.join(f'{x * 1000:.0f}' for x, _ in out) +
+                  ' ms; -> the relay\'s highlight ' + ', '.join(f'{y * 1000:.0f}' for _, y in out) + ' ms', flush=True)
+            if version == 2:
+                assert all(y - x > 0.25 for x, y in out), 'the bar waited for the relay (or the link had no delay)'   # (0.2 s
+                                                            # of the first is the tap itself)
+                a.tap(UP, 0.1)                              # past the top: it stays, at once and after the answer's time
+                for _ in range(24):
+                    assert bar() == 1, f'past the top the bar is at {bar():02x}'
+                    time.sleep(0.05)
+                a.tap(SPACE, 0.1)                           # the countdown; DOWN in it is not the relay's to take
+                time.sleep(0.15); a.tap(DOWN, 0.1)
+                wait(lambda: a.has('BREAK CANCELS'), 5, 'A: the countdown')
+                time.sleep(1.6)
+                assert bar() == 1 and a.hl[0], (f'after a key in the countdown the bar is at {bar():02x}, the relay\'s highlight '
+                                                f'{a.hl}, in a match {not a.title()}, rows {a.rows}')
+                a.brk(1); time.sleep(0.15); a.brk(0)        # cancelled: the menu again
+                wait(lambda: a.has('SPACE START') and bar() == 1, 6, 'A: its menu again, the bar on row 0')
+                time.sleep(2.0)                             # (MENU comes after the lines, a window's wait later on this link:
+                                                            # until it is there the bar is the relay's to move)
+                a.tap(DOWN, 0.06); time.sleep(0.08); a.tap(UP, 0.06)   # DOWN and UP before either answer: the bar
+                seen = set()                                # goes to B's row and back, and stays there while the
+                t = time.time()                             # relay's highlight goes there and back after it
+                trace = []
+                while time.time() - t < 1.6:
+                    cur = (bar(), sum(h << i for i, h in enumerate(a.hl)))
+                    if not trace or trace[-1][1:] != cur: trace.append((round(time.time() - t, 2),) + cur)
+                    seen.add((round(time.time() - t, 1) >= 0.4, bar())); time.sleep(0.03)
+                assert (True, 0x04) not in seen and bar() == 1, f'DOWN then UP: the bar followed the relay\'s late answers: {trace}'
+                time.sleep(0.5)
+                a.tap(DOWN, 0.06); a.tap(DOWN, 0.06); a.tap(UP, 0.06)   # DOWN, DOWN, UP: B's row, LISTED, B's row, and
+                t, trace = time.time(), []                  # there it stays while the relay's three answers come
+                while time.time() - t < 1.8:
+                    cur = (bar(), sum(h << i for i, h in enumerate(a.hl)))
+                    if not trace or trace[-1][1:] != cur: trace.append((round(time.time() - t, 2),) + cur)
+                    time.sleep(0.03)
+                assert all(x[1] == 0x04 for x in trace) and trace[-1][2] == 0x04, f'DOWN, DOWN, UP: the bar left B\'s row: {trace}'
+                a.tap(DOWN, 0.06); time.sleep(0.05)         # a move, then BREAK: out of the room with the bar still ours
+                a.brk(1); time.sleep(0.15); a.brk(0)
+                wait(a.menu, 5, 'A: on the title')
+                a.tap(SPACE, 0.1)
+                wait(lambda: a.has('CHOOSE A ROOM CODE'), 5, 'A: the code entry')
+                for _ in range(10):
+                    assert bar() == 0, f'a bar in the code entry: {bar():02x}'
+                    time.sleep(0.05)
+            else:
+                assert min(x for x, _ in out) > 0.4, 'a relay of version 1 and the bar moved without it'
+        finally:
+            px.kill(); r.close()
+            for m in list(LIVE):
+                if m.name in ('A', 'B'): m.close()
+    run(0, 2); run(1, 1)
 
 
 def linetap(port):
@@ -1636,7 +1717,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'linetap': linetap, 'owndrop': owndrop, 'ra_roundend': ra_roundend,
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'linetap': linetap, 'localbar': localbar, 'owndrop': owndrop, 'ra_roundend': ra_roundend,
              'tonelen': tonelen}
 
 # ---------------- the title's and the entries' keys ----------------

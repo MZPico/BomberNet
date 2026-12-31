@@ -313,6 +313,15 @@ static void report(void) {
     snprintf(s + strlen(s), sizeof(s) - strlen(s), " ra_reloud %lu ra_deep %lu", host_ra_reloud, host_ra_deep_drops);
   }
 #endif
+  {                                              /* the highlight as the screen has it (the lobby's box: the bar's
+                                                    T_INV_SPACE at its rows' left): where the machine moved it before
+                                                    the relay's lines say so, lobby_hl (the L lines) */
+    uint8_t bar = 0;
+    if (title_mode)
+      for (r = 0; r < 8; r++)
+        if (shadow_vram[(SCREEN_H - PLAT_ROWS + 11 + r) * SCREEN_W + 4] == T_INV_SPACE) bar |= (uint8_t)(1 << r);
+    snprintf(s + strlen(s), sizeof(s) - strlen(s), " bar %02x", bar);
+  }
   if (strcmp(s, last)) { strcpy(last, s); puts(s); }
   for (r = 0; r < 8; r++)
     if (strcmp(rows[r], lobby_lines[r]) || ((hl ^ lobby_hl) & (1 << r))) {

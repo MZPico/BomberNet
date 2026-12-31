@@ -211,6 +211,7 @@ then, and lines left in the queue would be drawn late.
 | 0x02 SETUP | `02, mode, total players 1..4, table[4], delay 1..8` | the next match, sent right before `start`. `table` is the game's existing seat table: one byte per player, `slot * 4 + local index`, 0xFF for none |
 | 0x03 GO | `03, code[4]` | leave this room and join that code the normal way (the list room) |
 | 0x04 FLAGS | `04, flags` | bit 0: BREAK goes to the relay as a KEYS bit instead of leaving the room (during the start countdown, and on the host's machine while a removal is armed). The relay sends it at the start of the countdown and clears it at the end; for the host, at an arm and at the disarm or the removal |
+| 0x05 MENU | `05, first rows, all rows, keys number` | lobby version 2: the rows UP and DOWN move the highlight to (a bit each), every row of those entries, and the number of the last KEYS with a key pressed that the relay has taken (KEYS' fourth byte); the machine moves the highlight itself at a press and shows it there until MENU counts that press (docs/net-protocol.md) |
 
 **Lines.** The lobby box holds 8 rows of 30 columns (today's title box,
 `MENU_W` 34, minus the frame and a margin). The characters are those that

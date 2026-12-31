@@ -60,9 +60,12 @@ def check(cond, what):
         fails += 1
 
 
+HELLO_VERSION = 1                # (t_menu: 2, a game that moves the highlight itself)
+
+
 def hello(local=1, mode=1, code=b"\0\0\0\0", name=None):
     """HELLO; with a name, bytes 8..15 as the game sends them (blank: '-'); without, a 0x0800 build's 8 bytes"""
-    b = bytes([0x81, 1, local, mode]) + code
+    b = bytes([0x81, HELLO_VERSION, local, mode]) + code
     return b if name is None else b + (name.encode("latin-1") + b"--------")[:8]
 
 
@@ -2553,8 +2556,49 @@ async def t_slow():
     await close_all([a, b])
 
 
+async def t_menu():
+    print("-- MENU: the rows the highlight moves over, for a game of lobby version 2")
+    global HELLO_VERSION
+    old = await Client("O").open()
+    await old.create()
+    await old.wait(lambda: "LISTED YES" in old.rows[6])
+    HELLO_VERSION = 2
+    try:
+        a = await Client("A").open()
+        await a.create()
+        menu = lambda c: tuple(c.kinds(5)[-1][1:4]) if c.kinds(5) else (None, None, None)
+        check(await a.wait(lambda: menu(a)[:2] == (0x41, 0x41)), f"a host alone: MODE and LISTED, a row each ({menu(a)})")
+        b = await Client("B").open()
+        await b.join(a.code)
+        check(await a.wait(lambda: menu(a)[:2] == (0x45, 0x45)), f"with a second machine: its row too ({menu(a)})")
+        await b.wait(lambda: "MACHINE 1 STARTS" in b.rows[7])
+        await asyncio.sleep(0.3)
+        check(menu(b)[0] is None, f"a member that is not the host: none ({menu(b)})")
+        await a.up(bytes([0x82, DOWN, a.recv & 0xFF, 7]))   # KEYS with its number (version 2): DOWN, KEYS 7
+        check(await a.wait(lambda: menu(a) == (0x45, 0x45, 7)) and a.hl[2] and not a.hl[0],
+              f"a press: MENU with that KEYS' number, after its lines ({menu(a)}, the highlight {a.hl})")
+        await a.up(bytes([0x82, 0, a.recv & 0xFF, 8]))      # let go: nothing pressed, no MENU for it
+        await asyncio.sleep(0.3)
+        check(menu(a) == (0x45, 0x45, 7), f"a KEYS with no key pressed: no new MENU ({menu(a)})")
+        a.keys = 0
+        await a.tap(SPACE)
+        check(await a.wait(lambda: menu(a)[:2] == (0, 0)), f"the countdown: no row ({menu(a)})")
+        await a.press(BREAK); await a.press(0)
+        check(await a.wait(lambda: menu(a)[:2] == (0x45, 0x45)), f"cancelled: the menu's rows again ({menu(a)})")
+        await b.close()
+        check(await a.wait(lambda: menu(a)[:2] == (0x41, 0x41)), f"the other machine gone: MODE and LISTED ({menu(a)})")
+        v = await Client("V").open()
+        await v.join("LIST")
+        check(await v.wait(lambda: menu(v)[0] is not None and menu(v)[0] & 2 and not menu(v)[0] & 0x81 and menu(v)[1] == menu(v)[0] * 3),
+              f"the list: its rooms' first rows (1, 3, 5), and both rows of each ({menu(v)})")
+    finally:
+        HELLO_VERSION = 1
+    await asyncio.sleep(0.3)
+    check(not old.kinds(5), "a game of version 1: no MENU")
+
+
 def all_tests():
-    return [t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
+    return [t_menu, t_kinds, t_window, t_tcp, t_start, t_countdown, t_cancel, t_away, t_away_players, t_membership,
              t_gone_close, t_forfeit, t_stall_rule, t_ending, t_idle, t_list, t_alias, t_join_limit,
              t_frame_limits, t_paced, t_winner_leaves, t_held_keys, t_host_menu, t_remove, t_remove_reload, t_permanent, t_flags_wait, t_two_marked, t_unit,
              t_review2, t_unit2, t_dead_member, t_silent_lobby, t_reload, t_outbox, t_delay, t_names, t_names_file, t_desync, t_diag,

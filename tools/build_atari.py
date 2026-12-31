@@ -64,6 +64,9 @@ r = subprocess.run([CC, *flags, *inc, *src, '-o', xex, '-Wl,--gc-sections', '-Wl
 if r.returncode: sys.exit(r.stderr[-4000:])
 nm = subprocess.run([f'{SDK}/bin/llvm-nm', xex + '.elf'], capture_output=True, text=True).stdout
 end = int(re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M).group(1), 16)
+for fn in ('lobby_rows', 'menu_change'):   # hiram.ld places them under the ROM by their sections' names: inlined, or
+    m = re.search(rf'^([0-9a-f]+) [tT] {fn}$', nm, re.M)   # renamed, they would be back in the program unnoticed
+    if m and int(m.group(1), 16) < 0xd800: sys.exit(f'{fn} is not under the ROM (hiram.ld .hitext)')
 if end > LIMIT: sys.exit(f'the program ends at ${end:04X}, over its limit ${LIMIT:04X} (the C stack, the screen)')
 HIBUF, HICHUNK = 0xb400, 2048 - 4      # the screen's place, free while loading (atari_hicopy)
 hi = 0                                 # code and fonts under the ROM (hiram.ld): segments copied up

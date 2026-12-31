@@ -2,7 +2,10 @@
    The OS is off while the game runs (atari.s), so the RAM under its ROM is
    ours, and the RAM above MEMTOP:
      0xc000-0xcfff  the four fonts (1 KB each, as ANTIC wants them)
-     0xd800-0xfff9  code and constants of the objects named hi_*.o (the
+     0xd800-0xfff9  two of the menus' functions, lobby_rows and menu_change
+                    (the program's room: tools/build_atari.py checks that
+                    they are here), and
+                    code and constants of the objects named hi_*.o (the
                     network code), and tcp_fujinet.c's tcp_open, tcp_send
                     and tcp_recv (by their sections: that file is in the
                     LTO build, whole it does not fit); the CPU's vectors
@@ -27,7 +30,8 @@ SECTIONS {
     .hifont : { *(.rodata.atari_field_font) *(.rodata.atari_text_font)
                 *(.rodata.atari_title_font) *(.rodata.atari_logo_font) } >hifont
     .hitext : { *hi_*.o(.text .text.* .rodata .rodata.*)
-                *(.text.tcp_open .text.tcp_send .text.tcp_recv) } >hiram
+                *(.text.tcp_open .text.tcp_send .text.tcp_recv)
+                *(.text.lobby_rows .text.menu_change) } >hiram
     .lowbss (NOLOAD) : { *hi_ws.o(.bss .bss.*) *(.bss.lowfree) *hi_netdev_soft.o(.bss.outbuf .bss.path) } >lowfree
     .hibss (NOLOAD) : { *hi_netdev_soft.o(.bss .bss.*) } >pmggap
 } INSERT BEFORE .text;

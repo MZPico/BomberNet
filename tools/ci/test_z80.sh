@@ -81,11 +81,11 @@ first_48k: $RJ -- env B_SLOW=8 KEYLAG=20 READ_MAX=30 QUIET=1 $L
 drop_next: $RJ -- env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 B_STOP=150 FIRELAG=8 READ_MAX=30 POSE_MIN=30 QUIET=1 $L
 drop_48k: $RJ -- env B_SLOW=8 FIRELAG=5 READ_MAX=30 POSE_MIN=30 QUIET=1 $L
 # the lobby's cursor bar on the screen soon after its key: sent as read, the relay's lines shown as they come
-# (core/bomber.c lobby), over a link 6 ms long each way (LINK_MS; 0.4.0: 340 and 212 ms, now 191 and 121). The link's
-# 6 ms are the host's, the times the emulated machine's: on a slow runner the link looks shorter, down to none (the
-# 48K then 113 ms, 0.4.0 262). The limits hold either way (60, 90)
-lobby_48k: $RJ -- env LINK_MS=6 LOBBYLAG=24 LOBBY_MAX=250 QUIET=1 $L 60
-lobby_next: $RJ -- env LINK_MS=6 $N128 A_NEXT=1 B_MB03=1 LOBBYLAG=16 LOBBY_MAX=170 QUIET=1 $L 60
+# (core/bomber.c lobby), and the bar moved by the machine itself (MENU, lb_move), over a link 6 ms long each way
+# (LINK_MS). 0.4.0: 340 and 212 ms; the keys sent at once: 191 and 121; the bar moved here: 56 and 33, whatever the
+# link (its 6 ms are the host's, the times the emulated machine's) (60, 90)
+lobby_48k: $RJ -- env LINK_MS=6 LOBBYLAG=24 LOBBY_MAX=120 QUIET=1 $L 60
+lobby_next: $RJ -- env LINK_MS=6 $N128 A_NEXT=1 B_MB03=1 LOBBYLAG=16 LOBBY_MAX=80 QUIET=1 $L 60
 # the own-player prediction's Z80 assembly against the C, call by call (cpu/z80/loops.c predict_players, core/player.c):
 # both players walk and drop bombs, a slower B makes A's frames wait (the step before the wait); every second call
 # as on a bonus picked up, two of three with fire forced into the keys sent (PREDFORCE); a 48K at delays 2 and 8, a
