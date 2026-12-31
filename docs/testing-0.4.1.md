@@ -26,13 +26,14 @@ mix them. Each fix below works on the machine that runs the test build.
   and every machine answered a lobby frame later than it could. Now it
   answers at once. The delay is shared by the whole room, and the slowest
   machines set it, so it pays most to update those.
-- **Commodore 64.** Its lobby was slow (about 6 pictures a second), which
-  gave every match with a C64 in the room a start at the highest delays:
-  the other players' figures and all bombs answered almost half a second
-  late for the first 20 seconds or so of each match. The lobby is faster
-  now, and with the change above two C64s start at about half that delay.
-  (Measured in the VICE emulator; a real WiC64 or Ultimate is what we want
-  to hear about.)
+- **Commodore 64.** Its lobby was slow (about 6 pictures a second), so a
+  match between two C64s started at nearly the highest delay: the other
+  players' figures and all bombs answered almost half a second late at
+  first, and it took the first 20 seconds or so of each match to come
+  down. A room with one C64 and a fast machine started at about half of
+  that. The lobby is faster now, and with the change above two C64s start
+  at about half the delay they had. (Measured in the VICE emulator; a real
+  WiC64 or Ultimate is what we want to hear about.)
 
 ## New in rc1
 
@@ -131,11 +132,12 @@ Please try, in a network match with at least one other machine:
 10. **Sound.** Your own steps: does any step sound twice, or not at all?
     In the lobby, does each key give its tone as you press it?
 11. **The start of a match** (from rc2 on). The lobby shows the delay it
-    would start with (`DELAY ...MS`) once two players are in. What does it
-    say with your machines, and with 0.4.0 on the same machines? In the
+    would start with (`DELAY ...MS`) once two players are in; wait a few
+    seconds after the last machine joined. What does it say with your
+    machines, and with 0.4.0 on the same machines? In the
     first seconds of a match, do the other players' figures and the bombs
-    answer as quickly as later in the match? A room with a C64 in it is
-    the one to try first.
+    answer as quickly as later in the match? A room with two C64s, or a C64
+    and another slow machine, is the one to try first.
 12. **C64 and BBC Master.** Their network builds were rearranged inside to
     make room. Does a network match still connect and run to its end, on a
     WiC64, an Ultimate, or the Master's Wi-Fi modem?
