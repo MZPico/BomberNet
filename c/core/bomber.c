@@ -626,6 +626,18 @@ NOINLINE static void lb_menu_set(void) {  /* MENU */
 }
 #endif
 
+/* KEYS up: the keys as last read, the count of the relay's messages taken */
+NOINLINE static void lb_up(void) {
+  lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys; lb_msg[2] = lb_acked = lb_count;
+#ifndef PLAT_NO_LOCAL_BAR
+  lb_msg[3] = ++lb_ksent;               /* its number: MENU says the last the relay took with a key pressed */
+  net_msg_send(RELAY, lb_msg, 4);
+#else
+  net_msg_send(RELAY, lb_msg, 3);
+#endif
+  lb_quiet = 0;
+}
+
 static void lb_clear(void) {
   memset(lobby_lines, 0, sizeof(lobby_lines)); lobby_hl = 0;
 #ifndef PLAT_NO_LOCAL_BAR
@@ -901,14 +913,8 @@ static uint8_t lobby(void) {
                                            them where only BREAK gets the tone) */
 #endif
     if (k != lb_keys || lb_count != lb_acked) {
-      lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys = k; lb_msg[2] = lb_acked = lb_count;
-#ifndef PLAT_NO_LOCAL_BAR
-      lb_msg[3] = ++lb_ksent;         /* its number: MENU says the last the relay took with a key pressed */
-      net_msg_send(RELAY, lb_msg, 4);
-#else
-      net_msg_send(RELAY, lb_msg, 3);
-#endif
-      lb_quiet = 0;
+      lb_keys = k;
+      lb_up();
     } else if (++lb_quiet >= LB_IDLE) {
       lb_msg[0] = UP_IDLE;
       net_msg_send(RELAY, lb_msg, 1);
@@ -952,6 +958,8 @@ static uint8_t lobby(void) {
         break;
       }
     }
+    if (lb_count != lb_acked) lb_up();   /* what came is acknowledged now, not at the next frame's keys: the relay
+                                         times its NOPs by it for the match's delay, and sends its next lines */
     if (lb_ans) {                     /* a press answered: its tone */
       if (lb_ack && !lb_setup) key_tone();   /* (not FLAGS off as the match starts) */
       lb_ack = lb_ans = 0;
