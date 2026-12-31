@@ -565,7 +565,7 @@ the relay has taken: until it reaches the press's the box shows the bar
 where the press took it, then the relay's lines again, which by then hold
 every press. A press the machine cannot follow (the list's next page, LEFT
 or RIGHT, SPACE) waits for the relay, and so do the presses after it until
-it is counted: the bar is never moved from a place the relay may have left. Key down to the bar moved, the same link: the ZX 48K 191 -> 56 ms,
+it is counted: the bar is never moved from a place the relay may have left. Key down to the bar moved, the same link: the ZX 48K 191 -> 58 ms,
 the Next 121 -> 33, half a lobby frame, whatever the link. What a key
 changes (the mode, LISTED, a removal, the start) still waits for the relay,
 and so does the bar with a relay of before MENU, or on the Apple II, which

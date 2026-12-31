@@ -607,6 +607,9 @@ NOINLINE static void lb_press(uint8_t e) {   /* keys pressed (KEYS goes up with 
       }
     }
   }
+  if (lb_all != lb_menu) lb_pred = 0;   /* the list (its entries take two rows): that press may turn the page, and the
+                                           lines of the new one come well before MENU: no bar of ours on them (in the
+                                           host's menu the bar stays where the relay will have it) */
   lb_blind = 1;                         /* not followed: until it is counted the bar is the relay's to move */
 }
 #endif
