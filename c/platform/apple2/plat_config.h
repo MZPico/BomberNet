@@ -17,4 +17,5 @@ extern uint8_t a2_ntsc;         /* 60 Hz (plat_apple2.c) */
 extern uint8_t a2_tone_played;  /* the speaker: the first tone of a game frame only (plat_apple2.c) */
 #define PLAT_TONE_BUSY a2_tone_played
 #define PLAT_NO_OWN_FIRST 1     /* no room for it in the network build, and at 1 MHz it is seldom the one that waits (core/game.h) */
+#define PLAT_NO_LOCAL_BAR 1     /* nor for the lobby's bar moved here: it moves with the relay's lines (core/bomber.c lb_press) */
 #endif

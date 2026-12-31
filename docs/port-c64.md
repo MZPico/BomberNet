@@ -197,7 +197,7 @@ nothing about a real WiC64. The local VICE patch therefore has
 `WIC64_FW_TIMING=1`: TCP reads and writes answer after the firmware's
 pauses above (12 or 21 ms, 16 ms), once. `tools/c64_match.py` plays two
 C64s against each other through the local relay, both in real time and
-untouched for 30 s, with a `C64_NETTIME` build (`CFLAGS_C64=-DC64_NETTIME
+untouched for 30 s, with a `C64_NETTIME` build (`CFLAGS_C64="-DC64_NETTIME -DPLAT_NO_LOCAL_BAR"
 tools/build_c64.py --out build/c64nt`):
 
 | | game frames a second (16.7 is full speed) | a frame's work, waits included | late frames |

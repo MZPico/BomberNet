@@ -539,6 +539,7 @@ static void title_frame(void) {
 #define DN_SETUP   2
 #define DN_GO      3
 #define DN_FLAGS   4
+#define DN_MENU    5                  /* the rows UP and DOWN move the highlight over, all the entries' rows (HELLO version 2) */
 #define FLAG_BREAK 1                  /* FLAGS bit 0: BREAK goes to the relay (KEYS bit 0x80) */
 #define KEY_BREAK  0x80
 #define LB_ROWS 8
@@ -569,12 +570,65 @@ static uint8_t lb_ack;                /* lobby frames left for the relay to answ
                                          across a join too: the list's SPACE held into the room arms no tone
                                          here; the relay, starting a member at keys 0, sees it pressed) */
 static uint8_t lb_ans;                /* a press answered: the messages just read */
+/* The highlight moved here, before the relay's answer (#188). MENU names the rows UP and DOWN move it to (a bit
+ * each: an entry's first row), every row of those entries, and the number of the last KEYS with a key pressed
+ * that the relay has taken (KEYS carries its number). A press of UP or DOWN moves the bar to the next entry at once, as the relay will,
+ * and the box shows it there (lb_pred) until MENU's count reaches that press's KEYS: the lines before that MENU
+ * have the relay's highlight, with every press of ours in it. A press we cannot follow (none further that way: the
+ * menu's end, or the list's next page; LEFT and RIGHT; SPACE) waits for the relay as ever, and so does every press
+ * after it until it is counted (lb_blind): the bar is never moved from a place the relay may have left. LB_OUT
+ * lobby frames without the count (a relay gone quiet) end both. PLAT_NO_LOCAL_BAR: none of it (the Apple II: no
+ * room; HELLO says lobby version 1), the bar moves with the relay's lines. */
+#ifdef PLAT_NO_LOCAL_BAR
+#define LB_VERSION 1                  /* HELLO's: no MENU wanted */
+#else
+#define LB_VERSION 2
+#define LB_OUT 250
+static uint8_t lb_menu, lb_all;       /* MENU: the entries' first rows (bits), every row of theirs */
+static uint8_t lb_one, lb_bits;       /* the bar where our press took it: its first row, its rows (bits) */
+static uint8_t lb_pred;               /* the box shows it there */
+static uint8_t lb_blind;              /* a press of ours not followed here is not counted yet: no bar of ours moves */
+static uint8_t lb_ksent, lb_kwant;    /* the last KEYS' number (they are numbered from the join, mod 256); that of
+                                         the one with our last press */
+static uint8_t lb_out;                /* lobby frames left for its count */
+NOINLINE static void lb_press(uint8_t e) {   /* keys pressed (KEYS goes up with them next): UP or DOWN moves the bar */
+  static uint8_t b;                     /* (static, and a function of its own: lobby's locals are dear on the Z80) */
+  lb_kwant = lb_ksent + 1; lb_out = LB_OUT;
+  if (!(e & (uint8_t)~(KEY_UP | KEY_DOWN)) && !lb_blind) {   /* (with another key: the relay's to sort out) */
+    b = lb_pred ? lb_one : (uint8_t)(lobby_hl & lb_menu);
+    b &= (uint8_t)-b;                   /* where it is: its first row's bit */
+    while (b) {
+      if (e & KEY_DOWN) b <<= 1; else b >>= 1;
+      if (b & lb_menu) {
+        lb_one = b; lb_pred = 1;
+        lb_bits = (uint8_t)(b | ((uint8_t)(b << 1) & lb_all & (uint8_t)~lb_menu));   /* (and its second row, if it has one) */
+        key_tone(); lb_ack = 0;         /* its tone now, none again with the answer */
+        return;
+      }
+    }
+  }
+  lb_blind = 1;                         /* not followed: until it is counted the bar is the relay's to move */
+}
+#endif
 #define LB_ACK 24                     /* (1.4 s: a list's pick takes two round trips, at the delay's most
                                          8 x 60 ms each, and the join) */
 static uint8_t lb_chosen[4];          /* the host's chosen code for HELLO; zeros: a random one */
 static uint8_t lb_msg[32];            /* a message in or out (static: off the stack) */
+#ifndef PLAT_NO_LOCAL_BAR
+NOINLINE static void lb_menu_set(void) {  /* MENU */
+  lb_menu = lb_msg[1]; lb_all = lb_msg[2];
+  if (!lb_menu || !((uint8_t)(lb_msg[3] - lb_kwant) & 0x80))   /* our last press is in the lines (or no row is
+                                           ours to move to: a countdown) */
+    lb_out = lb_pred = lb_blind = 0;
+}
+#endif
 
-static void lb_clear(void) { memset(lobby_lines, 0, sizeof(lobby_lines)); lobby_hl = 0; }
+static void lb_clear(void) {
+  memset(lobby_lines, 0, sizeof(lobby_lines)); lobby_hl = 0;
+#ifndef PLAT_NO_LOCAL_BAR
+  lb_out = lb_pred = lb_blind = 0;      /* (no bar of ours in the code entry, a message's box, the next room) */
+#endif
+}
 
 NOINLINE static void lb_line(uint8_t row, const char *s) {      /* a row, centred */
   uint8_t n = (uint8_t)strlen(s);
@@ -617,10 +671,14 @@ static uint8_t lobby_read(void) {       /* the keys read; returns the new key ed
   return edge;
 }
 static void lobby_rows(void) {          /* the lines into the box */
-  uint8_t r;
+  uint8_t r, hl = lobby_hl;
+#ifndef PLAT_NO_LOCAL_BAR
+  if (lb_out && !--lb_out) lb_pred = lb_blind = 0;   /* (never counted: the relay's picture) */
+  if (lb_pred) hl = (uint8_t)((hl & ~lb_all) | lb_bits);   /* the bar where our press took it */
+#endif
   for (r = 0; r < LB_ROWS; r++) {
     uint8_t *p = draw_at(MENU_X + 2, MENU_Y + 1 + r);
-    if (lobby_hl & (1 << r)) { memset(p - 1, T_INV_SPACE, LB_COLS + 2); title_text_inv(p, lobby_lines[r]); }   /* a bar */
+    if (hl & (1 << r)) { memset(p - 1, T_INV_SPACE, LB_COLS + 2); title_text_inv(p, lobby_lines[r]); }   /* a bar */
     else title_text(p, lobby_lines[r]);
   }
 }
@@ -761,7 +819,10 @@ static uint8_t lobby_join(const char *code) {
            : net_create(BUILD_ID, NET_SLOTS, settings, 0, net_code, &net_slot);
   if (r) { lobby_error(r); return r; }
   lb_count = lb_acked = lb_quiet = lb_wait = lb_heard = lb_flags = lb_go = lb_deaf = 0;
-  lb_msg[0] = UP_HELLO; lb_msg[1] = 1; lb_msg[2] = menu_local; lb_msg[3] = menu_mode;   /* version 1 */
+#ifndef PLAT_NO_LOCAL_BAR
+  lb_menu = lb_ksent = lb_kwant = 0;    /* (lb_clear above: no bar of ours) */
+#endif
+  lb_msg[0] = UP_HELLO; lb_msg[1] = LB_VERSION; lb_msg[2] = menu_local; lb_msg[3] = menu_mode;   /* version 2: MENU */
   memcpy(lb_msg + 4, lb_chosen, 4);
   memcpy(lb_msg + 8, menu_name, NAME_LEN);          /* the name: ends at its first '-' */
   net_msg_send(RELAY, lb_msg, 8 + NAME_LEN);
@@ -832,9 +893,18 @@ static uint8_t lobby(void) {
     if ((lb_flags & FLAG_BREAK) && menu_net != NET_HOST) r &= KEY_BREAK;
     if (r) lb_ack = LB_ACK;
     else if (lb_ack) lb_ack--;
+#ifndef PLAT_NO_LOCAL_BAR
+    if ((k & (uint8_t)~lb_keys) && lb_menu) lb_press(k & (uint8_t)~lb_keys);   /* (the presses as they are: r has lost
+                                           them where only BREAK gets the tone) */
+#endif
     if (k != lb_keys || lb_count != lb_acked) {
       lb_msg[0] = UP_KEYS; lb_msg[1] = lb_keys = k; lb_msg[2] = lb_acked = lb_count;
+#ifndef PLAT_NO_LOCAL_BAR
+      lb_msg[3] = ++lb_ksent;         /* its number: MENU says the last the relay took with a key pressed */
+      net_msg_send(RELAY, lb_msg, 4);
+#else
       net_msg_send(RELAY, lb_msg, 3);
+#endif
       lb_quiet = 0;
     } else if (++lb_quiet >= LB_IDLE) {
       lb_msg[0] = UP_IDLE;
@@ -861,6 +931,11 @@ static uint8_t lobby(void) {
         net_delay = lb_msg[7] < NET_DELAY_MIN ? NET_DELAY_MIN : lb_msg[7] > NET_DELAY_MAX ? NET_DELAY_MAX : lb_msg[7];
         lb_setup = 1;
         break;
+#ifndef PLAT_NO_LOCAL_BAR
+      case DN_MENU:                   /* the rows the highlight moves over, the rows of all the entries */
+        if (len >= 4) lb_menu_set();
+        break;
+#endif
       case DN_GO:                     /* the list room: join that code */
         if (len < 5) break;
         memcpy(net_code, lb_msg + 1, 4);
@@ -895,6 +970,9 @@ static uint8_t lobby(void) {
     if (lb_st.state == NETST_RUNNING && lb_setup && net_ready(1, &seed, &start) == 0 && seed != 0xffff) {
       match_seed = seed;
       lb_clear();                     /* the lines of before the match are stale after it */
+#ifndef PLAT_NO_LOCAL_BAR
+      lb_menu = 0;                    /* (and MENU: the relay sends it anew after the match) */
+#endif
       net_slot = lb_st.slot;          /* the relay deals the slots anew for each match */
       menu_players = net_total;
       return 1;

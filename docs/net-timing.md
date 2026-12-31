@@ -552,8 +552,24 @@ each way (`LINK_MS=6 LOBBYLAG=24 tools/lockstep_zx.py`, median; tests
 A relay on the same machine answers within the frame's work, which the 48K
 then shows a frame sooner (262 -> 113 ms; the Next's numbers are the same):
 no real link does. (The times end where the flush with the bar starts: the
-title flush's own time is in none of them.) A longer link's round trip comes on top. The bar itself
-still waits for the relay (#188, step 2).
+title flush's own time is in none of them.) A longer link's round trip
+comes on top.
+
+**The bar moved on the machine (#188, step 2).** The relay tells a machine
+of lobby version 2 which rows its UP and DOWN move the highlight to (MENU,
+docs/net-protocol.md): the host's menu, the list of rooms. A press moves the
+bar there at once (`lb_press`, core/bomber.c), to the next entry and no
+further than the last, as the relay will. KEYS carries a number, and MENU,
+which comes after the lines, names the last KEYS with a key pressed that
+the relay has taken: until it reaches the press's the box shows the bar
+where the press took it, then the relay's lines again, which by then hold
+every press. A press the machine cannot follow (the list's next page, LEFT
+or RIGHT, SPACE) waits for the relay, and so do the presses after it until
+it is counted: the bar is never moved from a place the relay may have left. Key down to the bar moved, the same link: the ZX 48K 191 -> 56 ms,
+the Next 121 -> 33, half a lobby frame, whatever the link. What a key
+changes (the mode, LISTED, a removal, the start) still waits for the relay,
+and so does the bar with a relay of before MENU, or on the Apple II, which
+has no room for it (`PLAT_NO_LOCAL_BAR`).
 
 A tap that comes and goes while the lobby takes the relay's lines (a
 room's rows are a burst of them, 10 to 20 ms each on a Z80) is held for

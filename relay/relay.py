@@ -428,7 +428,8 @@ def trace(text: str):
 RELAY_ADDR = 127            # the relay itself, as a msg's "to" and "from"
 WINDOW = 4                  # relay messages unacknowledged per member at most (the card's MSG_QUEUE)
 ROWS, COLS = 8, 30          # the lobby box
-LOBBY_VERSION = 1           # the lobby protocol (HELLO's version byte)
+LOBBY_VERSION = int(os.environ.get("RELAY_LOBBY_VERSION", "2"))   # the lobby protocol (HELLO's version byte): 2 has MENU
+                            # (RELAY_LOBBY_VERSION=1: a relay of before it, for a test)
 LIST_CODE = "LIST"
 SLOTS = 4                   # machines in a lasting room
 
@@ -436,7 +437,7 @@ SLOTS = 4                   # machines in a lasting room
 UP_IDLE, UP_HELLO, UP_KEYS, UP_END, UP_FORFEIT = 0x80, 0x81, 0x82, 0x83, 0x84
 UP_BYE = 0x85               # the diagnostics (docs/net-protocol.md, "Diagnostics"): logged, never acted on
 # down (relay to machine), byte 0
-DN_NOP, DN_LINE, DN_SETUP, DN_GO, DN_FLAGS = 0x00, 0x01, 0x02, 0x03, 0x04
+DN_NOP, DN_LINE, DN_SETUP, DN_GO, DN_FLAGS, DN_MENU = 0x00, 0x01, 0x02, 0x03, 0x04, 0x05
 FLAG_BREAK = 0x01           # FLAGS bit 0: BREAK goes to the relay as a KEYS bit
 CUR_MODE, CUR_LISTED = -1, -2   # the host's lobby cursor (LMember.cursor) on row 0 or row 6; else a member's order
 # KEYS bits (the game's KEY_* and BREAK)
@@ -640,6 +641,13 @@ class Peer:
         self.outbox: deque = deque()                 # (payload, tag): FLAGS, SETUP, GO, before any line
         self.rows: list = [None] * ROWS              # what the machine shows
         self.want: list = [("", False)] * ROWS       # what it should show
+        self.menu = self.want_menu = (0, 0, 0)       # MENU as sent, and as it should be: the rows UP and DOWN move the
+                                                     # highlight to (a bit each: an entry's first), every row of the
+                                                     # entries, and the KEYS count below
+        self.kseq = self.kack = 0                    # the last KEYS' number (its fourth byte, lobby version 2), and that
+                                                     # of the last with a key pressed: MENU tells the machine its press
+                                                     # is in the lines it has (it showed the highlight where it expected
+                                                     # it meanwhile)
         self.samples: deque = deque(maxlen=4)        # round trips, s
         self.nops = 4                                # NOPs still to send, one at a time, for the round trip
         self.keys = 0
@@ -695,6 +703,9 @@ class Peer:
                     self.rows[i] = self.want[i]
                     text, hl = self.want[i]
                     payload, tag = bytes([DN_LINE, i | (0x80 if hl else 0)]) + text.encode(), None
+                elif self.menu != self.want_menu and self.version >= 2:   # after the lines: the machine, which
+                    self.menu = self.want_menu                            # moved the highlight itself at its press,
+                    payload, tag = bytes([DN_MENU, *self.menu]), None     # now has the relay's (docs/net-protocol.md)
                 elif self.nops and self.sent == self.acked:
                     self.nops -= 1
                     payload, tag = bytes([DN_NOP]), None
@@ -745,7 +756,7 @@ class LMember(Peer):
     def flush(self, now: float):
         super().flush(now)
         if (self.drawing == 2 and not self.outbox and self.hello and not self.in_match
-                and all(w == r for w, r in zip(self.want, self.rows))):
+                and all(w == r for w, r in zip(self.want, self.rows)) and (self.menu == self.want_menu or self.version < 2)):
             self.drawing, self.drawn_number = 0, self.sent - 1   # (the change's last line, or its FLAGS, is in)
 
     def draw_mark(self, now: float):
@@ -866,6 +877,14 @@ class GameModule:
                 s6, s7 = "", "MACHINE 1 STARTS  BREAK LEAVE"
         R[5], R[6], R[7] = (centre(s5), False), (centre(s6), menu and cur == CUR_LISTED and mark is None), (centre(s7), False)
         return R
+
+    def menu(self, room: "LastingRoom", m: LMember) -> tuple:
+        """MENU for m: the rows its UP and DOWN move the highlight to, and every row of those entries (host_keys:
+        the host's in the lobby: MODE, the other machines, LISTED, a row each); nobody else's keys move one"""
+        if m is not room.host or room.state != LOBBY:
+            return (0, 0)
+        mask = 1 | sum(2 << i for i, x in enumerate(room.members[:SLOTS]) if x is not m) | (0 if room.permanent else 0x40)
+        return (mask, mask)
 
     def member_row(self, room: "LastingRoom", i: int, x: LMember, right: str | None = None) -> str:
         """`1 MZ-800`, or with a name `1 ANNA     MZ800`; then the score or the state on the right (or `right`)"""
@@ -1239,6 +1258,7 @@ class LastingRoom:
                 if self.fresh and len(b) >= 4 and m is self.host:   # a permanent room's first member: as a creator
                     self.mode, self.fresh = b[3] & 1, False
         elif k == UP_KEYS and len(b) >= 3:
+            m.kseq = b[3] if len(b) > 3 else 0
             self.on_keys(m, b[1], b[2], now)
         elif k == UP_END:
             self.on_end(m, b, now)
@@ -1303,6 +1323,8 @@ class LastingRoom:
         m.ack(count, now)
         prev, m.keys = m.keys, keys
         edge = keys & ~prev
+        if edge:
+            m.kack = m.kseq
         if keys & K_BREAK:
             edge &= ~K_SPACE                     # on the Spectrum BREAK is CAPS SHIFT + SPACE
         if keys:
@@ -1810,7 +1832,7 @@ class LastingRoom:
             m.in_match = False
             m.last_seen = now                    # back in the lobby: its silence counts from here
             m.post(self.room_msg(m))
-            m.rows = [None] * ROWS
+            m.rows, m.menu = [None] * ROWS, (0, 0, 0)        # (the machine forgets MENU at a match's start)
             m.keys = 0xFF                        # a key held from the match is not a press
             m.nops = 4                           # back in the lobby: the round trip sampled afresh
             m.sent_at.clear()
@@ -1874,7 +1896,7 @@ class LastingRoom:
                 m.in_match = False
                 m.last_seen = now                # back in the lobby: its silence counts from here
                 m.post(self.room_msg(m))
-                m.rows = [None] * ROWS
+                m.rows, m.menu = [None] * ROWS, (0, 0, 0)        # (the machine forgets MENU at a match's start)
                 m.keys = 0xFF                    # a key held from the match is not a press
                 m.nops = 4                       # back in the lobby: the round trip sampled afresh
                 m.sent_at.clear()
@@ -2068,6 +2090,8 @@ class LastingRoom:
         for m in self.members:
             if m.hello and not m.in_match:
                 m.want = self.module.rows(self, m, now)
+                m.want_menu = self.module.menu(self, m)
+                m.want_menu = (*m.want_menu, m.kack if m.want_menu[0] else 0)
                 if m.drawing == 1:
                     m.drawing = 2                # (the change is in want: flush may complete it)
             m.flush(now)
@@ -2210,6 +2234,7 @@ class ListRoom:
                 v.hello, v.version, v.local = True, min(b[1], LOBBY_VERSION), min(max(b[2], 1), 3)
                 self.read(v, now)
             elif b[0] == UP_KEYS and len(b) >= 3:
+                v.kseq = b[3] if len(b) > 3 else 0
                 self.on_keys(v, b[1], b[2], now)
             elif b[0] == UP_BYE and bye_of(b):  # (logged only: docs/net-protocol.md, "Diagnostics")
                 print(f'room {LIST_CODE}: BYE in the list room {v.conn.platform} "{ua_family(v.conn.ua)}" {bye_text(bye_of(b))}', flush=True)
@@ -2225,6 +2250,8 @@ class ListRoom:
         v.ack(count, now)
         prev, v.keys = v.keys, keys
         edge = keys & ~prev
+        if edge:
+            v.kack = v.kseq
         if keys & K_BREAK:
             edge &= ~K_SPACE
         if keys:
@@ -2249,6 +2276,9 @@ class ListRoom:
     def refresh(self, v: Viewer, now: float):
         if v.hello and not v.go:
             v.want = self.rows(v)
+            page = v.sel // self.PER_PAGE            # MENU: the page's rooms, two rows each
+            first = sum(2 << 2 * i for i in range(self.PER_PAGE) if page * self.PER_PAGE + i < len(v.snap))
+            v.want_menu = (first, first | first << 1, v.kack if first else 0)
         v.flush(now)
 
     def tick(self, now: float):
