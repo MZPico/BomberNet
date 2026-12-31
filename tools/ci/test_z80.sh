@@ -81,7 +81,7 @@ first_48k: $RJ -- env B_SLOW=8 KEYLAG=20 READ_MAX=30 QUIET=1 $L
 drop_next: $RJ -- env A_BUILD=build/zx128 B_BUILD=build/zx A_NEXT=1 B_STOP=150 FIRELAG=8 READ_MAX=30 POSE_MIN=30 QUIET=1 $L
 drop_48k: $RJ -- env B_SLOW=8 FIRELAG=5 READ_MAX=30 POSE_MIN=30 QUIET=1 $L
 # the lobby's cursor bar on the screen soon after its key: sent as read, the relay's lines shown as they come
-# (core/bomber.c lobby), and the bar moved by the machine itself (MENU, lb_move), over a link 6 ms long each way
+# (core/bomber.c lobby), and the bar moved by the machine itself (MENU, lb_press), over a link 6 ms long each way
 # (LINK_MS). 0.4.0: 340 and 212 ms; the keys sent at once: 191 and 121; the bar moved here: 56 and 33, whatever the
 # link (its 6 ms are the host's, the times the emulated machine's) (60, 90)
 lobby_48k: $RJ -- env LINK_MS=6 LOBBYLAG=24 LOBBY_MAX=120 QUIET=1 $L 60

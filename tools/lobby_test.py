@@ -10,7 +10,7 @@ reference relay of its own, with short time limits.
 Scenarios (default: all): basic, names, chosen, list, pages, sitout, cancel, away,
 forfeit, forfeithash, forfeithash_ra, breakhold, hostforfeit, caps, drift, spacecaps, spaceafter, shorttap, heldspace, heldaway, coalesce, deaf, lost, lost_match, members, host,
 four, full, mismatch, idle, old_relay, tones, and the gone marker's: gone_cut,
-gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, owndrop, linetap, localbar, ra_roundend, tonelen
+gone_last, gone_stall, gone_coop, gone_ra, gone_p1, coop_switch, coop_switch_ra, decided_break; delay8, predspan, stepsound, stepsound8, owndrop, linetap, localbar, listbar, ra_roundend, tonelen
 (a match at the delay's most, one machine stopped a moment: the input window); guess_ra (the run-ahead's
 guess of a late machine's player); the title's and the entries' keys: onpress, rename, partial, enter. Every match's
 state hashes are compared between the machines that played it.
@@ -665,7 +665,7 @@ def localbar(port):
     With a relay of lobby version 1 (RELAY_LOBBY_VERSION) the bar moves only with the relay's lines"""
     def run(k, version):
         p = port + 10 + 10 * k                  # (in the task's own hundred: tools/ci/par.py)
-        r = Relay(p, RELAY_COUNTDOWN_S=3, RELAY_LOBBY_VERSION=version)
+        r = Relay(p, RELAY_COUNTDOWN_S=5, RELAY_LOBBY_VERSION=version)
         px = subprocess.Popen([PY, os.path.join(HERE, 'ci', 'delay_proxy.py'), str(p + 2), str(p), '250'])
         try:
             wait(lambda: socket.socket().connect_ex(('127.0.0.1', p + 2)) == 0, 5, 'the delay proxy')
@@ -709,8 +709,8 @@ def localbar(port):
                 while time.time() - t < 1.6:
                     cur = (bar(), sum(h << i for i, h in enumerate(a.hl)))
                     if not trace or trace[-1][1:] != cur: trace.append((round(time.time() - t, 2),) + cur)
-                    seen.add((round(time.time() - t, 1) >= 0.4, bar())); time.sleep(0.03)
-                assert (True, 0x04) not in seen and bar() == 1, f'DOWN then UP: the bar followed the relay\'s late answers: {trace}'
+                    seen.add(bar()); time.sleep(0.03)
+                assert seen == {1}, f'DOWN then UP: the bar followed the relay\'s late answers: {trace}'
                 time.sleep(0.5)
                 a.tap(DOWN, 0.06); a.tap(DOWN, 0.06); a.tap(UP, 0.06)   # DOWN, DOWN, UP: B's row, LISTED, B's row, and
                 t, trace = time.time(), []                  # there it stays while the relay's three answers come
@@ -734,6 +734,45 @@ def localbar(port):
             for m in list(LIVE):
                 if m.name in ('A', 'B'): m.close()
     run(0, 2); run(1, 1)
+
+
+def listbar(port):
+    """the list's bar moved by the machine (MENU: entries of two rows), the viewer on a link 0.25 s long each way: DOWN
+    moves it to the next room at once; DOWN and then RIGHT, which turns the page, leave no bar of the machine's on the
+    new page's lines (they come well before MENU): the bar is the relay's highlight from that press on, and SPACE joins
+    the room under it"""
+    p = port + 30
+    r = Relay(p)
+    px = subprocess.Popen([PY, os.path.join(HERE, 'ci', 'delay_proxy.py'), str(p + 2), str(p), '250'])
+    hs = []
+    try:
+        wait(lambda: socket.socket().connect_ex(('127.0.0.1', p + 2)) == 0, 5, 'the delay proxy')
+        hs = [Machine(f'H{i}', p) for i in range(4)]
+        codes = [host(h) for h in hs]                       # PLAY, CZSK and the first on page 1, three on page 2
+        v = Machine('V', p + 2)
+        join(v, None, expect='OPEN ROOMS')
+        bar, hl = lambda: int(v.get('bar'), 16), lambda: sum(h << i for i, h in enumerate(v.hl))
+        wait(lambda: 'PAGE 1 OF 2' in v.rows[0] and v.rows[5][:4] == codes[0] and hl() == 0x06 and bar() == 0x06, 15,
+             'V: page 1 of 2, its first room highlighted')
+        time.sleep(2.0)                                     # (MENU: after the lines)
+        t = time.time(); v.tap(DOWN, 0.06)
+        wait(lambda: bar() == 0x18, 0.3, f'V: the bar on the second room at once ({bar():02x})')
+        assert hl() == 0x06, 'the relay answered at once: no link delay, nothing shown'
+        wait(lambda: hl() == 0x18, 3, 'the relay\'s highlight on the second room')
+        time.sleep(1.0)
+        v.tap(DOWN, 0.06); v.tap(RIGHT, 0.06)               # the third room, then the next page: its first room
+        t, off, worst = time.time(), 0, 0
+        while time.time() - t < 2.5:
+            off = off + 1 if bar() != hl() else 0           # (two looks in a row: the S and L lines are not one read)
+            worst = max(worst, off); time.sleep(0.04)
+        assert worst < 2, 'after RIGHT the bar was not the relay\'s highlight'
+        assert 'PAGE 2 OF 2' in v.rows[0] and hl() == 0x06 and bar() == 0x06 and v.rows[1][:4] == codes[1], \
+            f'page 2, its first room: {v.rows}, highlight {hl():02x}, bar {bar():02x}'
+        v.tap(SPACE)
+        wait(lambda: v.has('MACHINE 1 STARTS') and v.get('code') == codes[1], 10, 'V joined the room that was under the bar')
+    finally:
+        px.kill(); r.close()
+        for m in hs: m.close()
 
 
 def linetap(port):
@@ -1717,7 +1756,7 @@ SCENARIOS = {'basic': basic, 'names': names, 'chosen': chosen, 'list': listed, '
              'gone_ra': gone_ra, 'gone_p1': gone_p1, 'coop_switch': coop_switch, 'coop_switch_ra': coop_switch_ra,
              'guess_ra': guess_ra,
              'decided_break': decided_break, 'permanent': permanent, 'permhost': permhost,
-             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'linetap': linetap, 'localbar': localbar, 'owndrop': owndrop, 'ra_roundend': ra_roundend,
+             'aftermatch': aftermatch, 'delay8': delay8, 'tones': tones, 'predspan': predspan, 'stepsound': stepsound, 'stepsound8': stepsound8, 'linetap': linetap, 'localbar': localbar, 'listbar': listbar, 'owndrop': owndrop, 'ra_roundend': ra_roundend,
              'tonelen': tonelen}
 
 # ---------------- the title's and the entries' keys ----------------
