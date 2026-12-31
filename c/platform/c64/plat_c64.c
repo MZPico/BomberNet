@@ -265,13 +265,18 @@ void flush_screen(void) {
 #endif
   if (mode != title_mode) set_mode(title_mode);
   if (title_mode) {
-    for (i = 0; i < SCREEN_CELLS; i++) {
-      uint8_t a = draw_buf[i];
-      draw_buf[i] = C_SPACE;
-      if (a == shadow_vram[i]) continue;
-      shadow_vram[i] = a;
-      SCREEN[i] = c64_title_code[a];
-      COLOUR[i] = c64_title_colour[a];
+    for (i = 0; i < SCREEN_CELLS; i += SCREEN_W) {   /* a row at a time, its cells by an 8-bit index: one 16-bit
+                                                        index over the screen made the lobby's frame 160 ms, this
+                                                        115 (the relay times it for the match's delay: #183) */
+      uint8_t *d = draw_buf + i, *v = shadow_vram + i, x;
+      for (x = 0; x < SCREEN_W; x++) {
+        uint8_t a = d[x];
+        d[x] = C_SPACE;
+        if (a == v[x]) continue;
+        v[x] = a;
+        (SCREEN + i)[x] = c64_title_code[a];
+        (COLOUR + i)[x] = c64_title_colour[a];
+      }
     }
     return;
   }

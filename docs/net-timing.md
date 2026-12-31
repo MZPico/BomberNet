@@ -577,6 +577,37 @@ the next read, as in 0.4.0: the frame's picture comes between, and
 `present_frame` drops what is held, so the lobby puts it back (test
 `linetap`).
 
+### The relay's messages acknowledged in their frame (after 0.4.0, #183)
+
+The relay takes a match's starting delay from the lobby: it times each
+machine's answer to its NOPs, the KEYS that acknowledges one (`match_delay`,
+relay.py: the two slowest machines' worst of four). The lobby sent that KEYS
+with the next frame's keys, a lobby frame after it had taken the NOP. Now
+it goes up as soon as the frame's messages are taken (`lb_up`,
+core/bomber.c), before the lines are drawn. A press still goes up only
+after the picture that shows the lines it answers: the relay's rule for a
+removal (the host has acknowledged the armed row before a second LEFT or
+RIGHT confirms it) holds as before.
+
+The C64 showed it most: its lobby frame took about 160 ms, as the title's
+flush went over the screen's 1000 cells with a 16-bit index (half the
+frame). A row at a time with an 8-bit index (`flush_screen`,
+platform/c64/plat_c64.c) the frame is about 115 ms. Two machines of a kind
+through the local relay, the starting delay and what the match settled at
+(the host lowers it a frame every two windows, about 4 s, so a match that
+starts at 7 plays its first 20 s above its level; and every match starts
+at the lobby's figure again):
+
+| | 0.4.0 | acknowledged in the frame | and the C64's flush |
+|---|---|---|---|
+| C64, WiC64 (VICE, `WIC64_FW_TIMING=1 tools/c64_match.py`) | 7, settled 2-3 | 4, settled 2 | 3-4, settled 2 |
+| C64, Ultimate (VICE, `C64_NET=uci`) | 6, settled 2 | | 3, settled 1-2 |
+| MSX, SM-X Wi-Fi (openMSX, `tools/msx_match.py`) | 4-5, settled 3-4 | 3, settled 2-3 | |
+
+(Two runs each, the C64's of 12 to 30 s, the MSX's of 6 s: its last figure is where it was then, not
+its level; emulators' imitations of the devices. The C64's lobby at
+8.7 frames a second is still the slowest: the flush is 40 % of its frame.)
+
 ## Not changed
 
 - Mixed versions still play (the delay is announced by the host), but 0.1.1
