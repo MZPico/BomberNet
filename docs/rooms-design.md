@@ -196,7 +196,7 @@ Up (machine to relay), byte 0 is the kind:
 |---|---|---|
 | 0x80 IDLE | `80` | the heartbeat, every 64 lobby frames (about 4 s) if nothing else went up. Always the exact line `{"op":"msg","to":127,"data":"80"}`, so the production relay can answer it without waking (see "The production relay") |
 | 0x81 HELLO | `81, version (1), local players 1..3, mode (0 co-op, 1 deathmatch), code[4], name[8]` | once, after `room`. `code` is the host's chosen code; zeros mean random (from joiners always zeros). `name`, from 0.4.0, is optional: see "Names" |
-| 0x82 KEYS | `82, keys, received count` | when the keys change, or when relay messages arrived since the last KEYS; at most once a lobby frame. `keys` is the `KEY_*` bits of `plat_keys_a()` OR'd with `input_read` of player 1's input, so a joystick host can start. Bit 0x80 is BREAK, sent only while the relay asks for it (FLAGS). The relay acts on key edges only, and whenever 0x80 is set it ignores SPACE: on the Spectrum, BREAK is CAPS SHIFT+SPACE |
+| 0x82 KEYS | `82, keys, received count` | when the keys change, or once more in a lobby frame when relay messages arrived in it, as soon as they are taken. `keys` is the `KEY_*` bits of `plat_keys_a()` OR'd with `input_read` of player 1's input, so a joystick host can start. Bit 0x80 is BREAK, sent only while the relay asks for it (FLAGS). The relay acts on key edges only, and whenever 0x80 is set it ignores SPACE: on the Spectrum, BREAK is CAPS SHIFT+SPACE |
 | 0x83 END | `83, frame lo, frame hi, hash lo, hash hi, mode, stage, then 4 x (wins, score lo, score hi)` (19 bytes) | once, when the match is over on this machine |
 | 0x84 FORFEIT | `84` | BREAK in a match |
 
