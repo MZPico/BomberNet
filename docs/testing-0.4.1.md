@@ -22,19 +22,26 @@ Each fix below works on the machine that runs the test build.
 ## New in rc1
 
 - **Joysticks on the ZX Spectrum.** A Kempston or Fuller joystick is read
-  in every frame, also when the network is late. In 0.4.0 a short push
-  could be missed and the figure answered the stick later than the keys.
-- **Your own figure does not wait for the network.** In 0.4.0 your figure
-  moved as you pressed, but its step was drawn only after the other
-  machines' messages for that frame had arrived, so a slow network made it
-  stutter. Now it is drawn before that wait (not on the Apple II).
+  in every frame. In 0.4.0 the stick was read only in frames that were in
+  time: in a match with a slower machine most pushes were missed or came
+  late. The keyboard and the Sinclair and Cursor joysticks were not
+  affected.
+- **Your own figure does not wait for the network.** In 0.4.0 your figure's
+  step was drawn only after the other machines' keys for that frame had
+  arrived: in a room with a slower machine, or on a slow network, the
+  faster machines answered late. Now it is drawn before that wait (not on
+  the Apple II).
 - **Your own bombs at once.** A bomb you drop shows under your figure as
   you press, instead of a moment later (not on the Apple II).
-- **Atari XL.** The same two changes; and your figure is drawn where you
-  moved it (0.4.0 drew it a step behind while you walked).
+- **Atari XL.** The same two changes; and your figure is drawn whole
+  while you walk (in a 0.4.0 network match half of it, or all of it, could
+  vanish).
 - **The lobby and the room list.** A key is sent as soon as it is pressed,
   and the highlighted row moves at once on your own machine, without
-  waiting for the relay (on the Apple II it still follows the relay).
+  waiting for the relay's answer (on the Apple II it still follows the
+  relay). This needs a relay that knows the new build: the staging relay
+  and the public one do; a relay of your own must be this test build's
+  `relay/relay.py`, or the highlight follows the relay as before.
 - **MSX.** The game needs less free memory, and the message for too little
   memory is readable on MSX-DOS 1.
 
@@ -60,7 +67,8 @@ be reset now and then.
   Either relay is fine for this test. Remove the two lines again to go
   back to the public relay.
 - **MZ-800 with a Unicard:** it plays only through a relay of your own, as
-  before (see the [network play guide](setup/README.md#the-relay)).
+  before (see the [network play guide](setup/README.md#the-relay)). Take
+  `relay/relay.py` from this test build too.
 - **Browser:** play on the staging BomberNet page (see above); it uses the
   staging relay by itself.
 
@@ -77,7 +85,10 @@ Please try, in a network match with at least one other machine:
 2. **A joystick on the Spectrum** (Kempston or Fuller; set it on the
    title's PLAYER rows). Short taps of the stick: does each one move the
    figure a cell? Does fire drop a bomb every time? Does it feel the same
-   as the keys?
+   as the keys? Hold fire and change the direction: that must be one bomb.
+   And choose KEMPSTON or FULLER with no joystick interface connected, on
+   a real Spectrum or a clone above all: the figure must not move or drop
+   bombs by itself.
 3. **Dropping bombs.** Drop a bomb while you stand and while you walk. It
    should show at once, under your figure. Tap fire quickly several times:
    one bomb for each press, never two for one press and never none. Does a
@@ -87,8 +98,8 @@ Please try, in a network match with at least one other machine:
    it may jump back a cell or two. Is that more or less often than in
    0.4.0? Does anything else look wrong for a moment: a figure drawn
    twice, a leftover of your figure, a wrong colour?
-5. **Atari XL.** All of the above; and does your figure stay under your
-   control at the place you see it, without sliding a step behind?
+5. **Atari XL.** All of the above; and is your figure whole all the time
+   while you walk? Is the game as fast as 0.4.0, also at a stage's start?
 6. **The lobby.** As the host, move the highlight with UP and DOWN over
    the mode, the other machines and LISTED, slowly and quickly. It should
    move with each press. Does it ever jump back, skip a row, or stop on a
@@ -103,6 +114,10 @@ Please try, in a network match with at least one other machine:
 9. **MSX.** Does the game start on your MSX and DOS version? If it says
    there is too little memory, send us the whole message.
 10. **Sound.** Your own steps: does any step sound twice, or not at all?
+    In the lobby, does each key give its tone as you press it?
+11. **C64 and BBC Master.** Their network builds were rearranged inside to
+    make room. Does a network match still connect and run to its end, on a
+    WiC64, an Ultimate, or the Master's Wi-Fi modem?
 
 ## Tell us how it went
 
