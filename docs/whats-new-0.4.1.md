@@ -13,7 +13,7 @@ A fix release: the game answers your keys and your joystick sooner, in a match a
 
 **A match starts with less input delay.** The relay sets the delay a match starts with from how fast each machine answers it in the lobby, and every machine answered later than it could. The Commodore 64's lobby was slow on top of that: two C64s started a match at 420 ms and needed about 20 seconds to come down; now they start at about 180 to 240 ms, about half (in the VICE emulator). The delay is shared by the whole room and the slowest machines set it, so update those first.
 
-**A quicker lobby.** A key is sent as soon as it is pressed, and the highlighted row moves at once on your own machine, in the host's menu and in the list of rooms (on the Apple II it still follows the relay). With a relay of your own, the highlight moves at once only with this release's `relay.py`; an older one still works.
+**A quicker lobby.** A key is sent as soon as it is pressed, and the highlighted row moves at once on your own machine, in the host's menu and in the list of rooms (on the Apple II it still follows the relay). With a relay of your own, the highlight moves at once only with this release's `relay.py`; 0.4.0's still works, with the highlight following the relay as before.
 
 **Also fixed**
 - Atari XL/XE: in a network match your figure is drawn whole while you walk (half of it, or all of it, could vanish).
